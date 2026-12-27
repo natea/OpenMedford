@@ -71,14 +71,18 @@ The modules:
 | `ground.mjs` | ground and street section | `settled()`, `stats()` |
 | `buildings.mjs` | buildings and fronts | `near(x, y, r)` structure records for collisions, `count()` |
 | `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()` |
-| `green.mjs` | trees and greenery | |
+| `green.mjs` | trees and greenery (with `green-plan.mjs`, the pure part: species habits, distance budgets, pits, shrubs) | `settled()`, `stats()`, `record(i)` |
 | `movement.mjs` | movement and collisions | `goTo(x, y, heading)`, `setWalking(on)`, `walking()`, `inside(x, y)` |
 | `life.mjs` | street life and transit | |
 | `ui.mjs` | controls, place menu, minimap, inspector, display switches, Geometry toggle | `wire()`, `credits()`, `legend()`, `pick(x, y)` |
 
 Shared helpers: `geo.mjs` (terrain, tiles, address, collisions), `style.mjs` (the two styles and their illustration labels), `paint.mjs` (the tile painter), `drape.mjs` (geometry mode vector ground), `meshes.mjs` (structure, marker and post meshes).
 
-Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, `navigation.mjs` (`createNavigator`), and for the trees `green.js` (`generateTreeSteps`, `greenery`) with `bark-relief.mjs`, `tree-records.mjs` (`treeForm`), `avenue-verge.mjs` (`canopyLight` only) and `slices.mjs` (`finishNow`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+
+## Trees and greenery
+
+Every live City tree record near the walker is drawn with the Cambridge walk's tree generator (`viewer/green.js`): a trunk at the recorded diameter at breast height, branches, and leaf cards painted in the page, with the crown habit of the recorded species (`green-plan.mjs` `habit`, mapping Medford's "Maple, Norway" style names onto the habits of `viewer/tree-records.mjs`). The budgets are the Cambridge walk's: the nearest 85 trees (50 on a phone) get branches, the next 300 (150) within 520 ft (460 ft) a crown of cards, and none beyond, where the fog closes. Trees under 8 in are drawn smaller in proportion (a 2 in tree about 16 ft tall), so a young street tree is not a crown on a 14 ft pole. The choice is remade after 110 ft of walking, a few trees a frame, and swapped in whole. A tree standing in a City sidewalk polygon gets a mulch pit along the street; mapped parks and open space get shrubs along their edges. A tap on a tree shows its record. Place, trunk diameter and species are the City's; height, branches, leaves, pits and shrubs are illustration, labelled on each mesh and in the legend. Geometry mode draws the tree records as dots on the ground and no tree; with the City layers off there are no tree records and no trees.
 
 ## Capture
 
