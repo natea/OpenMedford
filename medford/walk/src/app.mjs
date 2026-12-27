@@ -15,6 +15,10 @@ import {createData} from "./data.mjs";
 import {createGround} from "./ground.mjs";
 import {createBuildings} from "./buildings.mjs";
 import {createLight} from "./light.mjs";
+// --- light builder: pacing for sliced building (pace.mjs) ---
+import {createPace} from "./pace.mjs";
+import {createDistance} from "./distance.mjs";
+// --- end light builder ---
 import {createGreen} from "./green.mjs";
 import {createMovement} from "./movement.mjs";
 import {createLife} from "./life.mjs";
@@ -210,11 +214,17 @@ async function start() {
   if (!m.city) ctx.state.city = false;
   // Order matters only for frame(): movement first, the light last before render.
   modules.movement = createMovement(ctx);
+  // --- light builder: pace runs before the builders that ask it for a slice ---
+  modules.pace = createPace(ctx);
+  // --- end light builder ---
   modules.ground = createGround(ctx);
   modules.buildings = createBuildings(ctx);
   modules.green = createGreen(ctx);
   modules.life = createLife(ctx);
   modules.ui = createUI(ctx);
+  // --- light builder: the distance beyond the loaded range (distance.mjs) ---
+  modules.distance = createDistance(ctx);
+  // --- end light builder ---
   modules.light = createLight(ctx);
   modules.ui.wire();
   addEventListener("hashchange", () => {

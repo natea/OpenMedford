@@ -1,0 +1,56 @@
+// Pacing for work that is built a slice at a time, so building a block never hitches the walk.
+//
+// A module that builds in steps (a generator whose bare `yield` is a checkpoint) asks pace for its
+// slice each frame. The slice is what is left of a frame's CPU target after the last frames' own
+// work, so a frame that already spent time on input, tiles or a shadow refresh builds less. Large new
+// geometry is uploaded to the GPU one buffer a frame (viewer/walk-upload.mjs) while the old block is
+// still on screen, so the swap itself costs no upload. Every step longer than the slice is counted.
+//
+// Interface: createPace(ctx) -> {frame(), budget(), run(it), upload(group), stats()}
+//   budget()      ms this frame's background building may spend
+//   run(it)       advance a step generator within budget(); returns {done, value}
+//   due()         inside run(): the slice is spent, so a long loop should yield at its next checkpoint
+//   upload(group) a step generator that uploads the group's large buffers, one per step
+import {uploadSteps} from "../../../viewer/walk-upload.mjs";
+
+export function createPace(ctx) {
+  const target = () => (ctx.phone() ? 7.5 : 9);   // ms of CPU a frame, leaving room for the GPU and compositor
+  let spent = 4, over = 0, steps = 0, worst = 0, used = 0, deadline = 0;
+  const W = ctx.W;
+
+  function frame() {
+    // The shell's work times include the last frame's render. Follow them, slowly upward and quickly down.
+    const n = W.workTimes.length;
+    if (!n) return;
+    const last = Math.max(0, W.workTimes[n - 1] - used);
+    spent += (last - spent) * (last > spent ? 0.2 : 0.5);
+    used = 0;
+  }
+
+  const budget = () => Math.min(5, Math.max(1.5, target() - spent));
+
+  function run(it) {
+    const t0 = performance.now(), until = (deadline = t0 + budget());
+    let r;
+    for (;;) {
+      const s = performance.now();
+      r = it.next();
+      const d = performance.now() - s;
+      steps++;
+      if (d > worst) worst = d;
+      if (d > budget()) over++;
+      if (r.done || performance.now() >= until) break;
+    }
+    used += performance.now() - t0;
+    return r;
+  }
+
+  return {
+    frame,
+    budget,
+    run,
+    due: () => performance.now() >= deadline,
+    upload: group => uploadSteps(ctx.renderer, [group]),
+    stats: () => ({budget: +budget().toFixed(1), steps, over, worstStep: +worst.toFixed(1)}),
+  };
+}

@@ -1,19 +1,66 @@
 // Light, sky, shadows, fog and post.
 //
 // Illustrated mode uses the shared Cambridge daylight: viewer/lighting.js createLighting drives one
-// sun, one hemisphere fill, the sky dome from viewer/finishes.js and exponential fog from one look, so
-// sky, walls and ground agree. The sun casts soft shadows over a 330 ft square aimed at the walker and
-// refreshed when the walker or the scene moves on. Phone size keeps the sky and skips shadows when
-// the look asks for it. Geometry mode is flat, shadowless light with the style's plain background.
+// sun, one hemisphere fill, the street dome (viewer/river-daylight.mjs, the sky the Cambridge walk
+// shows on its streets) and exponential fog from one look, so sky, walls, glass and ground agree.
+// viewer/architecture.js `art` carries the same sun to any material passed through shadeArchitecture
+// (wall foot and eave shade, warm sunlit and cool shaded faces); this module switches it on.
+// The sun casts soft shadows over a 330 ft square aimed at the walker and refreshed when the walker or
+// the scene moves on. After the beauty pass viewer/street-contact.mjs darkens contact between walls,
+// kerbs, trees and the ground from the real depth buffer, and the canvas carries the Cambridge film
+// curve. Phone size keeps the sky and skips shadows when the look asks for it. Geometry mode is flat,
+// shadowless light with the style's plain background and no post.
 //
-// Interface: createLight(ctx) -> {mode(), frame(), render(), stats()}
+// Interface: createLight(ctx) -> {mode(), frame(), render(), stats(), look(), sky(), shade(m, kind), glass(m)}
+//   sky()            the dome's uniforms (towardSun, high, low, halo): one sun for glass and rooms
+//   shade(m, kind)   viewer/architecture.js shadeArchitecture: wall, facade or ground shading on the shared sun
+//   glass(m)         viewer/window-sky.js reflectSky with the shared sky
 import {createLighting, lightName} from "../../../viewer/lighting.js";
 import {sky} from "../../../viewer/finishes.js";
+import {art, shadeArchitecture} from "../../../viewer/architecture.js";
+import {reflectSky} from "../../../viewer/window-sky.js";
+import {streetContact} from "../../../viewer/street-contact.mjs";
+
+// The Cambridge walk's display curve (viewer/walk.html #filmCurve): a slight saturation lift and a
+// gentle toe and shoulder, applied by the browser to the canvas only, never to the map or interface.
+const FILM = `<svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none">
+<defs><filter id="medfordFilm" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="linearRGB">
+<feColorMatrix type="matrix" values="1.03937 -0.03576 -0.00361 0 0 -0.01063 1.01424 -0.00361 0 0 -0.01063 -0.03576 1.04639 0 0 0 0 0 1 0"/>
+<feComponentTransfer>${["R", "G", "B"].map(c => `<feFunc${c} type="table" tableValues="0 0.0529 0.1188 0.18858 0.2596 0.33053 0.40058 0.46924 0.53621 0.6013 0.66439 0.72543 0.7844 0.8413 0.89617 0.94905 1"/>`).join("")}</feComponentTransfer>
+</filter></defs></svg>`;
+
+function addFilm(canvas) {
+  if (typeof document === "undefined" || document.getElementById("medfordFilm")) return;
+  const holder = document.createElement("div");
+  holder.innerHTML = FILM;
+  document.body.prepend(holder.firstChild);
+  const css = document.createElement("style");
+  css.textContent = "canvas.film{filter:url(#medfordFilm)}";
+  document.head.append(css);
+}
+
+// Aerial perspective. The shared looks give FogExp2 densities tuned for Cambridge's short street views,
+// where everything past 1,500 ft is white. Medford's distance (distance.mjs) needs the far roofline
+// and the Fells to stay readable as pale silhouettes, so the curve rises like the Cambridge one near
+// the walker and levels off at 90% haze: the remaining tenth is what makes a skyline against the sky.
+const EXP2 = "float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );";
+export const HAZE = {max: 0.9, scale: 0.87, power: 1.35};
+export const hazeAt = (density, d) => HAZE.max * (1 - Math.exp(-Math.pow(density * HAZE.scale * d, HAZE.power)));
+
+function aerial(THREE) {
+  const chunk = THREE.ShaderChunk.fog_fragment;
+  if (!chunk.includes(EXP2)) return false;
+  THREE.ShaderChunk.fog_fragment = chunk.replace(EXP2,
+    `float fogFactor = ${HAZE.max.toFixed(2)} * (1.0 - exp(-pow(fogDensity * ${HAZE.scale.toFixed(2)} * vFogDepth, ${HAZE.power.toFixed(2)})));`);
+  return true;
+}
 
 export function createLight(ctx) {
   const {THREE, scene, renderer, camera} = ctx;
+  aerial(THREE);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Phones take the cheaper four-tap filter; the map is redrawn only every few seconds of walking.
+  renderer.shadowMap.type = ctx.phone() ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const sun = new THREE.DirectionalLight();
   const fill = new THREE.HemisphereLight();
@@ -29,18 +76,33 @@ export function createLight(ctx) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.08;
   sun.shadow.bias = -0.00046;
+  const contact = streetContact(renderer, {highDensityLimit: 2100000});
+  const canvas = renderer.domElement;
+  addFilm(canvas);
   const look = lightName(new URLSearchParams(location.search).get("light"));
-  let shadowAt = [Infinity, Infinity], shadows = false, stale = true;
-  ctx.on("tile", () => (stale = true));
-  ctx.on("block", () => (stale = true));
+  // The shadow square leans ahead of the walker, where the eye is, so shadows reach about 270 ft down
+  // the street instead of 155. It is redrawn after 25 ft or a 20 degree turn, and two frames after a
+  // new tile or block arrives, so the redraw never lands in the frame that uploads the new geometry.
+  const AHEAD = 105;
+  let refreshes = 0;
+  let shadowAt = [Infinity, Infinity, 0], shadows = false, stale = 0, post = false;
+  const later = () => (stale = Math.max(stale, 3));
+  ctx.on("tile", later);
+  ctx.on("block", later);
   // --- green.mjs (trees): refresh the shadow map when the trees are swapped ---
-  ctx.on("green", () => (stale = true));
+  ctx.on("green", later);
   // --- end green.mjs ---
 
   function mode() {
     const st = ctx.style();
-    if (st.name === "illustrated") {
-      shadows = lighting.set(look, false, ctx.phone());
+    const illustrated = st.name === "illustrated";
+    if (illustrated) {
+      // Phones get the desktop light and shadows, with the lighter sky shader (lighting.js lite).
+      shadows = lighting.set(look, false, false);
+      if (ctx.phone()) {
+        lighting.windowSky.lite.value = true;
+        art.lite.value = true;
+      }
       lighting.setFog(false, false);
       scene.background = background;
       scene.fog = fog;
@@ -58,30 +120,50 @@ export function createLight(ctx) {
       scene.background = new THREE.Color(st.background);
       scene.fog = new THREE.Fog(st.background, ctx.phone() ? st.fog[0] * 0.75 : st.fog[0], ctx.phone() ? 1400 : st.fog[1]);
     }
-    dome.visible = st.name === "illustrated";
-    stale = true;
+    dome.visible = illustrated;
+    // The street dome with clouds, as on Cambridge streets; Geometry keeps the plain background.
+    lighting.corridor(illustrated);
+    art.on.value = illustrated ? 1 : 0;
+    post = illustrated;
+    canvas.classList.toggle("film", illustrated);
+    stale = 1;
   }
 
   function frame() {
     dome.position.copy(camera.position);
     if (!shadows) return;
-    const x = camera.position.x, y = -camera.position.z;
-    if (!stale && Math.hypot(x - shadowAt[0], y - shadowAt[1]) < 25) return;
-    lighting.aim(x, y);
+    if (stale > 1) return void stale--;
+    const x = camera.position.x, y = -camera.position.z, turn = camera.rotation.y;
+    const moved = Math.hypot(x - shadowAt[0], y - shadowAt[1]) >= 25;
+    const turned = Math.abs(Math.atan2(Math.sin(turn - shadowAt[2]), Math.cos(turn - shadowAt[2]))) > 0.35;
+    if (!stale && !moved && !turned) return;
+    // Forward on the ground: three.js cameras look down -z, turned by rotation.y.
+    const ax = x - Math.sin(turn) * AHEAD, ay = y + Math.cos(turn) * AHEAD;
+    lighting.aim(ax, ay);
     const z = ctx.data.terrain.surface(x, y);
     sun.position.y += z;
     sun.target.position.y += z;
     sun.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
-    shadowAt = [x, y];
-    stale = false;
+    shadowAt = [x, y, turn];
+    stale = 0;
+    refreshes++;
   }
 
   return {
     mode,
     frame,
-    render: () => renderer.render(scene, camera),
-    stats: () => ({look, shadows}),
+    render() {
+      // Count the scene and the contact pass together, so the shell's draw-call report stays whole.
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+      contact.draw(scene, camera, post);
+    },
+    stats: () => ({look, shadows, post, film: canvas.classList.contains("film"), refreshes}),
+    look: () => look,
+    sky: () => lighting.windowSky,
+    shade: (m, kind) => shadeArchitecture(m, kind),
+    glass: m => reflectSky(m, lighting.windowSky),
     // --- green.mjs (trees): the look's foliage tint and sun side for the leaf cards ---
     tintTrees: group => lighting.tintTrees(group),
     // --- end green.mjs ---

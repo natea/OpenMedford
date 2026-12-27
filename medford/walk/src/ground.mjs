@@ -167,7 +167,7 @@ export function createGround(ctx) {
       for (const i of list) {
         batch.kind = kinds ? kinds[i] : kind;
         batch.plane(items[i], h, typeof color === "function" ? color(i) : color);
-        if (++n % 300 === 0) yield;
+        if (++n % 300 === 0 || ctx.get("pace").due()) yield; // light builder: yield when the slice is spent
       }
     };
     // A slightly lower continuous lawn closes the gaps between the mapped pieces and the yards.
@@ -220,13 +220,16 @@ export function createGround(ctx) {
     near(s.curbs, x, y, r, l => kerbs.push(l));
     for (let i = 0; i < kerbs.length; i++) {
       curb(solid, kerbs[i]);
-      if (i % 64 === 63) yield;
+      if (i % 64 === 63 || ctx.get("pace").due()) yield; // light builder
     }
     const g = new THREE.Group();
     g.name = "street section";
     grass.mount(g, "Lawns and parks");
+    yield; // light builder: one mount a step
     road.mount(g, "Roads and driveways");
+    yield; // light builder
     walk.mount(g, "Sidewalks and paths");
+    yield; // light builder
     solid.mount(g, "Kerbs, paint and water");
     const label = {
       "Lawns and parks": "lawn texture on mapped parks and open space; yards on private parcels and unmapped ground drawn as lawn",
@@ -244,6 +247,9 @@ export function createGround(ctx) {
     yield* drapeGroundSteps(g, data.viewerTerrain, x, y);
     const publish = yield* sf.prepare(g, walls(x, y, 330), kerbs, x, y);
     g.userData.publish = publish;
+    // --- light builder: upload the new block's buffers a frame at a time before the swap ---
+    yield* ctx.get("pace").upload(g);
+    // --- end light builder ---
     return g;
   }
 
@@ -270,11 +276,15 @@ export function createGround(ctx) {
       job = {x, y, it: build(x, y), t0: performance.now(), work: 0, partial: gaps.length > 0};
     }
     if (!job) return;
-    const until = performance.now() + (ctx.phone() ? 4 : 6);
     const t = performance.now();
-    while (performance.now() < until) {
-      const r = job.it.next();
-      if (!r.done) continue;
+    // --- light builder: pace.mjs gives the slice (what the frame has left) and times each step ---
+    {
+      const r = ctx.get("pace").run(job.it);
+      if (!r.done) {
+        job.work += performance.now() - t;
+        return;
+      }
+      // --- end light builder ---
       const old = block;
       block = {x: job.x, y: job.y, group: r.value, partial: job.partial};
       ctx.world.add(r.value);

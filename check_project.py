@@ -43,6 +43,7 @@ def main():
     run(python, "-m", "medford_walk.fronts", "--check")
     # Medford Walk ground (gauntlet ground builder): the paved-lot list matches the assessor table.
     run(python, "-m", "medford_walk.ground", "--check")
+    run(python, "-m", "medford_walk.skyline", "--check")  # light builder: the distant skyline file
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")

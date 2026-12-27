@@ -82,6 +82,12 @@ async function check(browser, phone) {
     if (/tree inventory/.test(info)) assert.match(info, /Illustration: the height, branches and leaves are drawn/);
   }
   // --- end green.mjs ---
+  // --- light builder: the post pass, film curve and the labelled distance are illustrated-only ---
+  assert.ok(s.light.post && s.light.film, "illustrated mode draws contact shade and the film curve");
+  assert.ok(s.illustrations.some(([, l]) => /^distant ground/.test(l)), "the distant ground is labelled");
+  if (await page.evaluate(() => !!window.medfordWalk.ctx.data.heights))
+    await page.waitForFunction(() => window.medfordWalk.modules.distance.stats().skyline > 0, null, {timeout: 20000});
+  // --- end light builder ---
   await shot("illustrated");
 
   await page.goto(base + "?mode=geometry" + VIEW);
@@ -89,6 +95,7 @@ async function check(browser, phone) {
   s = await page.evaluate(() => window.medfordWalk.stats());
   assert.equal(s.mode, "geometry");
   assert.deepEqual(s.illustrations, [], "geometry mode holds no illustrative object");
+  assert.ok(!s.light.post && !s.light.film, "geometry mode has no post pass or film curve"); // light builder
   assert.equal(await page.locator("#illustration").isVisible(), false);
   await shot("geometry");
 
