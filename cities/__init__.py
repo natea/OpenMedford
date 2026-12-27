@@ -73,6 +73,8 @@ class Profile:
     streets: dict[str, Layer]  # role -> layer, in the order the street manifest lists them
     street_publisher: Publisher
     atlas: str                 # self-contained atlas page written by atlas.py at the repository root
+    walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
+    traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
 
 
 def available():

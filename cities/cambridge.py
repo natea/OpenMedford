@@ -76,4 +76,7 @@ PROFILE = Profile(
     street_publisher=Publisher(name="City of Cambridge, Massachusetts GIS", retrieved="2026-12-23",
                                license="https://opendatacommons.org/licenses/pddl/1-0/"),
     atlas="Cambridge.html",
+    # The two Carleton studies drawn at the Kendall station.
+    walk_studies=(18211, 18213),
+    traffic_pages=("streets.html", "central-traffic.html"),
 )
