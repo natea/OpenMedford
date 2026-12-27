@@ -16,3 +16,5 @@ proposal.md
 !/verify/buildings.json
 !/openspec/**/proposal.md
 /sources/medford/
+.env
+.env.*
