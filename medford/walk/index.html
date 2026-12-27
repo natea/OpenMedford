@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=241dab5bab13"></script>
+<script defer src="app.js?v=767b6e2f0ec8"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -40,6 +40,9 @@
         <div id="displaySwitches"></div>
         <h3>Transit</h3>
         <button id="departures" type="button" class="pine" disabled aria-expanded="false" aria-controls="board" title="Live MBTA departures near where you stand. Opening it asks api-v3.mbta.com from your browser.">Departures →</button>
+        <label id="live-label"><input id="live" type="checkbox" disabled> Live MBTA vehicles</label>
+        <p id="live-note" class="small">Asks the MBTA every 10 seconds while on. A live bus or train is drawn where the MBTA reports it, not as a record; the illustrated ones are hidden meanwhile.</p>
+        <p id="live-status" class="small live-status" role="status" hidden></p>
         <h3>Walking</h3>
         <label><input id="stroll" type="checkbox"> Stroll at walking pace</label>
         <label><input id="capture" type="checkbox"> Capture mouse on click (Esc to exit)</label>
@@ -74,6 +77,7 @@
     <p class="board-foot">Live predictions from the <a href="https://api-v3.mbta.com/" target="_blank" rel="noopener">MBTA V3 API ↗</a>, asked by your browser only while this board is open. A prediction is an estimate, not a record. <span id="board-clock"></span></p>
   </div>
 </section>
+<div id="liveChip" class="card" role="status" hidden></div>
 <div id="map" class="card" title="Tap the map to go to the nearest street there">
   <canvas id="overview" role="img" aria-label="Map of the streets around you, north up, with your heading"></canvas>
 </div>

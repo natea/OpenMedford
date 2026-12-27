@@ -8,7 +8,7 @@
 //   mode()                         the drawing mode changed; tiles are rebuilt by the shell
 //   streets()                      the layer set changed (City switch); data.streets is new
 import * as THREE from "three";
-import {frameStats, readState, writeState} from "./geo.mjs";
+import {frameStats, readState, tileKey, writeState} from "./geo.mjs";
 import {STYLES} from "./style.mjs";
 import {illustrationsIn} from "./meshes.mjs";
 import {createData} from "./data.mjs";
@@ -25,6 +25,9 @@ import {createLife} from "./life.mjs";
 import {createUI} from "./ui.mjs";
 import {catalog} from "./departures.mjs";
 import {createBoard} from "./board.mjs";
+import {createBudget} from "./budget.mjs";
+import {routeShapes} from "./vehicles.mjs";
+import {createLive} from "./live.mjs";
 
 const $ = s => document.querySelector(s);
 const phone = () => Math.min(innerWidth, innerHeight) < 640 || matchMedia("(pointer: coarse)").matches;
@@ -275,9 +278,16 @@ async function start() {
   requestAnimationFrame(frame);
   await data.loadLayers(ctx.state.city);
   ctx.emit("layers");
-  // Opt-in: the board asks the MBTA only while it is open. Nothing is requested here.
+  // Opt-in: the board asks the MBTA only while it is open, Live vehicles only while it is on. Nothing is
+  // requested here. The two share one request budget.
+  W.budget = createBudget();
   W.board = createBoard({catalog: catalog(data.transit.rail, data.transit.bus), position: () => [ctx.state.x, ctx.state.y],
-    goTo: (x, y) => modules.movement.goTo(x, y, ctx.state.heading)});
+    goTo: (x, y) => modules.movement.goTo(x, y, ctx.state.heading), budget: W.budget});
+  const {rail, bus} = data.transit;
+  W.live = createLive({routes: [...rail.routes, ...bus.routes].map(r => r.id), shapes: routeShapes(rail, bus),
+    area: new Set(m.tiles.map(t => tileKey(...t.tile))), budget: W.budget, life: modules.life,
+    position: () => [ctx.state.x, ctx.state.y], phone});
+  modules.ui.liveSwitch();
   W.ready = true;
   modules.ui.credits();
   modules.ui.legend();
