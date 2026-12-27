@@ -18,3 +18,7 @@ proposal.md
 /sources/medford/
 .env
 .env.*
+!/viewer/campus/inside/buildings.json
+
+# Building models: downloaded photos, laser points and outputs stay local
+/building-models/work/
