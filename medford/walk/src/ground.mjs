@@ -16,6 +16,7 @@ import {createSurfaces, KIND} from "./surfaces.mjs";
 import {drapeTile} from "./drape.mjs";
 import {paintTile} from "./paint.mjs";
 import {groundMesh, overlayMeshes} from "./meshes.mjs";
+import {tileKey, tilesNear} from "./geo.mjs";
 
 const STRIDE = 155; // ft the walker may move before the block is rebuilt, as in viewer/walk-visibility.mjs
 const SINK = 0.6;   // ft the far raster ground sits below the street section, so the block always covers it
@@ -89,10 +90,10 @@ export function createGround(ctx) {
         }
       return [[l, s, e, n], rings];
     }));
-    lots.set(t.key, t.data.p.filter(p => pavedLots.has(p[0]) && p[2] !== "WATER").flatMap(p => p[3]));
+    parcels.set(t.key, t.data.p);
     group.userData.dispose = () => {
       footprints.delete(t.key);
-      lots.delete(t.key);
+      parcels.delete(t.key);
     };
     if (t.level === 3) {
       const d = drapeTile(t.i, t.j, t.items, t.data.p, st, data.terrain, triangulate, toRGBA);
@@ -106,10 +107,10 @@ export function createGround(ctx) {
 
   // Footprint rings of loaded tiles, for the contact shade along walls, and the parts of parcels whose
   // assessed use is commercial or industrial (data/medford/walk/ground/parcel-ground.json), paved as lots.
-  const footprints = new Map(), lots = new Map();
+  const footprints = new Map(), parcels = new Map();
   let pavedLots = new Set();
   fetch("../../data/medford/walk/ground/parcel-ground.json").then(r => (r.ok ? r.json() : {paved: []}))
-    .then(d => (pavedLots = new Set(d.paved))).catch(() => {});
+    .then(d => (pavedLots = new Set(d.paved))).catch(() => {}).finally(() => (lotsLoaded = true));
   function walls(x, y, r) {
     const out = [];
     for (const list of footprints.values())
@@ -118,6 +119,18 @@ export function createGround(ctx) {
     return out;
   }
 
+  let waitSince = null, lotsLoaded = false;
+  const blockRadius = () => (ctx.phone() ? 420 : 640);
+  function missing(x, y) {
+    if (!known) known = new Set(data.manifest.tiles.map(t => tileKey(...t.tile)));
+    return tilesNear(x, y, blockRadius()).filter(w => known.has(w.key) && !footprints.has(w.key));
+  }
+  let known = null;
+  ctx.on("tile", key => {
+    if (!block || !block.partial || block.stale) return;
+    if (tilesNear(block.x, block.y, blockRadius()).some(w => w.key === key)) block.stale = true;
+  });
+
   function surfaces() {
     if (mats) return mats;
     mats = createSurfaces(THREE, {pixels: ctx.phone() ? 512 : 1024, anisotropy: Math.min(8, maxAniso)});
@@ -125,7 +138,7 @@ export function createGround(ctx) {
   }
 
   function* build(x, y) {
-    const s = data.streets, sf = surfaces(), m = sf.mats, r = ctx.phone() ? 420 : 640;
+    const s = data.streets, sf = surfaces(), m = sf.mats, r = blockRadius();
     const grass = new Batch(m.grass), road = new Batch(m.pave), walk = new Batch(m.walk), solid = new Batch(m.curb);
     walk.alignSlabs = true;
     walk.types = [];
@@ -146,7 +159,16 @@ export function createGround(ctx) {
     // A slightly lower continuous lawn closes the gaps between the mapped pieces and the yards.
     const a = r + 160, floor = -0.27;
     grass.quad([x - a, y - a, floor], [x + a, y - a, floor], [x + a, y + a, floor], [x - a, y + a, floor], white);
-    yield* lay([...lots.values()].flat(), road, 0.3);
+    // Parcels: commercial and industrial lots paved, other private parcels (yards) a lawn level with the
+    // sidewalk instead of the lower ground plane. Rights of way, rail and water are left to the streets.
+    const lots = [], yards = [];
+    for (const list of parcels.values())
+      for (const p of list) {
+        if (pavedLots.has(p[0]) && p[2] !== "WATER") lots.push(...p[3]);
+        else if (/^(FEE|TAX)$/.test(p[2])) yards.push(...p[3]);
+      }
+    yield* lay(yards, grass, 0.29);
+    yield* lay(lots, road, 0.3);
     yield* lay(s.lawns, grass, 0.31);
     yield* lay(s.water, solid, -0.13, water);
     yield;
@@ -224,8 +246,14 @@ export function createGround(ctx) {
   function frame() {
     if (ctx.state.mode !== "illustrated" || !data.streets || !ctx.ready()) return;
     const x = ctx.camera.position.x, y = -ctx.camera.position.z;
-    if (!job && (!block || Math.hypot(x - block.x, y - block.y) > STRIDE)) {
-      job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
+    if (!job && (!block || block.stale || Math.hypot(x - block.x, y - block.y) > STRIDE)) {
+      // Wait a moment for the tiles under the block (walls for the contact shade, lots and yards),
+      // then build with what there is and build again once the rest arrive.
+      const gaps = missing(x, y);
+      waitSince ??= performance.now();
+      if ((gaps.length || !lotsLoaded) && performance.now() - waitSince < 4000) return;
+      waitSince = null;
+      job = {x, y, it: build(x, y), t0: performance.now(), work: 0, partial: gaps.length > 0};
     }
     if (!job) return;
     const until = performance.now() + (ctx.phone() ? 4 : 6);
@@ -234,7 +262,7 @@ export function createGround(ctx) {
       const r = job.it.next();
       if (!r.done) continue;
       const old = block;
-      block = {x: job.x, y: job.y, group: r.value};
+      block = {x: job.x, y: job.y, group: r.value, partial: job.partial};
       ctx.world.add(r.value);
       if (r.value.userData.publish) r.value.userData.publish();
       if (old) {
@@ -258,6 +286,6 @@ export function createGround(ctx) {
     streets: drop,
     stats: () => ({block: blockStats, building: !!job}),
     /** True once the street section around the camera is drawn (always true in geometry mode). */
-    settled: () => ctx.state.mode !== "illustrated" || (!!block && !job),
+    settled: () => ctx.state.mode !== "illustrated" || (!!block && !job && !block.stale),
   };
 }
