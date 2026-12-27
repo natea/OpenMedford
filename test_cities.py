@@ -158,10 +158,22 @@ class Medford(unittest.TestCase):
                     read()
                 self.assertIn("City 'medford' has no", str(stop.exception))
 
+    # Transit and terrain lane (tasks 4.3, 4.4): Medford has a terrain section and a shipped grid, so
+    # its terrain check now passes. It still writes nothing.
+    MEDFORD_PASSES = (["layers/terrain.py", "--check"],)
+
+    def test_medford_terrain_check_passes(self):
+        before = stamps()
+        with tempfile.TemporaryDirectory() as tmp:
+            for argv in self.MEDFORD_PASSES:
+                done = run(argv, "medford", tmp)
+                self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(stamps(), before)
+
     def test_cambridge_commands_refuse_medford_and_write_nothing(self):
         before = stamps()
         with tempfile.TemporaryDirectory() as tmp:
-            for argv in COMMANDS:
+            for argv in (a for a in COMMANDS if a not in self.MEDFORD_PASSES):
                 with self.subTest(command=" ".join(argv)):
                     self.assertNotEqual(run(argv, "medford", tmp).returncode, 0)
             self.assertEqual(list(Path(tmp).iterdir()), [])
