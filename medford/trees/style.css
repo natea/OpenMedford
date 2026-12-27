@@ -182,7 +182,7 @@ dialog button{margin-top:-5px}
 #credit{max-width:min(560px,60vw)}
 dialog{width:min(640px,94vw)}
 dialog table{border-collapse:collapse;width:100%;font-size:14px}
-dialog th,dialog td{text-align:left;vertical-align:top;padding:5px 6px;border-bottom:1px solid var(--line)}
+dialog th,dialog td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
 dialog td small{color:#485569;font-size:12px}
 .tableWrap{max-height:45dvh;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .plantingTools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
