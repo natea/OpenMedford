@@ -109,7 +109,9 @@ const ILLUSTRATED = {
   },
   illustrations: ["sky and clouds", "sunlight and shadows", "ground colour", "surface colours and textures", "street widths",
     "kerb lines and height", "paint line width", "wall colours", "roof edge band", "window rhythm", "signal posts",
-    "tree canopies"],
+    "tree canopies",
+    // light builder: the distance beyond the walk range (distance.mjs)
+    "distant skyline: MassGIS outlines simplified to boxes at City heights", "distant ground colour"],
   fog: [700, 2000],
   light: {hemi: 1.9, sun: 2.2},
 };

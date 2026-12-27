@@ -108,7 +108,7 @@ export function createGround(ctx) {
       near(items, x, y, r, p => list.push(p));
       for (const p of list) {
         batch.plane(p, h, color);
-        if (++n % 300 === 0) yield;
+        if (++n % 300 === 0 || ctx.get("pace").due()) yield; // light builder: yield when the slice is spent
       }
     };
     yield* lay(s.lawns, grass, 0.31);
@@ -122,13 +122,16 @@ export function createGround(ctx) {
     near(s.curbs, x, y, r, l => kerbs.push(l));
     for (let i = 0; i < kerbs.length; i++) {
       curb(solid, kerbs[i]);
-      if (i % 64 === 63) yield;
+      if (i % 64 === 63 || ctx.get("pace").due()) yield; // light builder
     }
     const g = new THREE.Group();
     g.name = "street section";
     grass.mount(g, "Lawns and parks");
+    yield; // light builder: one mount a step
     road.mount(g, "Roads and driveways");
+    yield; // light builder
     walk.mount(g, "Sidewalks and paths");
+    yield; // light builder
     solid.mount(g, "Kerbs, paint and water");
     const label = {
       "Lawns and parks": "lawn texture on mapped parks and open space",
@@ -142,6 +145,9 @@ export function createGround(ctx) {
     }
     yield;
     yield* drapeGroundSteps(g, data.viewerTerrain, x, y);
+    // --- light builder: upload the new block's buffers a frame at a time before the swap ---
+    yield* ctx.get("pace").upload(g);
+    // --- end light builder ---
     return g;
   }
 
@@ -162,11 +168,15 @@ export function createGround(ctx) {
       job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
     }
     if (!job) return;
-    const until = performance.now() + (ctx.phone() ? 4 : 6);
     const t = performance.now();
-    while (performance.now() < until) {
-      const r = job.it.next();
-      if (!r.done) continue;
+    // --- light builder: pace.mjs gives the slice (what the frame has left) and times each step ---
+    {
+      const r = ctx.get("pace").run(job.it);
+      if (!r.done) {
+        job.work += performance.now() - t;
+        return;
+      }
+      // --- end light builder ---
       const old = block;
       block = {x: job.x, y: job.y, group: r.value};
       ctx.world.add(r.value);

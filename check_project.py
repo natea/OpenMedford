@@ -36,6 +36,7 @@ def main():
     # the rebuild check skips without the build libraries; --viewer adds the bundle and scene tests.
     run(python, "-m", "medford_walk.check")
     run(python, "-m", "medford_walk.build", "--check")
+    run(python, "-m", "medford_walk.skyline", "--check")  # light builder: the distant skyline file
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")

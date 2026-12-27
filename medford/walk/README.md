@@ -15,6 +15,8 @@ The [Medford Walk](index.html) is a street-level 3D view of Medford. It opens at
 | Sidewalk and driveway outlines, crosswalk and road paint, parks, open space, ponds, river, streams, bridges, trails | City of Medford GIS | [data/medford/city/streetscape/](../../data/medford/city/README.md) | Outlines and lines painted on the ground |
 | Trees | City of Medford tree inventory, 10,151 records | [data/medford/city/trees.json.gz](../../data/medford/city/README.md) | Geometry mode: a dot per record (a ring for vacant sites and stumps). Illustrated mode: a canopy marker per tree record |
 | Transit | MBTA schedule feed, Winter 2027 version D | [data/medford/layers/](../../data/medford/layers/README.md) | Rail and typical bus paths, stops and four station markers, all approximate |
+| Distant skyline (Illustrated only) | MassGIS outlines from the tiles, each simplified to its smallest enclosing rectangle; City heights joined at view time | [data/medford/walk/skyline/boxes.gz](../../data/medford/walk/skyline/), built by `medford_walk/skyline.py` | Beyond the loading range, a pale box per outline with a recorded height, in the haze. Illustration: the shape is simplified and the tones invented. No height, no box |
+| Distant ground (Illustrated only) | USGS 3DEP terrain, as above | [data/medford/layers/terrain.json](../../data/medford/layers/README.md) | The terrain beyond the loading range in an illustrated colour, so hills such as the Fells close the view |
 
 A street, sidewalk or crossing that is not drawn is not mapped. That says nothing about the ground. A tree marker is a record, not proof a tree stands.
 
@@ -70,7 +72,9 @@ The modules:
 | `streets.mjs` | Medford layers in Cambridge street shapes, pure | `streetSection(layers, trees)` returns `{roads, walks, drives, parking, footpaths, lawns, islands, markings, curbs, paths, lights, water, trees, illustration}` in local tenths of a foot, as `viewer/ground.js` reads them; `paths` is the street graph `[name, line, major, fromNode, toNode]` for `viewer/navigation.mjs` |
 | `ground.mjs` | ground and street section | `settled()`, `stats()` |
 | `buildings.mjs` | buildings and fronts | `near(x, y, r)` structure records for collisions, `count()` |
-| `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()` |
+| `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()`, `look()`, `sky()` the dome's uniforms (one sun for glass and rooms), `shade(material, kind)` (`viewer/architecture.js` wall, facade or ground shading on the shared sun, switched on in Illustrated mode), `glass(material)` (`viewer/window-sky.js` sky reflection) |
+| `distance.mjs` | the distant skyline and ground beyond the loading range | `stats()` |
+| `pace.mjs` | frame budget for sliced building | `budget()`, `run(it)` advances a step generator within the frame's slice, `due()` inside a step: the slice is spent, `upload(group)` steps that upload large buffers one a frame before a swap |
 | `green.mjs` | trees and greenery | |
 | `movement.mjs` | movement and collisions | `goTo(x, y, heading)`, `setWalking(on)`, `walking()`, `inside(x, y)` |
 | `life.mjs` | street life and transit | |
@@ -78,7 +82,13 @@ The modules:
 
 Shared helpers: `geo.mjs` (terrain, tiles, address, collisions), `style.mjs` (the two styles and their illustration labels), `paint.mjs` (the tile painter), `drape.mjs` (geometry mode vector ground), `meshes.mjs` (structure, marker and post meshes).
 
-Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js` (`art`, `shadeArchitecture`), `street-sky.js`, `rooms.js` and `river-daylight.mjs`, `window-sky.js` (`reflectSky`), `street-contact.mjs` (`streetContact`, the contact shade pass), `walk-upload.mjs` (`uploadSteps`), and `navigation.mjs` (`createNavigator`). The film curve is the Cambridge walk's `#filmCurve` display filter, copied into `light.mjs`. Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+
+### Light, sky and post
+
+Illustrated mode lights everything from one look of `viewer/lighting.js` (`?light=` picks another: `springAfterRain` by default, `day`, `morning`, `autumn`, `golden`, `blueHourEmber`, `rain`). The sky is the Cambridge street dome (`viewer/river-daylight.mjs`) with its clouds; the same sun vector drives the sun light, the dome's bright disc, `architecture.js` wall shading and `window-sky.js` glass. The sun's shadow square (330 ft) leans 105 ft ahead of the walker and is redrawn after 25 ft, a 20 degree turn, or two frames after new geometry arrives. Phones keep shadows (a 1,024 map with the four-tap filter) and the lighter sky. After the scene, `street-contact.mjs` darkens contact from the depth buffer and the canvas takes the Cambridge film curve. Haze follows the look's fog density near the walker and levels off at 90%, so the distant skyline stays a pale silhouette against the sky. Geometry mode has flat light, no shadows, no post and no film.
+
+Block building is paced by `pace.mjs`: each frame's slice is what is left of a CPU target (9 ms desktop, 7.5 ms phone) after the last frames' own work, long loops yield when the slice is spent, and a new street section block's buffers are uploaded one a frame before it replaces the old one.
 
 ## Capture
 
@@ -122,6 +132,7 @@ python3 -m medford_walk.build             # data/medford/walk/; needs requiremen
 python3 -m medford_walk.build --no-city   # the same, naming no City of Medford file
 python3 -m medford_walk.build --check     # rebuild in memory and compare; skips without libraries or sources
 python3 -m medford_walk.check             # standard library: tiles, counts and every referenced file
+python3 -m medford_walk.skyline [--check] # data/medford/walk/skyline/boxes.gz from the tiles; standard library
 npm ci --prefix viewer --ignore-scripts --no-audit --no-fund
 node medford/walk/bundle.mjs              # bundle src/ into app.js with esbuild and three from viewer/
 node medford/walk/bundle.mjs --check
