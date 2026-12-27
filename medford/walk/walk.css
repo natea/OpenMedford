@@ -40,18 +40,28 @@ button:active{transform:translateY(1px)}
 #views>summary:hover,#views[open]>summary{background:#33476a}
 #views[open],#display[open]{z-index:3}
 #destinations{position:absolute;left:0;top:calc(100% + 8px);display:grid;gap:2px;width:min(260px,calc(100vw - 20px));padding:8px;max-height:calc(100dvh - 110px);overflow:auto}
-#placeList{display:grid}
+#placeList{display:grid;min-width:0}
+#destinations{grid-template-columns:minmax(0,1fr)}
 #placeList button{justify-content:space-between;width:100%;white-space:normal;text-align:left}
 #placeList button[aria-current=location]{background:#e3efeb;font-weight:650}
-#placeList button[aria-current=location] span{display:none}#placeList button[aria-current=location]:after{content:"✓";flex:none;color:var(--pine);font-weight:700}
+#placeList button[aria-current=location] span{color:var(--pine);font-weight:800}
 #displayPanel select{-webkit-appearance:none;appearance:none;font:inherit;font-size:13px;color:var(--ink);margin-left:8px;padding:6px 30px 6px 11px;border:1px solid var(--edge);border-radius:999px;cursor:pointer;
   background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23263752' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 11px center}
 #displayPanel select:focus-visible{outline:2px solid var(--pine);outline-offset:1px}
 #displayPanel select:disabled{opacity:.55;cursor:default}
 #status:empty{display:none}
-#place{margin:6px 2px 2px;padding:8px;border:1px solid var(--edge);border-radius:9px;background:#fff}
+#place{min-width:0;width:calc(100% - 4px);margin:6px 2px 2px;padding:8px;border:1px solid var(--edge);border-radius:9px;background:#fff}
 #toolbar{display:flex;gap:9px;align-items:center}
 #style button{padding:10px 14px}
+#camView button{padding:10px 14px}
+#lightBar{padding:0}
+#lightBar label{display:flex;align-items:center;gap:0;padding:0 4px 0 12px;height:50px;cursor:pointer;font-weight:600;color:var(--ink)}
+#lightBar svg{flex:none;color:#a46a12}
+#lightBar select{-webkit-appearance:none;appearance:none;border:0;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23263752' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center;
+  font:inherit;font-weight:650;color:var(--ink);padding:14px 32px 14px 8px;cursor:pointer;border-radius:12px}
+#lightBar select:hover{background-color:#dceae3}
+#lightBar select:focus-visible{outline:3px solid var(--pine);outline-offset:-2px}
+body[data-mode=geometry] #lightBar{display:none}
 #display{position:relative}
 #display>summary{background:var(--paper);box-shadow:var(--shade);height:50px;padding:0 16px;border-radius:14px}
 #display>summary:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-2px);margin-left:4px}
@@ -111,6 +121,9 @@ button:active{transform:translateY(1px)}
 #nav #walk{background:var(--warm);border-radius:11px;min-width:104px;font-size:15px;padding:10px 17px;color:var(--ink)}
 #nav #walk.on{background:#b4d3c8}
 #nav #faster{padding:10px;min-width:100px;font-size:14px;color:var(--pine);background:#dfe9db}
+#nav #bike{font-size:15px;padding:10px 13px;color:var(--ink);background:#e6eef3;margin-left:3px}
+#nav #bike:hover{background:#cfe0ea}
+#nav #bike.on{background:var(--pine);color:#fff}
 #nav #faster:hover{background:#b4d3c8}
 
 /* junction turns */
@@ -126,14 +139,25 @@ button:active{transform:translateY(1px)}
 #turns .browse{display:flex;border-top:1px solid var(--edge)}
 #turns .browse button{flex:1 1 auto;justify-content:center;font-size:12px;padding-inline:6px}
 
-/* attribution: always visible */
-.foot{position:fixed;left:0;right:0;bottom:0;padding:3px 12px calc(3px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 14px;
-  font-size:11px;line-height:1.35;color:#263752;background:linear-gradient(transparent,#fcf4e5d0 40%);z-index:2;pointer-events:none}
-.foot a{pointer-events:auto;padding:0;display:inline;font-weight:600;color:var(--pine)}
-#credits{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 10px}
-#credits .notice{color:var(--rust);font-weight:650}
-#illusNote{color:#754417;margin-right:auto}
-body[data-mode=geometry] #illusNote{display:none}
+/* attribution: always visible, one short line in the corner; every source is listed in Display */
+.foot{position:fixed;right:0;bottom:0;padding:2px 10px calc(2px + env(safe-area-inset-bottom));display:flex;justify-content:flex-end;
+  font-size:10.5px;line-height:1.35;color:#263752;background:#fcf4e5c4;border-top-left-radius:8px;z-index:2;pointer-events:none;max-width:100%}
+.foot a,.foot button{pointer-events:auto;padding:0;display:inline;font-weight:600;color:var(--pine);font-size:inherit;border-radius:0}
+.foot button{text-decoration:underline;text-underline-offset:2px}
+.foot button:hover{background:none}
+#credits{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:0 4px}
+#credits>:not(:last-child):after{content:"·";margin-left:4px;color:var(--quiet);font-weight:400;display:inline-block;text-decoration:none}
+#credits .notice{color:#8a3b14;font-weight:600}
+#credits .illus{color:#754417}
+body[data-mode=geometry] #credits .illus{display:none}
+
+/* Geometry: a short key on the view */
+#geoKey{position:fixed;right:20px;top:84px;z-index:3;display:flex;flex-wrap:wrap;gap:3px 12px;max-width:430px;padding:7px 11px;font-size:12px;border-radius:12px}
+#geoKey b{width:100%;font-size:12px;color:#52716b}
+#geoKey span{display:inline-flex;align-items:center;gap:5px}
+#geoKey i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid #0002}
+#geoKey i.line{height:4px;width:16px;border:0}
+body:has(#display[open]) #geoKey,body:has(#info:not([hidden])) #geoKey{display:none}
 
 /* first load */
 #cover{position:fixed;inset:0;display:grid;place-items:center;z-index:30;background:var(--paper);text-align:center;padding:20px;pointer-events:none;transition:opacity .25s ease}
@@ -147,7 +171,7 @@ body[data-mode=geometry] #illusNote{display:none}
 @media (max-width:1050px){
   .bar{top:10px;left:10px;right:10px}
   #searchbox{width:30vw}
-  #style button{font-size:12px;padding:10px}
+  #style button,#camView button{font-size:12px;padding:10px}
   #map{width:125px;height:125px;left:12px}
   #info{left:10px;top:68px}
   #junction{right:10px}
@@ -161,8 +185,14 @@ body[data-mode=geometry] #illusNote{display:none}
   #views{margin-right:0}
   #views>summary{height:43px;padding:0 12px}
   #destinations{left:auto;right:0}
-  #toolbar{width:100%;justify-content:space-between}
-  #style button{font-size:12px;padding:8px 10px}
+  #toolbar{width:100%;flex-wrap:wrap;justify-content:space-between;row-gap:8px}
+  #style button,#camView button{font-size:11.5px;padding:8px 7px}
+  #display>summary{padding:0 10px;font-size:12.5px}
+  #display>summary:after{display:none}
+  #lightBar{order:5}
+  #lightBar label{height:38px;padding-left:10px;font-size:13px}
+  #lightBar select{padding:10px 28px 10px 6px}
+  #geoKey{top:auto;right:10px;left:10px;bottom:calc(var(--foot,24px) + 190px);max-width:none;font-size:11px}
   #display>summary{height:40px;padding:0 13px;font-size:13px}
   #displayPanel{width:min(320px,calc(100vw - 20px));max-height:calc(100dvh - 140px)}
   #info{top:118px;left:10px;width:min(330px,calc(100% - 20px));max-height:calc(100dvh - 330px);z-index:5}
@@ -176,14 +206,14 @@ body[data-mode=geometry] #illusNote{display:none}
   #turns{max-height:min(290px,46dvh)}
   #junction button{padding:8px;font-size:12px}
   #nav button{padding:8px;min-height:44px}
-  #nav #faster{min-width:86px;font-size:13px;padding:10px 7px}
-  #nav #walk{padding:9px 14px;font-size:14px;min-width:92px}
+  #nav #faster{min-width:78px;font-size:12.5px;padding:10px 5px}
+  #nav #walk{padding:9px 10px;font-size:14px;min-width:74px}
+  #nav #bike{padding:9px 8px;font-size:13px;gap:4px}
+  #nav button{min-width:34px}
   .card{padding:4px;border-radius:13px}
-  .foot{font-size:10px;padding:2px 8px calc(2px + env(safe-area-inset-bottom));justify-content:flex-start}
-  #credits{justify-content:flex-start;gap:0 8px}
-  #illusNote{display:none}
-  #credits .more{display:none}
-  #credits{gap:0 6px;line-height:1.3}
+  .foot{font-size:9.5px;padding:1px 8px calc(1px + env(safe-area-inset-bottom));left:0;border-radius:0;justify-content:center}
+  #credits{justify-content:center;line-height:1.3}
+  #credits .illus{display:none}
   body:has(#info:not([hidden])) #placeBar{visibility:hidden}
   #credits .notice{font-weight:600}
   #search{font-size:15px}
@@ -191,9 +221,10 @@ body[data-mode=geometry] #illusNote{display:none}
   #searchbox .back{padding:10px 12px}
 }
 @media (max-width:370px){
-  #nav button{min-width:31px;padding-inline:4px}
-  #nav #walk{min-width:76px;padding-inline:7px}
-  #nav #faster{min-width:74px;font-size:12px;padding-inline:5px}
+  #nav button{min-width:29px;padding-inline:3px}
+  #nav #walk{min-width:66px;padding-inline:5px}
+  #nav #bike svg{display:none}
+  #nav #faster{min-width:70px;font-size:12px;padding-inline:4px}
   #style button{padding-inline:6px}
 }
 @media (max-height:530px){

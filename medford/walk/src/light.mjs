@@ -170,6 +170,8 @@ export function createLight(ctx) {
   ctx.on("green", later);
   // --- end green.mjs ---
 
+  // [gauntlet feel r4] Street or Rooftops: the haze follows the view.
+  ctx.on("view", v => ctx.state.mode === "illustrated" && lighting.setFog(false, v === "roof"));
   function mode() {
     const st = ctx.style();
     const illustrated = st.name === "illustrated";
@@ -189,7 +191,8 @@ export function createLight(ctx) {
         lighting.windowSky.lite.value = true;
         art.lite.value = true;
       }
-      lighting.setFog(false, false);
+      // [gauntlet feel r4] The Rooftops view takes Cambridge's lighter roof haze (viewer/lighting.js setFog).
+      lighting.setFog(false, ctx.get("movement").view() === "roof");
       scene.background = background;
       scene.fog = fog;
     } else {

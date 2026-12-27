@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=95e1414792b7"></script>
+<script defer src="app.js?v=467198b7896a"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -24,6 +24,10 @@
     </nav>
   </details>
   <div id="toolbar">
+    <div class="card" id="camView" role="group" aria-label="View">
+      <button id="street" type="button" class="on" aria-pressed="true" title="Street: at eye height on the street">Street</button><button id="roof" type="button" aria-pressed="false" title="Rooftops: an oblique view from above. Walk, Bike, turns and the keys still work. Drag to turn and tilt, scroll or pinch to come nearer.">Rooftops</button>
+    </div>
+    <div class="card" id="lightBar" title="Illustrated light only. Shadows are approximate."></div>
     <div class="card" id="style" role="group" aria-label="Drawing">
       <button id="art" type="button" class="on" aria-pressed="true" title="Illustrated: sky, light, surfaces, kerbs, walls, windows and trees drawn as illustration around the records">Illustrated</button><button id="mode" type="button" aria-pressed="false" title="Geometry: only what the records give, in neutral source colours">Geometry</button>
     </div>
@@ -55,7 +59,7 @@
 <div id="nav">
   <div class="card">
     <button id="reverse" type="button" title="Turn round" aria-label="Turn round">↶</button><button id="prev" type="button" title="Step back" aria-label="Step back">−</button>
-    <button id="walk" type="button" aria-pressed="false" title="Follow the street (Space)">▶&nbsp; Walk</button><button id="next" type="button" title="Step ahead" aria-label="Step ahead">+</button><button id="center" type="button" title="Look along the street" aria-label="Look along the street">◎</button>
+    <button id="walk" type="button" aria-pressed="false" title="Follow the street (Space)">▶&nbsp; Walk</button><button id="bike" type="button" aria-pressed="false" title="Ride the street by bike at 12 mph (Faster rides faster)"><svg aria-hidden="true" width="19" height="15" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="4.2"/><circle cx="19" cy="12" r="4.2"/><path d="M5 12l4-7h7l3 7M9 5l3.5 7H5m10.5-10H13"/></svg>Bike</button><button id="next" type="button" title="Step ahead" aria-label="Step ahead">+</button><button id="center" type="button" title="Look along the street" aria-label="Look along the street">◎</button>
     <button id="faster" type="button" title="Walk faster · 2×">Faster · 1×</button>
   </div>
 </div>
@@ -67,8 +71,8 @@
   </div>
   <div class="card"><button id="nextTurn" type="button" aria-expanded="false" aria-controls="turns"><span aria-hidden="true">↱</span> Turn</button></div>
 </div>
+<div id="geoKey" class="card" hidden aria-label="Geometry key"></div>
 <footer class="foot">
-  <p id="illusNote">Illustrated view · sky, surfaces, kerbs, walls, windows and trees are not records</p>
   <p id="credits"></p>
 </footer>
 <div id="cover">

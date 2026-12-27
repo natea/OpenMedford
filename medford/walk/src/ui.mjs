@@ -200,12 +200,38 @@ export function createUI(ctx) {
       closeTurns();
       mv().toggleWalk();
     });
+    const bike = $("#bike");
+    bike.addEventListener("click", () => {
+      closeTurns();
+      mv().toggleRide();
+    });
+    const showGo = () => {
+      const on = mv().walking(), riding = mv().riding();
+      walk.classList.toggle("on", on && !riding);
+      walk.setAttribute("aria-pressed", String(on && !riding));
+      walk.innerHTML = on && !riding ? "Ⅱ&nbsp; Pause" : "▶&nbsp; Walk";
+      bike.classList.toggle("on", riding);
+      bike.setAttribute("aria-pressed", String(riding));
+      bike.lastChild.textContent = riding ? "Stop" : "Bike";
+    };
+    ctx.on("riding", showGo);
     ctx.on("walking", on => {
-      walk.classList.toggle("on", on);
-      walk.setAttribute("aria-pressed", String(on));
-      walk.innerHTML = on ? "Ⅱ&nbsp; Pause" : "▶&nbsp; Walk";
+      showGo();
       if (on) closeMenus();
     });
+    // Street or Rooftops.
+    const showView = v => {
+      for (const [id, on] of [["street", v === "street"], ["roof", v === "roof"]]) {
+        $("#" + id).classList.toggle("on", on);
+        $("#" + id).setAttribute("aria-pressed", String(on));
+      }
+      document.body.dataset.view = v;
+    };
+    $("#street").addEventListener("click", () => mv().setView("street"));
+    $("#roof").addEventListener("click", () => mv().setView("roof"));
+    ctx.on("view", showView);
+    showView(mv().view());
+    ctx.on("jump", closeTurns);
     // A tap on − or + steps 28 ft, as in Cambridge; holding it walks on until released, as a phone has no keys.
     for (const [id, dir] of [["prev", -1], ["next", 1]]) {
       const b = $("#" + id);
@@ -367,8 +393,11 @@ export function createUI(ctx) {
     near = key;
     showStreet();
     // The Places menu marks the place you are in.
-    for (const b of document.querySelectorAll("#placeList button"))
-      b.setAttribute("aria-current", d < NEAR_PLACE && b.dataset.key === best.key ? "location" : "false");
+    for (const b of document.querySelectorAll("#placeList button")) {
+      const here = d < NEAR_PLACE && b.dataset.key === best.key;
+      b.setAttribute("aria-current", here ? "location" : "false");
+      b.lastElementChild.textContent = here ? "✓" : "→";
+    }
     $("#vicinity").textContent = d < NEAR_PLACE ? best.name : "";
     $("#nextPlace").innerHTML = esc(next.name) + " <span aria-hidden=\"true\">→</span>";
     $("#nextPlace").title = "Go to " + next.name;
@@ -427,6 +456,15 @@ export function createUI(ctx) {
     wireDisplay();
     wireNav();
     wireMap();
+    // The light looks (light.mjs puts its picker in Display) sit on the bar, as in Cambridge.
+    const look = $("#lightLook");
+    if (look) {
+      const label = look.closest("label");
+      label.firstChild.nodeType === 3 && label.firstChild.remove();
+      look.setAttribute("aria-label", "Light");
+      label.insertAdjacentHTML("afterbegin", `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>`);
+      $("#lightBar").append(label);
+    } else $("#lightBar").hidden = true;
     $("#art").addEventListener("click", () => switchMode("illustrated"));
     $("#mode").addEventListener("click", () => switchMode("geometry"));
     $("#info").addEventListener("click", e => {
@@ -460,23 +498,46 @@ export function createUI(ctx) {
     $("#mode").classList.toggle("on", geometry);
     $("#mode").setAttribute("aria-pressed", String(geometry));
     $("#illustration").hidden = geometry;
+    geoKey(st);
     legend();
     hideInfo();
+  }
+
+  // Geometry: a short key on the view, so the coloured bands and grey shapes read without the legend.
+  function geoKey(st) {
+    const key = $("#geoKey");
+    key.hidden = st.name !== "geometry";
+    if (key.hidden) return;
+    const color = layer => (st.passes.find(p => p.layer === layer) || {}).color || "#888";
+    const city = state.city && data.manifest.city;
+    const sw = (c, text, line) => `<span><i class="${line ? "line" : ""}" style="background:${c}"></i>${text}</span>`;
+    key.innerHTML = `<b>Records only</b>` +
+      sw(st.building.wall, "structure, City height") + sw(st.building.slab + ";border:2px solid " + st.building.slabEdge, "height not mapped") +
+      sw("#a9aba4", "lidar tree crown") +
+      sw(color("osm:streets"), "street centreline", 1) + (city ? sw(color("city:sidewalks"), "City sidewalk") : "") +
+      sw(color("osm:sidewalks"), "mapped sidewalk", 1) + sw(color("mbta:bus"), "bus route", 1);
   }
 
   function credits() {
     const m = data.manifest;
     const city = state.city && m.city;
-    $("#credits").innerHTML =
-      // On a phone (CSS hides .more) one line keeps the two credits the walk must always show.
-      `<span><span class="more">Map data </span><a href="${m.osm.copyright_url}">${m.osm.attribution}</a><span class="more">, ODbL</span></span>` +
-      `<span class="more">Structures, parcels and addresses: MassGIS</span><span class="more">Terrain: USGS 3DEP</span>` +
+    // One short line over the view keeps the two credits the walk must always show; every source and
+    // credit is listed in Display, under the legend, which the Sources link opens.
+    const all = [`Map data ${m.osm.attribution}, ODbL`, "Structures, parcels and addresses: MassGIS", "Terrain: USGS 3DEP",
       // --- green.mjs (trees): the lidar tree crowns' source ---
-      `<span class="more">Tree crowns: USGS 3DEP lidar, 2021</span>` +
+      "Tree crowns: USGS 3DEP lidar, 2021",
       // --- end green.mjs ---
-      `<span class="more">Transit: MBTA, approximate</span>` +
-      (city ? `<span class="notice">${m.city.notice}<span class="more">. Credit: ${m.city.credit}</span></span>` : `<span>City of Medford layers ${m.city ? "off" : "not in this build"}</span>`);
-    $("#sources").textContent = "Sources: " + [...$("#credits").children].map(c => c.textContent).join(" · ");
+      "Transit: MBTA, approximate",
+      city ? `${m.city.notice}. Credit: ${m.city.credit}` : `City of Medford layers ${m.city ? "off" : "not in this build"}`];
+    $("#credits").innerHTML = `<a href="${m.osm.copyright_url}">${m.osm.attribution}</a>` +
+      (city ? `<span class="notice">${m.city.notice}</span>` : `<span>City of Medford layers ${m.city ? "off" : "not in this build"}</span>`) +
+      `<span class="illus">Illustrated where no record</span><button type="button" id="allSources">Sources</button>`;
+    $("#allSources").onclick = () => {
+      $("#display").open = true;
+      $("#legend").open = true;
+      requestAnimationFrame(() => $("#sources").scrollIntoView({block: "nearest"}));
+    };
+    $("#sources").textContent = "Sources: " + all.join(" · ");
     $("#city").checked = !!city;
     $("#city").disabled = !m.city;
     $("#city-label").title = m.city ? m.city.notice : "This build has no City of Medford layer (--no-city).";

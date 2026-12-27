@@ -79,6 +79,10 @@ export function writeState(s) {
   // --- light.mjs: keep a chosen light look in the link ---
   if (s.light && s.light !== "springAfterRain") q.set("light", s.light);
   // --- end light.mjs ---
+  // --- movement.mjs [gauntlet feel r4]: keep the pace and the Rooftops view in the link ---
+  if (s.pace && s.pace !== 1) q.set("pace", s.pace);
+  if (s.view === "roof") q.set("view", "roof");
+  // --- end movement.mjs ---
   const qs = q.toString();
   const h = ((Math.round(s.heading) % 360) + 360) % 360;
   return (qs ? "?" + qs : "") + "#" + s.x.toFixed(1) + "," + s.y.toFixed(1) + "," + h;

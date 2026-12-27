@@ -206,6 +206,42 @@ async function check(browser, phone) {
   assert.ok(Math.max(...track.slice(1).map((t, i) => wrap(t[1] - track[i][1]))) < 0.3, "Walk turns the view smoothly");
   await page.waitForTimeout(300);
   assert.notEqual(page.url().split("#")[1], hash0, "the link follows the walker");
+  // [gauntlet feel r4] Rooftops lifts the view over the walker and Walk still moves it; Bike rides faster
+  // and lower; a jump elsewhere closes an open Turn card.
+  await page.locator("#roof").click();
+  const roof = await page.evaluate(async () => {
+    const W = window.medfordWalk, m = W.ctx.get("movement"), cam = W.camera.position;
+    const over = () => cam.y - W.ctx.data.terrain.surface(cam.x, -cam.z);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const p0 = m.position(), up = over();
+    m.setWalking(true);
+    await new Promise(r => setTimeout(r, 1000));
+    m.setWalking(false);
+    const p1 = m.position();
+    return {up, moved: Math.hypot(p1.x - p0.x, p1.y - p0.y), pitch: W.camera.rotation.x};
+  });
+  assert.ok(roof.up > 120 && roof.pitch < -0.4, "Rooftops looks down from above the roofs");
+  assert.ok(roof.moved > 5, "Walk moves the walker under the Rooftops view");
+  assert.ok(page.url().includes("view=roof"), "the link keeps the Rooftops view");
+  await page.locator("#street").click();
+  const ride = await page.evaluate(async () => {
+    const W = window.medfordWalk, m = W.ctx.get("movement"), cam = W.camera.position;
+    document.getElementById("bike").click();
+    await new Promise(r => setTimeout(r, 300));
+    const p0 = m.position(), t0 = performance.now();
+    await new Promise(r => setTimeout(r, 1000));
+    const p1 = m.position(), eye = cam.y - W.ctx.data.terrain.surface(cam.x, -cam.z);
+    const speed = Math.hypot(p1.x - p0.x, p1.y - p0.y) / ((performance.now() - t0) / 1000);
+    document.getElementById("bike").click();
+    return {speed, eye, riding: m.riding(), walking: m.walking()};
+  });
+  assert.ok(ride.speed > 13 && ride.speed < 20, "Bike rides at about 12 mph, not " + ride.speed.toFixed(1) + " ft/s");
+  assert.ok(ride.eye < 5.2, "Bike rides at a cyclist's eye height");
+  assert.ok(!ride.riding && !ride.walking, "a second press stops the bike");
+  await page.locator("#nextTurn").click();
+  assert.ok(await page.locator("#turns").isVisible(), "the Turn card opens");
+  await page.evaluate(() => window.medfordWalk.ctx.get("movement").goStreet(1032, 197));
+  assert.ok(await page.locator("#turns").isHidden(), "a jump closes the Turn card");
   await page.locator("#views > summary").click();
   await page.selectOption("#place", "medford-square");
   await settle(page);
