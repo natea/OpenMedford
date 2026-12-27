@@ -59,7 +59,7 @@ async function check(browser, phone) {
   let s = await page.evaluate(() => window.medfordWalk.stats());
   assert.equal(s.mode, "illustrated");
   assert.ok(s.illustrations.length > 0, "illustrated mode labels its illustration");
-  // --- green.mjs (trees): branched trees stand at City records, labelled, and a tap shows the record ---
+  // --- green.mjs (trees): branched trees stand at City records and lidar crowns, labelled, and a tap shows the record ---
   await page.waitForFunction(() => window.medfordWalk.stats().green && window.medfordWalk.stats().green.near > 0, null, {timeout: 60000});
   s = await page.evaluate(() => window.medfordWalk.stats());
   for (const want of [/tree trunks/, /tree crowns/])
@@ -79,7 +79,11 @@ async function check(browser, phone) {
   if (tree) {
     await page.evaluate(([x, y]) => window.medfordWalk.ctx.emit("pick", {x, y}), tree);
     const info = await page.locator("#info").innerText();
-    if (/tree inventory/.test(info)) assert.match(info, /Illustration: the height, branches and leaves are drawn/);
+    // A City tree's card keeps its record; a lidar crown's card gives the recorded height and width and
+    // says the habit is illustration (round 2).
+    if (/City of Medford tree inventory/.test(info)) assert.match(info, /Illustration: the (height, )?branches and leaves are drawn/);
+    else if (/USGS 3DEP lidar/.test(info)) assert.match(info, /crown top \d+ ft above the ground[\s\S]*species is unknown/);
+    else assert.fail("a tap on a tree shows a City or a lidar record: " + info);
   }
   // --- end green.mjs ---
   // --- light builder: the post pass, film curve and the labelled distance are illustrated-only ---
