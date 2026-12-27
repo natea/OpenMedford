@@ -66,6 +66,7 @@ export function createUI(ctx) {
       const b = document.createElement("button");
       b.type = "button";
       b.innerHTML = `${esc(p.name)} <span aria-hidden="true">→</span>`;
+      b.dataset.key = p.key;
       b.addEventListener("click", () => go(p.key));
       return b;
     }));
@@ -365,6 +366,9 @@ export function createUI(ctx) {
     if (key === near) return;
     near = key;
     showStreet();
+    // The Places menu marks the place you are in.
+    for (const b of document.querySelectorAll("#placeList button"))
+      b.setAttribute("aria-current", d < NEAR_PLACE && b.dataset.key === best.key ? "location" : "false");
     $("#vicinity").textContent = d < NEAR_PLACE ? best.name : "";
     $("#nextPlace").innerHTML = esc(next.name) + " <span aria-hidden=\"true\">→</span>";
     $("#nextPlace").title = "Go to " + next.name;
@@ -376,14 +380,53 @@ export function createUI(ctx) {
     $("#placeBar").hidden = false;
   }
 
+  // Back to Illustrated: the scene is rebuilt with its walls, windows and trees, which takes a moment. Hold
+  // the Geometry frame over the view until the illustrated drawing is in, then swap in one frame. (Going to
+  // Geometry swaps at once: an illustrated frame is never shown once Geometry is chosen.)
+  let holding = null;
+  function switchMode(mode) {
+    if (ctx.state.mode === mode) return;
+    const canvas = ctx.renderer.domElement;
+    if (holding) holding.remove();
+    let hold = null;
+    if (mode === "illustrated") try {
+      hold = document.createElement("canvas");
+      hold.id = "hold";
+      hold.setAttribute("aria-hidden", "true");
+      [hold.width, hold.height] = [canvas.width, canvas.height];
+      ctx.get("light").render();
+      hold.getContext("2d").drawImage(canvas, 0, 0);
+      canvas.after(hold);
+    } catch {
+      hold = null;
+    }
+    holding = hold;
+    // While the frame is held, the builders take the larger slice they take under the cover (pace.mjs).
+    if (hold) ctx.W.covered = performance.now();
+    ctx.setMode(mode);
+    const t0 = performance.now();
+    const wait = () => {
+      if (ctx.state.mode !== mode) return;
+      const relief = ctx.get("buildings").stats().relief;
+      const ready = ctx.W.stats().settled && (mode !== "illustrated" || relief);
+      if (!ready && performance.now() - t0 < 2500) return requestAnimationFrame(wait);
+      requestAnimationFrame(() => {
+        if (hold) hold.remove();
+        if (hold && coverDone) ctx.W.covered = 0;
+        holding = null;
+      });
+    };
+    requestAnimationFrame(wait);
+  }
+
   function wire() {
     wirePlaces();
     wireSearch();
     wireDisplay();
     wireNav();
     wireMap();
-    $("#art").addEventListener("click", () => ctx.setMode("illustrated"));
-    $("#mode").addEventListener("click", () => ctx.setMode("geometry"));
+    $("#art").addEventListener("click", () => switchMode("illustrated"));
+    $("#mode").addEventListener("click", () => switchMode("geometry"));
     $("#info").addEventListener("click", e => {
       if (e.target.closest(".close")) hideInfo();
     });
@@ -452,12 +495,18 @@ export function createUI(ctx) {
   }
 
   let statusAt = 0;
+  const DEBUG = typeof location !== "undefined" && new URLSearchParams(location.search).has("debug");
   function status(now) {
     if (now - statusAt < 500 || !$("#display").open) return;
     statusAt = now;
+    const loading = ctx.W.loading;
+    // Plain words for walkers; the counts and frame time only with ?debug in the address.
+    if (!DEBUG) {
+      $("#status").textContent = loading > 0 ? "Drawing the streets ahead…" : "";
+      return;
+    }
     const n = ctx.get("buildings").count();
     const fs = frameStats(ctx.W.frameTimes.slice(-240));
-    const loading = ctx.W.loading;
     $("#status").textContent = `${n.toLocaleString()} of ${data.manifest.counts.buildings.toLocaleString()} structures in view range` +
       (loading > 0 ? ` · loading ${loading} tiles` : "") + (fs.median ? ` · ${fs.median} ms a frame` : "");
   }
