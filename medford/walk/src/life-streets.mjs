@@ -22,6 +22,7 @@ export const LIFE_ILLUSTRATIONS = {
   people: "people on the sidewalks",
   stops: "bus stop poles at MBTA stop points",
   transit: "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
+  fittings: "hydrants, litter bins and bus stop benches",
 };
 
 const NO_TRAFFIC = /^(proposed|construction|raceway|track|busway)$/;
@@ -440,7 +441,29 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = []} = {})
     if (clear(x, y) || (drives && drives.hit(x, y, 1))) return;
     names.push({x, y, names: [named[0], named[1]], dirs: [[ax, ay], [bx, by]]});
   });
-  return {lamps, parked, names};
+  // Hydrants: one a block side near its start and one every 330 ft after, at the kerb (illustration).
+  // Litter bins at the corners of signalised junctions (illustration).
+  const fittings = [];
+  for (const e of g.edges) {
+    if (e.rank < 1 || e.rank > 4 || e.len < 60) continue;
+    const s0 = junctionClear(e, e.a) + 6, s1 = e.len - junctionClear(e, e.b) - 6;
+    const side = hash(e.id, 21) < 0.5 ? 1 : -1;
+    for (let s = s0 + 4 * hash(e.id, 23); s < s1; s += 330) {
+      along(e, s, p);
+      const nx = p.dy * side, ny = -p.dx * side, off = e.width / 2 + 1.6;
+      const x = p.x + nx * off, y = p.y + ny * off;
+      if (clear(x, y) || (drives && drives.hit(x, y, 3)) || onRoad(g, x, y, -0.8)) continue;
+      fittings.push({kind: "hydrant", x, y, axis: Math.atan2(-ny, -nx)});
+    }
+  }
+  for (const sg of signals)
+    for (const a of sg.approaches) {
+      const t = [-a.d[0], -a.d[1]];
+      const x = a.post[0] - t[0] * 5 + t[1] * 1.5, y = a.post[1] - t[1] * 5 - t[0] * 1.5;
+      if (onRoad(g, x, y, -0.8) || (drives && drives.hit(x, y, 1))) continue;
+      fittings.push({kind: "bin", x, y, axis: Math.atan2(a.d[1], a.d[0])});
+    }
+  return {lamps, parked, names, fittings};
 }
 
 /** Bucket items with {x, y} by 1,000 ft tile key. */

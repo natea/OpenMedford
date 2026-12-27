@@ -16,7 +16,7 @@ import {tileKey, tileOf} from "./geo.mjs";
 import {stationMarkers} from "./meshes.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, furniturePlan, hash, measure, nearestEdge,
   onRoad, polygonIndex, signalPhase, signalPlan} from "./life-streets.mjs";
-import {label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, vertexLambert} from "./life-props.mjs";
+import {fittingMeshes, label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
 // Fleet dimensions follow viewer/walk-trains.js (Railwayback fleet records); the Orange Line cars are
@@ -29,6 +29,25 @@ const CONSISTS = {
 };
 
 const ROAD_Z = 0.05, WALK_Z = 0.42;
+
+/** The kerb nearest a point: {x, y} set back from the street edge, {u, v} toward the street, rank. */
+function kerbAt(g, x, y) {
+  const hit = nearestEdge(g, x, y, 80, e => e.rank >= 0);
+  if (!hit) return {x, y, u: 1, v: 0, rank: -1};
+  let u = hit.x - x, v = hit.y - y;
+  const d = Math.hypot(u, v);
+  if (d < 0.5) {
+    // On the centreline: take the right-hand side of the street.
+    const p = along(hit.e, hit.s);
+    u = -p.dy;
+    v = p.dx;
+  } else {
+    u /= d;
+    v /= d;
+  }
+  const back = hit.e.width / 2 + 2.2;
+  return {x: hit.x - u * back, y: hit.y - v * back, u, v, rank: hit.e.rank};
+}
 
 export function createLife(ctx) {
   const {THREE, data} = ctx;
@@ -81,10 +100,19 @@ export function createLife(ctx) {
     for (const l of busLines) l.stops = stops.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 60).map(p => p.s).sort((a, b) => a - b);
     for (const l of railLines) l.stops = data.stations.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 300).map(p => p.s).sort((a, b) => a - b);
     const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
+    // Bus stop poles at the kerb nearest each MBTA stop point, and a bench beside those on main streets.
+    const placed = stops.map(st => ({...st, ...kerbAt(g, st.point[0], st.point[1])}));
+    const fittings = [...f.fittings];
+    for (const st of placed) {
+      if (!(st.rank >= 2)) continue;
+      const bx = st.x - st.u * 3.2 + st.v * 7, by = st.y - st.v * 3.2 - st.u * 7;
+      if (drives && drives.hit(bx, by, 1)) continue;
+      fittings.push({kind: "bench", x: bx, y: by, detail: [st.v * 6, -st.u * 6]});
+    }
     return {
       g, signals, signalOf, stops, walks, sidewalk: new Map(),
       signalsByTile: byTile(signals, key), lampsByTile: byTile(f.lamps, key), namesByTile: byTile(f.names, key),
-      stopsByTile: byTile(stops.map(s => ({...s, x: s.point[0], y: s.point[1]})), key),
+      stopsByTile: byTile(placed, key), fittingsByTile: byTile(fittings, key),
       parked, parkedCells: cells, busLines, railLines,
       counts: {signals: signals.length, lamps: f.lamps.length, parked: parked.length, names: f.names.length},
     };
@@ -122,24 +150,10 @@ export function createLife(ctx) {
     if (lamps) group.add(lamps);
     const names = nameMeshes(THREE, plan.namesByTile.get(t.key) || [], ground);
     if (names) group.add(names);
-    const stops = stopMeshes(THREE, plan.stopsByTile.get(t.key) || [], ground, (x, y) => {
-      const hit = nearestEdge(plan.g, x, y, 80, e => e.rank >= 0);
-      if (!hit) return {x, y, u: 1, v: 0};
-      let u = hit.x - x, v = hit.y - y;
-      const d = Math.hypot(u, v);
-      if (d < 0.5) {
-        // On the centreline: take the right-hand side of the street.
-        const p = along(hit.e, hit.s);
-        u = -p.dy;
-        v = p.dx;
-      } else {
-        u /= d;
-        v /= d;
-      }
-      const back = hit.e.width / 2 + 2.2;
-      return {x: hit.x - u * back, y: hit.y - v * back, u, v};
-    });
+    const stops = stopMeshes(THREE, plan.stopsByTile.get(t.key) || [], ground);
     if (stops) group.add(stops);
+    const fittings = fittingMeshes(THREE, plan.fittingsByTile.get(t.key) || [], ground, phone);
+    if (fittings) group.add(fittings);
     return group.children.length ? group : null;
   }
   ctx.on("untile", key => signalSets.delete(key));
@@ -311,14 +325,17 @@ export function createLife(ctx) {
     return Math.max(2.8, Math.min(6.5, e.width / 4 - (e.width >= 22 && e.width < 30 ? 0.8 : 0)));
   }
 
-  function addCar(x, y, min) {
-    const at = spawnEdge(x, y, ctx.phone() ? 520 : 760, min, e => e.rank >= 1 && e.len > 30);
+  // A rider keeps to the right edge of the street.
+  const bikeLane = e => Math.max(2, e.width / 2 - 2.8) * (e.oneway ? 0.9 : 1);
+
+  function addCar(x, y, min, bike = false) {
+    const at = spawnEdge(x, y, ctx.phone() ? 520 : 760, min, e => e.rank >= 1 && e.len > 30 && (!bike || e.rank <= 4));
     if (!at) return;
     const e = at.e;
     let dir = Math.random() < 0.5 ? 1 : -1;
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
-    const kind = Math.random() < 0.08 ? "truck" : "car";
+    const kind = bike ? "bike" : Math.random() < 0.08 ? "truck" : "car";
     const actor = createActor(kind, id);
     actor.traverse(o => {
       o.castShadow = false;
@@ -326,8 +343,10 @@ export function createLife(ctx) {
       o.raycast = () => {};
     });
     near.add(actor);
-    const vmax = (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3);
-    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: laneFor(e), lane: laneFor, v: vmax * 0.7, vmax, kind, blend: null, len: kind === "truck" ? 25 : 15.5});
+    const vmax = bike ? 14 + Math.random() * 5 : (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3);
+    const lane = bike ? bikeLane : laneFor;
+    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
+      len: kind === "truck" ? 25 : bike ? 6 : 15.5, bike});
   }
 
   function addPerson(x, y, min) {
@@ -399,14 +418,16 @@ export function createLife(ctx) {
         const dx = pos[j].x - pos[i].x, dy = pos[j].y - pos[i].y;
         const fwd = dx * Math.sin(pos[i].heading) + dy * Math.cos(pos[i].heading);
         const side = Math.abs(dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading));
-        if (fwd > 0 && side < 4.5 && Math.cos(pos[j].heading - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + o.len) / 2);
+        // Cars pass riders who keep to the edge.
+        const width = o.bike !== c.bike ? 2.6 : 4.5;
+        if (fwd > 0 && side < width && Math.cos(pos[j].heading - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + o.len) / 2);
       }
       // The walker is an obstacle too.
       {
         const dx = x - pos[i].x, dy = y - pos[i].y;
         const fwd = dx * Math.sin(pos[i].heading) + dy * Math.cos(pos[i].heading);
         const side = Math.abs(dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading));
-        if (fwd > 0 && side < 5.5) gap = Math.min(gap, fwd - c.len / 2 - 4);
+        if (fwd > 0 && side < 5.5) gap = Math.min(gap, fwd - c.len / 2 - 16);
       }
       const stop = signalStop(c, 160);
       const room = Math.min(gap - 6, stop);
@@ -424,7 +445,7 @@ export function createLife(ctx) {
         if (Math.hypot(...c.blend) < 0.05) c.blend = null;
       }
       c.shown = c.shown === undefined ? p.heading : c.shown + wrap(p.heading - c.shown) * Math.min(1, dt * 5);
-      c.wheel = (c.wheel || 0) + (c.v * dt) / 7;
+      c.wheel = (c.wheel || 0) + (c.v * dt) / (c.bike ? 16 : 7);
       poseActor(c.actor, {x: p.x, y: p.y, heading: c.shown, elevation: ground(p.x, p.y) + ROAD_Z}, c.wheel);
       c.at = p;
     }
@@ -582,7 +603,7 @@ export function createLife(ctx) {
     for (const c of cars) {
       if (!c.at || n >= 96) continue;
       q.setFromAxisAngle(up, -c.shown);
-      b.setMatrixAt(n++, m.compose(p.set(c.at.x, ground(c.at.x, c.at.y) + ROAD_Z + 0.03, -c.at.y), q, sc.set(7.6, 1, c.len + 2.5)));
+      b.setMatrixAt(n++, m.compose(p.set(c.at.x, ground(c.at.x, c.at.y) + ROAD_Z + 0.03, -c.at.y), q, sc.set(c.bike ? 2.2 : 7.6, 1, c.len + 2.5)));
     }
     for (const o of buses) {
       if (!o.at || n >= 96) continue;
@@ -594,6 +615,7 @@ export function createLife(ctx) {
   }
 
   let spawnTimer = 0, liners = 0;
+  const riders = () => cars.reduce((n, c) => n + (c.bike ? 1 : 0), 0);
   function frame(dt) {
     if (!stations && ctx.ready() && data.stations.length) {
       stations = stationMarkers(THREE, data.stations, data.terrain.surface);
@@ -611,7 +633,7 @@ export function createLife(ctx) {
       const first = cars.length === 0 && people.length === 0;
       // At the start fill the street at once; later, new arrivals appear out of the near view.
       const want = phone ? [10, 14] : [22, 30];
-      for (let k = 0; k < (first ? want[0] : 1) && cars.length < want[0]; k++) addCar(x, y, first ? 40 : 380);
+      for (let k = 0; k < (first ? want[0] : 1) && cars.length < want[0]; k++) addCar(x, y, first ? 40 : 380, riders() < (phone ? 1 : 3));
       for (let k = 0; k < (first ? want[1] : 1) && people.length < want[1]; k++) addPerson(x, y, first ? 15 : 240);
       liners -= 0.25;
       if (liners <= 0) {

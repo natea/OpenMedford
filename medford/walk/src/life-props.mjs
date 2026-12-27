@@ -326,13 +326,13 @@ function stopMaterial(THREE) {
 }
 
 /** Bus stop poles at MBTA stop points (the point is the record; the pole and flag are illustration). */
-export function stopMeshes(THREE, stops, ground, where) {
+export function stopMeshes(THREE, stops, ground) {
   const mat = stopMaterial(THREE);
   if (!stops.length || !mat) return null;
   const posts = [], flags = [];
   for (const s of stops) {
     // The pole stands at the kerb nearest the MBTA stop point, the flag toward the street.
-    const {x, y, u, v} = where(s.point[0], s.point[1]), z = ground(x, y) + 0.35;
+    const {x, y, u, v} = s, z = ground(x, y) + 0.35;
     posts.push(rod(THREE, [x, z, -y], [x, z + 10.2, -y], 0.1, 0.09, 0x7d8486, 6));
     // The flag stands out from the post toward the street, its faces along the street.
     const g = new THREE.BoxGeometry(0.06, 2.25, 1.5);
@@ -351,6 +351,77 @@ export function stopMeshes(THREE, stops, ground, where) {
   flag.name = "bus stop flags";
   group.add(post, flag);
   return label(group, LIFE_ILLUSTRATIONS.stops);
+}
+
+/**
+ * Hydrants, litter bins and benches of one tile, drawn by viewer/furniture.js. It skips objects more
+ * than 430 ft from the point it is given, so each 250 ft square of the tile is drawn from its centre.
+ * `items` are {kind, x, y, axis, detail}.
+ */
+export function fittingMeshes(THREE, items, ground, phone = false) {
+  if (!items.length) return null;
+  const group = new THREE.Group();
+  group.name = "street fittings";
+  const cells = new Map();
+  for (const it of items) {
+    const k = Math.floor(it.x / 250) + "," + Math.floor(it.y / 250);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(it);
+  }
+  const parts = [];
+  for (const [k, list] of cells) {
+    const [i, j] = k.split(",").map(Number);
+    const cx = (i + 0.5) * 250, cy = (j + 0.5) * 250;
+    // furniture.js draws at height 0: lift each cell to its ground, objects stay within a few inches.
+    const sub = new THREE.Group();
+    const base = ground(cx, cy);
+    const objects = list.map((it, n) => [it.kind, it.x * 10, it.y * 10, it.detail ?? true, n, it.axis]);
+    drawFurniture(sub, objects, cx, cy, {solid: {mat: solid(THREE)}}, {mobile: phone});
+    // Each object sits on its own ground: furniture.js shares one height, so shift by instance.
+    sub.children.forEach(c => {
+      c.name = c.name.replace(/^Hampshire /, "Medford ");
+      if (!c.isInstancedMesh) return;
+      const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      for (let n = 0; n < c.count; n++) {
+        c.getMatrixAt(n, m);
+        m.decompose(p, q, sc);
+        p.y += ground(p.x, -p.z) + 0.38;
+        c.setMatrixAt(n, m.compose(p, q, sc));
+      }
+      c.instanceMatrix.needsUpdate = true;
+      c.computeBoundingSphere();
+    });
+    void base;
+    parts.push(...sub.children);
+  }
+  // One instanced mesh for each part kind of the whole tile.
+  const kinds = new Map();
+  for (const c of parts) {
+    if (!kinds.has(c.name)) kinds.set(c.name, []);
+    kinds.get(c.name).push(c);
+  }
+  const m = new THREE.Matrix4(), col = new THREE.Color();
+  for (const [name, list] of kinds) {
+    const total = list.reduce((n, c) => n + c.count, 0);
+    const merged = new THREE.InstancedMesh(list[0].geometry, list[0].material, total);
+    let n = 0;
+    for (const c of list) {
+      for (let k = 0; k < c.count; k++, n++) {
+        c.getMatrixAt(k, m);
+        merged.setMatrixAt(n, m);
+        if (c.instanceColor) {
+          c.getColorAt(k, col);
+          merged.setColorAt(n, col);
+        }
+      }
+      if (c !== list[0]) c.geometry.dispose();
+    }
+    merged.name = name;
+    merged.castShadow = merged.receiveShadow = true;
+    merged.computeBoundingSphere();
+    group.add(merged);
+  }
+  return label(group, LIFE_ILLUSTRATIONS.fittings);
 }
 
 export {label};
