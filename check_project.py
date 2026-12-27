@@ -28,6 +28,8 @@ def main():
         run(python, "-m", "unittest", "discover", "-s", folder, "-q")
     run(python, "evidence/check.py")
     run(python, "check_cities.py")
+    # Medford pages (port-to-medford task 3.8): no link to a tool without Medford data; doc counts rerun.
+    run(python, "medford/check_pages.py", "--docs")
     run(python, "layers/check.py", "--city", city)
     run(python, "baseline.py", "--check", "--city", city)
     run(python, "envelopes.py", "--check", "--city", city)
