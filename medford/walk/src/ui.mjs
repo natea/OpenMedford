@@ -405,11 +405,13 @@ export function createUI(ctx) {
     if (hold) ctx.W.covered = performance.now();
     ctx.setMode(mode);
     const t0 = performance.now();
+    let readyAt = 0;
     const wait = () => {
       if (ctx.state.mode !== mode) return;
       const relief = ctx.get("buildings").stats().relief;
       const ready = ctx.W.stats().settled && (mode !== "illustrated" || relief);
-      if (!ready && performance.now() - t0 < 2500) return requestAnimationFrame(wait);
+      if (ready && !readyAt) readyAt = performance.now();
+      if (!(ready && ctx.W.compiledFrom >= readyAt) && performance.now() - t0 < 2500) return requestAnimationFrame(wait);
       requestAnimationFrame(() => {
         if (hold) hold.remove();
         if (hold && coverDone) ctx.W.covered = 0;
@@ -435,7 +437,18 @@ export function createUI(ctx) {
       if (!$("#info").hidden && ctx.W.selected && !ctx.W.selected.keep) hideInfo();
     });
     const place = data.manifest.places.find(p => Math.hypot(p.point[0] / 10 - state.x, p.point[1] / 10 - state.y) < 400);
-    $("#coverPlace").textContent = place ? "Opening " + place.name + "…" : "";
+    coverName = place ? place.name : "";
+  }
+  // The cover says what it is doing, on a phone too: the place (or street) and the drawing under way.
+  let coverName = "", coverTextAt = 0;
+  function coverText(now) {
+    if (now - coverTextAt < 150) return;
+    coverTextAt = now;
+    const name = coverName || (mv() && mv().street()) || "";
+    const W = ctx.W, built = W.tiles ? W.tiles.size : 0, left = Math.max(0, W.loading);
+    const doing = !W.ready ? "Loading the map…" : left ? `Drawing the streets and buildings · ${Math.round(100 * built / (built + left))}%`
+      : "Finishing the view…";
+    $("#coverPlace").textContent = (name ? "Opening " + name + " · " : "") + doing;
   }
 
   function mode() {
@@ -513,13 +526,17 @@ export function createUI(ctx) {
 
   // ---------- the cover: hold until the first view is built ----------
 
-  let coverAt = 0, coverDone = false, turnAt = 0, vicinityAt = 0;
+  let coverAt = 0, coverDone = false, settledAt = 0, turnAt = 0, vicinityAt = 0;
   function cover(now) {
     if (coverDone) return;
     const W = ctx.W;
     if (!coverAt) coverAt = W.covered = now;
+    coverText(now);
     const settled = W.ready && W.stats && W.stats().settled;
-    if (!settled && now - coverAt < 15000) return;
+    // Lift once the view is built and a compile of its materials begun after that has finished (app.mjs),
+    // so the first drawn frame does not stall on shaders.
+    if (settled && !settledAt) settledAt = now;
+    if (!(settled && W.compiledFrom >= settledAt) && now - coverAt < 15000) return;
     coverDone = true;
     W.covered = 0;
     const c = $("#cover");
@@ -528,7 +545,7 @@ export function createUI(ctx) {
     // Two frames on the finished view, then fade.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       c.classList.add("gone");
-      setTimeout(() => (c.hidden = true), 500);
+      setTimeout(() => (c.hidden = true), 300);
     }));
   }
 

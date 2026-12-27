@@ -136,7 +136,7 @@ button:active{transform:translateY(1px)}
 body[data-mode=geometry] #illusNote{display:none}
 
 /* first load */
-#cover{position:fixed;inset:0;display:grid;place-items:center;z-index:30;background:var(--paper);text-align:center;padding:20px;pointer-events:none;transition:opacity .45s ease}
+#cover{position:fixed;inset:0;display:grid;place-items:center;z-index:30;background:var(--paper);text-align:center;padding:20px;pointer-events:none;transition:opacity .25s ease}
 #cover.gone{opacity:0}
 #cover section{display:grid;gap:6px;justify-items:center;pointer-events:auto}
 #cover strong{font:34px Georgia,serif;letter-spacing:-1px}

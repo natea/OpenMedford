@@ -131,6 +131,8 @@ async function pump() {
   const {wanted, drop} = data.plan(x, y, ctx.state.mode, W.tiles.keys());
   for (const key of drop) dropTile(key);
   const next = wanted.find(w => !W.tiles.has(w.key) || W.tiles.get(w.key).level !== w.level && (w.level > W.tiles.get(w.key).level || w.d > 500));
+  // [gauntlet feel r3] Ask for the next few tiles' data at once, so their fetches overlap the builds.
+  for (const w of wanted.slice(0, 8)) if (!W.tiles.has(w.key)) data.walkTile(w.key);
   W.loading = wanted.filter(w => !W.tiles.has(w.key)).length;
   if (!next) return;
   building = true;
@@ -167,7 +169,7 @@ async function setCity(on) {
 
 // ---------- frame loop ----------
 
-let last = performance.now();
+let last = performance.now(), compiling = false; // [gauntlet feel r3] compiling: see frame()
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   if (W.ready) W.frameTimes.push(now - last);
@@ -175,7 +177,19 @@ function frame(now) {
   last = now;
   for (const m of Object.values(modules)) m.frame && m.frame(dt, now);
   pump();
-  modules.light.render();
+  // [gauntlet feel r3] Under the cover (and the held frame of a mode switch) nothing drawn is seen: compile
+  // new materials in parallel (KHR_parallel_shader_compile) instead of stalling frames on them, and draw
+  // again once it lifts. W.compiledFrom: when the last finished compile began.
+  if (W.covered) {
+    if (!compiling) {
+      compiling = true;
+      const from = performance.now();
+      renderer.compileAsync(scene, camera).then(() => {
+        compiling = false;
+        W.compiledFrom = from;
+      }, () => (compiling = false));
+    }
+  } else modules.light.render();
   if (W.ready) W.workTimes.push(performance.now() - now);
   if (W.workTimes.length > 2000) W.workTimes.splice(0, 1000);
   requestAnimationFrame(frame);
