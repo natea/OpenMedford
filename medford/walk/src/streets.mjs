@@ -42,11 +42,12 @@
 //   aprons    the walk carried across each City driveway that splits a City sidewalk (illustration),
 //             with a dropped kerb (apronKerbs) on the street side instead of a kerb across the walk.
 //   ramps     a detectable warning panel where a mapped crossing meets a kerb (illustration).
+//   bands     a 2.5 ft brick band inside the kerb of sidewalks 9 ft wide or more (illustration).
 import {roadWidth} from "./style.mjs";
 
 export const ILLUSTRATION = {
   roads: "road surface widened from OpenStreetMap centerlines to the City sidewalk edges",
-  finish: "asphalt grain and cracks, concrete slab joints, granite kerbs and worn paint; walks carried across driveway aprons; kerb ramp panels at mapped crossings",
+  finish: "asphalt grain and cracks, concrete slab joints, granite kerbs and worn paint; walks carried across driveway aprons; kerb ramp panels at mapped crossings; a brick band inside the kerb of wide sidewalks",
   crossings: "crossing bars on OpenStreetMap marked crossings where the City maps no crosswalk",
   centreLines: "yellow on paired City road lines",
   curbs: "kerbs along City sidewalk edges beside a street",
@@ -157,13 +158,13 @@ function segmentIndex(items) {
  * Kerb lines: runs of sidewalk outline edges whose middle lies within `reach` feet of a street edge.
  * Returns flat lines in tenths.
  */
-export function kerbLines(walkPolys, streets, reach = 9, skip = null) {
+export function kerbLines(walkPolys, streets, reach = 9, skip = null, owners = null) {
   const out = [];
   walkPolys.forEach((poly, pi) => {
     const r = poly[0], n = r.length / 2;
     let run = null;
     const flush = () => {
-      if (run && run.length >= 4) out.push(run);
+      if (run && run.length >= 4) out.push(run), owners && owners.push(pi);
       run = null;
     };
     for (let k = 0; k < n; k++) {
@@ -628,6 +629,41 @@ export function rampPanels(curbs, crossingEnds, streets, walkGrid = null) {
 }
 
 /**
+ * A brick band 2.5 ft wide just inside the kerb of every sidewalk at least `minWidth` ft wide (a
+ * commercial-width walk; the band is illustration). `owners` names the walk polygon of each kerb line.
+ */
+export function kerbBands(walks, kerbs, owners, minWidth = 9) {
+  const width = new Map(), out = [];
+  const wide = p => {
+    if (!width.has(p)) {
+      const r = walks[p][0];
+      let area = 0, per = 0;
+      for (let k = 0; k < r.length; k += 2) {
+        const j = (k + 2) % r.length;
+        area += r[k] * r[j + 1] - r[j] * r[k + 1];
+        per += Math.hypot(r[j] - r[k], r[j + 1] - r[k + 1]);
+      }
+      width.set(p, per > 0 ? Math.abs(area) / 2 / per : 0);
+    }
+    return width.get(p) * 2 >= minWidth * 10; // area / perimeter is about half the width of a long strip
+  };
+  kerbs.forEach((l, i) => {
+    const p = owners[i];
+    if (!wide(p)) return;
+    const ring = walks[p][0];
+    for (let k = 2; k < l.length; k += 2) {
+      const ax = l[k - 2], ay = l[k - 1], bx = l[k], by = l[k + 1], len = Math.hypot(bx - ax, by - ay);
+      if (len < 10) continue;
+      let nx = -(by - ay) / len, ny = (bx - ax) / len;
+      if (!inside((ax + bx) / 2 + nx * 15, (ay + by) / 2 + ny * 15, ring)) (nx = -nx), (ny = -ny);
+      const a = 3.5, b = 28.5;
+      out.push([[ax + nx * a, ay + ny * a, bx + nx * a, by + ny * a, bx + nx * b, by + ny * b, ax + nx * b, ay + ny * b].map(Math.round)]);
+    }
+  });
+  return out;
+}
+
+/**
  * The street section in Cambridge's shapes. `layers` maps "osm:streets", "city:sidewalks" and so on to
  * feature arrays; City keys are simply absent when the City set is off. `trees` are City tree records
  * ({x, y, dbh, kind} in feet) or [].
@@ -733,7 +769,9 @@ export function streetSection(layers, trees = []) {
   lazy(out, "markingPaint", () => painted().paint);
   lazy(out, "paintPads", () => painted().pads);
   lazy(out, "wells", pits);
-  lazy(out, "curbs", () => (city ? kerbLines(walks, index, 9, apronsOf().skip) : []));
+  let kerbOwners = [];
+  lazy(out, "curbs", () => (city ? kerbLines(walks, index, 9, apronsOf().skip, (kerbOwners = [])) : []));
+  lazy(out, "bands", () => (city ? kerbBands(walks, out.curbs, kerbOwners) : []));
   lazy(out, "aprons", () => apronsOf().polys);
   lazy(out, "apronKerbs", () => apronsOf().kerbs);
   lazy(out, "ramps", ramps);

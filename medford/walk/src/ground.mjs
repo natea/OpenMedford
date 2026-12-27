@@ -202,7 +202,7 @@ export function createGround(ctx) {
   function* build(x, y) {
     const s = data.streets, sf = surfaces(), m = sf.mats, r = blockRadius();
     // The street section works out its finish the first time a block asks; one piece a frame.
-    for (const k of ["walkKinds", "curbs", "markings", "ramps"]) {
+    for (const k of ["walkKinds", "curbs", "bands", "markings", "ramps"]) {
       void s[k];
       yield;
     }
@@ -252,6 +252,7 @@ export function createGround(ctx) {
     yield* lay(s.walks, walk, 0.39, white, s.walkKinds);
     // The walk carried across driveway aprons, and detectable warning panels at mapped crossings.
     yield* lay(s.aprons || [], walk, 0.39, white, null, KIND.concrete);
+    yield* lay(s.bands || [], walk, 0.4, white, null, KIND.brick);
     yield* lay(s.ramps || [], walk, 0.405, tactile, null, KIND.brick);
     // Separate survey polygons leave hairline gaps; a recessed dark bedding strip keeps the lawn from
     // shining through, as viewer/ground.js does. The outlines themselves are not moved.
