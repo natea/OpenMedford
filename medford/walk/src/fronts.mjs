@@ -298,7 +298,8 @@ export function plan(b, box, info, ground) {
     if (!shed) facets(walls.filter(w => w.ring === rings.length - 1), wallH);
   }
   return {row: b[0], cls, look, roof: {...roof, rise, box: obb}, base: box.base, floor, eave, top, levels, storey,
-    ground: groundH, wallH, rings, walls, drawnFrom, shed, area, info};
+    ground: groundH, wallH, rings, walls, drawnFrom, shed, area, info,
+    trade: COMMERCIAL.has(cls) || cls === "industrial" ? tradeOf(info?.style) : null};
 }
 
 /** Classes whose street walls carry shopfronts on a tall ground storey. */
@@ -529,6 +530,66 @@ export function signRoom(tag) {
   if (/^amenity=(restaurant|cafe|fast_food|bar|pub|ice_cream)/.test(tag)) return 0;
   if (/^(office=|amenity=(bank|dentist|clinic|doctors|post_office|library))/.test(tag)) return 2;
   return 1;
+}
+
+/**
+ * Assessor Style values that name a trade or building type, and the storefront each steers (illustration).
+ * show: the window display (relief.mjs shopDisplay, walls.mjs MEDFORD_GLASS): 0 shelves, 1 flowers or
+ * produce, 2 a clothes rail, 3 a cafe curtain, 4 blinds, 5 posters, 6 bread shelves over a pastry case;
+ * -1 an office room. word: the trade as the record writes it (only the abbreviations in ABBREV spelled
+ * out), lettered on a board only where OpenStreetMap records no business name; "" leaves the board plain.
+ * front: also give a storefront to an industrial record (a service station office, a car wash).
+ * awning: "warm" always hangs a warm awning. Styles not listed here keep the seeded fronts.
+ */
+export const TRADES = {
+  "Bakery": {trade: "bakery", word: "Bakery", show: 6, awning: "warm"},
+  "Restaurant": {trade: "restaurant", word: "Restaurant", show: 3, awning: "warm"},
+  "Fast Food Rest": {trade: "restaurant", word: "", show: 3},
+  "Branch Bank": {trade: "bank", word: "Bank", show: 4},
+  "Pharmacy": {trade: "pharmacy", word: "Pharmacy", show: 5},
+  "Convenience Store": {trade: "convenience store", word: "Convenience Store", show: 1},
+  "Supermarket": {trade: "supermarket", word: "Supermarket", show: 1},
+  "Gas Mart": {trade: "convenience store", word: "", show: 5},
+  "Dry Cln/Laundr": {trade: "dry cleaner", word: "Dry Cleaning", show: 2},
+  "Dept/Disc Store": {trade: "department store", word: "", show: 2},
+  "Dispensary": {trade: "dispensary", word: "Dispensary", show: 4},
+  "Serv Sta 1-Bay": {trade: "service station", word: "Service Station", show: -1, front: true},
+  "Serv Sta 2-bay": {trade: "service station", word: "Service Station", show: -1, front: true},
+  "Serv Sta 3-Bay": {trade: "service station", word: "Service Station", show: -1, front: true},
+  "Car Wash": {trade: "car wash", word: "Car Wash", show: -1, front: true},
+};
+/** Assessor abbreviations spelled out in a board word; the test checks every word against these. */
+export const ABBREV = {"Serv Sta": "Service Station", "Dry Cln": "Dry Cleaning"};
+
+/** The trade an assessor Style names, with the Style itself, or null. */
+export function tradeOf(style) {
+  const t = TRADES[style || ""];
+  return t ? {...t, style} : null;
+}
+
+/**
+ * The one shop-row segment of a plan that carries its trade word: the longest segment of the front wall
+ * when that is a shop wall, otherwise of the longest shop wall. "wall:segment", or "" for none.
+ */
+export function tradeSegment(p) {
+  if (!p.trade?.word || !p.shopWalls?.length) return "";
+  const wi = p.shopWalls.includes(p.front) ? p.front : p.shopWalls.reduce((a, b) => (p.walls[b].len > p.walls[a].len ? b : a));
+  let best = -1, bl = 0;
+  frontSegments(p, p.walls[wi], wi).forEach((sg, si) => {
+    if (sg.u1 - sg.u0 > bl) [best, bl] = [si, sg.u1 - sg.u0];
+  });
+  return best < 0 ? "" : wi + ":" + best;
+}
+
+/**
+ * The lettering on a sign board, or null for a plain one: a business name recorded in OpenStreetMap
+ * first; otherwise, on the plan's trade segment only, the trade word from the assessor Style. Never a
+ * name made up here. Returns {text, from: "osm" | "assessor"}.
+ */
+export function boardText(sign, trade, isTradeSegment) {
+  if (sign && sign.name) return {text: sign.name, from: "osm"};
+  if (trade && trade.word && isTradeSegment) return {text: trade.word, from: "assessor"};
+  return null;
 }
 
 /**

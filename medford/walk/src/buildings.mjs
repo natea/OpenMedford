@@ -20,7 +20,7 @@
 //   near(x, y, r)  structure records of loaded tiles within r ft of a point (bbox in feet, rings in tenths)
 import {inRings, tilesNear, tileKey, tileOf} from "./geo.mjs";
 import {boxOf, buildingMeshes} from "./meshes.mjs";
-import {classOf, frontsTable, lookOf, plan, streetIndex, frontWall, streetWalls, matchSigns, COMMERCIAL} from "./fronts.mjs";
+import {classOf, frontsTable, lookOf, plan, streetIndex, frontWall, streetWalls, matchSigns, tradeSegment, COMMERCIAL} from "./fronts.mjs";
 import {shellMeshes} from "./shell.mjs";
 import {createWallMaterials} from "./walls.mjs";
 import {reliefSteps} from "./relief.mjs";
@@ -205,7 +205,8 @@ export function createBuildings(ctx) {
         }
         p.front = frontWall(p, index);
         // Shopfronts go on whole street walls; a facet of a curved run keeps its painted windows.
-        p.shopWalls = COMMERCIAL.has(p.cls) ? streetWalls(p, index).filter(wi => !p.walls[wi].facet && p.walls[wi].len >= 8) : [];
+        // A service station or car wash (assessor Style, fronts.mjs TRADES) gets one too.
+        p.shopWalls = COMMERCIAL.has(p.cls) || p.trade?.front ? streetWalls(p, index).filter(wi => !p.walls[wi].facet && p.walls[wi].len >= 8) : [];
         let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
         for (const poly of b[5])
           for (let k = 0; k < poly[0].length; k += 2) {
@@ -220,6 +221,14 @@ export function createBuildings(ctx) {
             use: info.useDesc, useCode: info.use, main: info.main, cls: p.cls} : null,
           illustration: `Roof form (${p.roof.form}), wall finish, paint, windows, doors` +
             (p.shopWalls.length ? ", shopfronts, awnings and sign boards" : "") + " are illustration."};
+        // The storefront kind drawn from the assessor Style when it names a trade (fronts.mjs TRADES).
+        if (p.trade && p.shopWalls.length) {
+          p.tradeSeg = tradeSegment(p);
+          p.record.front.trade = p.trade.trade;
+          p.record.illustration += ` The front is drawn as a ${p.trade.trade} from the assessor Style ` +
+            `"${p.trade.style}" as illustration` + (p.tradeSeg ? `; where OpenStreetMap records no business ` +
+            `name its board reads "${p.trade.word}", the trade from that Style, not a business name.` : ".");
+        }
         planned.push(p);
       }
       // Names recorded in OpenStreetMap whose point lies in this tile go on the nearest sign board.

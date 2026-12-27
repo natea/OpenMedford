@@ -11,7 +11,8 @@ import {parseHeights, terrain, tileKey, tileOf} from "./src/geo.mjs";
 import {boxOf, buildingMeshes, illustrationsIn} from "./src/meshes.mjs";
 import {STYLES} from "./src/style.mjs";
 import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing, levelZ, storeyH, COMMERCIAL,
-  frontSegments, segBays, SEG_INSET, matchSigns, signRoom, streetWalls} from "./src/fronts.mjs";
+  frontSegments, segBays, SEG_INSET, matchSigns, signRoom, streetWalls, TRADES, ABBREV, tradeOf, tradeSegment,
+  boardText} from "./src/fronts.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const json = p => JSON.parse(readFileSync(resolve(root, p), "utf8"));
@@ -235,6 +236,57 @@ test("shops vary their window display, a wide shop has its own door, and the gla
     });
   }
   assert.ok(segs && wide / segs > 0.8, `${wide} of ${segs} shops have their own door`);
+});
+
+test("the assessor Style steers the storefront kind, and a board word is that Style, never an invented name", async () => {
+  const {shopDisplay} = await import("./src/relief.mjs").catch(() => ({}));
+  const raw = gz("data/medford/walk/fronts/fronts.json.gz");
+  // Every mapped Style is a value in the Medford assessor table, and its board word is read from it.
+  for (const [style, t] of Object.entries(TRADES)) {
+    assert.ok(raw.styles.includes(style), style + " is an assessor Style value");
+    let spelled = style;
+    for (const [a, b] of Object.entries(ABBREV)) spelled = spelled.replace(a, b);
+    if (t.word) assert.ok(spelled.toLowerCase().includes(t.word.toLowerCase()), `${t.word} comes from ${style}`);
+    assert.ok(Number.isInteger(t.show) && t.show >= -1 && t.show <= 6);
+  }
+  assert.equal(tradeOf("Col/Garr/Tudor"), null);
+  assert.equal(tradeOf(""), null);
+  // 509 Main St is a shop record whose Style is Bakery.
+  const main509 = raw.parcels.find(r => /^509\s+MAIN ST$/.test(r[8] || ""));
+  assert.ok(main509);
+  assert.equal(raw.styles[main509[2]], "Bakery");
+  assert.equal(raw.fronts[main509[6]], "shop");
+  // A shop record planned with the Bakery Style: a bakery display, a warm awning, the trade on one board.
+  const b = all.find(b => fronts.get(b[0])?.front === "shop" && fronts.get(b[0]).main);
+  const info = {...fronts.get(b[0]), style: "Bakery"};
+  const p = plan(b, boxOf(b, heights, ground.height), info, ground.height);
+  assert.equal(p.trade.trade, "bakery");
+  assert.equal(p.trade.style, "Bakery");
+  p.front = p.walls.reduce((k, w, i) => (w.body && !w.facet && (k < 0 || w.len > p.walls[k].len) ? i : k), -1);
+  p.shopWalls = [p.front];
+  const seg = tradeSegment(p);
+  assert.match(seg, /^\d+:\d+$/);
+  assert.deepEqual(boardText(null, p.trade, true), {text: "Bakery", from: "assessor"});
+  assert.equal(boardText(null, p.trade, false), null, "only one board per record carries the trade word");
+  assert.deepEqual(boardText({name: "Bob's Bakery", tag: "shop=bakery"}, p.trade, true), {text: "Bob's Bakery", from: "osm"});
+  assert.equal(boardText(null, tradeOf("Store"), true), null, "a Style that names no trade letters nothing");
+  assert.equal(boardText(null, null, true), null);
+  // The same record with a Style that names no trade keeps its seeded front and plain boards.
+  const plainP = plan(b, boxOf(b, heights, ground.height), {...info, style: "Store"}, ground.height);
+  assert.equal(plainP.trade, null);
+  if (shopDisplay) {
+    assert.deepEqual(shopDisplay(null, 12345, "shop", p.trade), [1, 6]);
+    assert.deepEqual(shopDisplay(null, 12345, "shop", tradeOf("Restaurant")), [1, 3]);
+    assert.equal(shopDisplay(null, 12345, "industrial", tradeOf("Serv Sta 2-bay"))[1], 0);
+    // An OpenStreetMap tag that names the shop's kind still wins over the Style.
+    assert.deepEqual(shopDisplay({name: "x", tag: "shop=clothes"}, 1, "shop", p.trade), [1, 2]);
+  }
+  // Relief letters a board only from boardText; buildings.mjs tells the inspector the Style steered it.
+  const relief = readFileSync(resolve(root, "medford/walk/src/relief.mjs"), "utf8");
+  assert.match(relief, /text: board\.text/);
+  assert.doesNotMatch(relief, /text: sign\.name/);
+  assert.match(readFileSync(resolve(root, "medford/walk/src/buildings.mjs"), "utf8"), /from the assessor Style/);
+  assert.match(readFileSync(resolve(root, "medford/walk/src/walls.mjs"), "utf8"), /A bakery: bread on wood shelves/);
 });
 
 test("the shell labels every mesh and picks back to its records", {skip: !THREE && "three is not installed"}, async () => {

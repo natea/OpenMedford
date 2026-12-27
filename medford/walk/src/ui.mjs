@@ -699,6 +699,9 @@ export function createUI(ctx) {
       `<dl class="facts">` +
       row("Use", f && f.use ? esc(useOf(f.use)) : "") +
       row("Style", f && f.style ? esc(plain(f.style)) : "") +
+      // [gauntlet buildings] a storefront kind steered by the assessor Style (fronts.mjs TRADES)
+      row("Front", f && f.trade && ctx.style().name === "illustrated" ?
+        `<span class="illus">Drawn as a ${esc(f.trade)} from the assessor Style, as illustration.</span>` : "") +
       row("Storeys", f && f.stories ? esc(String(f.stories)) : "") +
       row("Built", f && f.year ? esc(String(f.year)) : "") +
       row("Footprint", area > 1 ? Math.round(area).toLocaleString("en-US") + " ft²" : "") +

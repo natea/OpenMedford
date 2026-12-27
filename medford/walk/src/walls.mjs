@@ -67,8 +67,10 @@ function windowMask(THREE, wood, shape) {
 const MEDFORD_GLASS = `
 vec3 mfRoom(vec2 p, vec3 d, vec4 room, vec4 pane, vec4 dice, vec3 sunIn, bool lite){
   vec3 col = ocRoom(p,d,room,pane,dice,sunIn,lite);
-  if (!(room.w>.5 && room.w<1.5) || lite) return col;
+  if (!(room.w>.5 && room.w<1.5)) return col;
   float show = floor((room.w-1.)/.08+.5);
+  // A phone keeps the plain room, except a bakery steered by its assessor Style (a few panes).
+  if (lite && show<5.5) return col;
   float px = length(d)*.0011, soft = px+.02, far = smoothstep(.08,.34,px);
   if (show<.5 || far>.98) return col;
   vec3 dz = vec3(d.xy,max(abs(d.z),1e-2));
@@ -108,7 +110,7 @@ vec3 mfRoom(vec2 p, vec3 d, vec4 room, vec4 pane, vec4 dice, vec3 sunIn, bool li
     float drop = smoothstep(hem-soft,hem+soft,r.y);
     float slat = mix(.84+.16*smoothstep(0.,.3,fract(r.y*3.3)),.95,far);
     col = mix(col,vec3(.80,.78,.72)*L*slat,drop*.96);
-  } else {
+  } else if (show<5.5) {
     vec2 r = p+dz.xy*(.06/dz.z);
     for (int t=0;t<3;t++){
       float n = ocHash(room.z+float(t)*7.1);
@@ -121,6 +123,34 @@ vec3 mfRoom(vec2 p, vec3 d, vec4 room, vec4 pane, vec4 dice, vec3 sunIn, bool li
     vec2 c1 = vec2(pane.x+pane.z*.25,pane.y+pane.w*.2), h1 = vec2(1.1,.42);
     float ring = ocBox(r,c1-h1,c1+h1,soft)*(1.-ocBox(r,c1-h1+.1,c1+h1-.1,soft));
     col = mix(col,vec3(1.,.36,.28)*(.7+.9*ocGlow)+vec3(.25,.05,.03),ring*k);
+  } else {
+    // A bakery: bread on wood shelves along the back, a lit pastry case across the front.
+    vec3 W = L*vec3(1.08,.98,.84);
+    vec2 b = p+dz.xy*(3.2/dz.z);
+    for (int t=0;t<3;t++){
+      float sy = 3.3+1.25*float(t);
+      float shelf = ocBox(b,vec2(-80.,sy-.1),vec2(80.,sy),soft);
+      float cell = floor(b.x/.95+float(t)*.5), fx = fract(b.x/.95+float(t)*.5)-.5, n = ocHash2(vec2(cell,room.z+float(t)*5.));
+      float loaf = 1.-smoothstep(.36-soft,.38+soft,length(vec2(fx*(1.05+.5*n),(b.y-sy-.2)/.42)));
+      vec3 lc = n<.35 ? vec3(.72,.46,.22) : n<.6 ? vec3(.84,.62,.34) : n<.8 ? vec3(.56,.34,.18) : vec3(.90,.76,.50);
+      col = mix(col,vec3(.36,.24,.14)*W,shelf*k);
+      col = mix(col,lc*W*(.8+.35*smoothstep(-.1,.3,b.y-sy-.2)),loaf*step(.12,n)*k);
+    }
+    vec2 c = p+dz.xy*(1.1/dz.z);
+    float body = ocBox(c,vec2(-80.,-1.),vec2(80.,2.0),soft);
+    float panel = .9+.1*step(.08,fract(c.x/2.4));
+    col = mix(col,vec3(.88,.84,.76)*W*panel,body*k);
+    col = mix(col,vec3(.40,.26,.16)*W,ocBox(c,vec2(-80.,1.9),vec2(80.,2.08),soft)*k);
+    float glassCase = ocBox(c,vec2(-80.,2.08),vec2(80.,3.25),soft);
+    col = mix(col,col*.7+vec3(.95,.88,.70)*W*.35*(.6+.8*ocGlow),glassCase*k);
+    for (int t=0;t<2;t++){
+      float ty = 2.32+.5*float(t);
+      float cell = floor(c.x/.42), fx = fract(c.x/.42)-.5, n = ocHash2(vec2(cell,room.z*1.7+float(t)*9.));
+      float pastry = 1.-smoothstep(.30-soft,.32+soft,length(vec2(fx,(c.y-ty)/.42)));
+      vec3 pc = n<.25 ? vec3(.92,.80,.56) : n<.45 ? vec3(.88,.52,.56) : n<.65 ? vec3(.42,.24,.14) : n<.85 ? vec3(.84,.60,.30) : vec3(.96,.92,.84);
+      col = mix(col,pc*W*1.1,pastry*step(.1,n)*k);
+    }
+    col = mix(col,vec3(.40,.26,.16)*W,ocBox(c,vec2(-80.,3.25),vec2(80.,3.38),soft)*k);
   }
   return col;
 }
@@ -243,7 +273,7 @@ export function createWallMaterials(THREE, renderer) {
       // Medford glass on top of the shared rooms: a shop window shows the sky and the street opposite
       // over its room even head on, and its display varies by shop (MEDFORD_GLASS).
       const rooms = glass.onBeforeCompile;
-      glass.customProgramCacheKey = () => "medford-front-glass-v1";
+      glass.customProgramCacheKey = () => "medford-front-glass-v2";
       glass.onBeforeCompile = shader => {
         rooms(shader);
         shader.fragmentShader = shader.fragmentShader

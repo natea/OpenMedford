@@ -12,7 +12,7 @@ import {detailBay, belt} from "../../../viewer/details.js";
 import {storefront} from "../../../viewer/shop.js";
 import {deepBay, depthLimits} from "../../../viewer/depth.js";
 import {HOME, SHOP, OFFICE, instanceRooms} from "../../../viewer/rooms.js";
-import {bays, doorBay, porchLevels, porchDepth, levelZ, storeyH, frontSegments, segBays, signRoom, SEG_INSET} from "./fronts.mjs";
+import {bays, doorBay, porchLevels, porchDepth, levelZ, storeyH, frontSegments, segBays, signRoom, boardText, SEG_INSET} from "./fronts.mjs";
 import {letteringMesh} from "./lettering.mjs";
 
 const RAIL = "#2f3134";
@@ -25,15 +25,23 @@ const PAINTED = [["#5f6e52", "#8b9a78"], ["#8a3b2e", "#a9584a"], ["#35596a", "#5
   ["#7c6a57", "#9b8872"], ["#41634b", "#66886c"], ["#a35a33", "#c07c55"], ["#d9d0bb", "#eee6d4"], ["#6a4d63", "#8a6c82"]];
 // Shop doors: a painted leaf with a glazed upper half.
 const DOORS = ["#2f4a3a", "#6b1f24", "#22385c", "#3d3a36", "#7a5a2a", "#1f4b4b", "#5a2d4a"];
+// Warm awnings for a bakery or restaurant (assessor Style, fronts.mjs TRADES).
+const WARM = [["#9a4a24", "#f3e2c0"], ["#b5652e", "#f6ead2"], ["#7a3420", "#efd9a6"], ["#a8322c", "#f4e6cc"]];
+// Warm boards for a bakery: cream on brown, brown on cream.
+const WARM_BOARDS = [["#4a2c1c", "#f3dfae"], ["#f1e4c4", "#5a2e1a"], ["#6b2a1c", "#f6e7c4"]];
 const STRIPES = [["#2f5d3a", "#efe8d8"], ["#7a2430", "#efe8d8"], ["#22385c", "#e9e1cc"], ["#3d3a36", "#c9b27a"],
   ["#8a5a1f", "#efe8d8"]];
 
 // The room behind a shop's windows and its window display (walls.mjs MEDFORD_GLASS): steered by the
 // OpenStreetMap tag of the name on its board where there is one, otherwise by the segment's seed. Returns
 // [room kind, display]: display 0 shelves only, 1 flowers or produce, 2 a clothes rail, 3 a cafe
-// curtain, 4 blinds, 5 posters on the glass. Illustration.
-export function shopDisplay(sign, seed, cls) {
+// curtain, 4 blinds, 5 posters on the glass, 6 bread shelves over a pastry case. With no telling OSM tag,
+// a trade named by the assessor Style (fronts.mjs TRADES) steers it. Illustration.
+export function shopDisplay(sign, seed, cls, trade = null) {
   const tag = sign ? sign.tag : "";
+  if (trade && !(sign && /florist|greengrocer|supermarket|convenience|deli|food|garden|bakery|pastry|clothes|shoes|boutique|tailor|fashion|department_store|second_hand|dry_cleaning|restaurant|cafe|fast_food|bar|pub|ice_cream|hairdresser|beauty|massage|tattoo|optician|dentist|clinic|office=|bank|doctors|post_office|library/.test(tag)))
+    return trade.show < 0 ? [OFFICE, 0] : [SHOP, trade.show];
+  if (/bakery|pastry/.test(tag)) return [SHOP, 6];
   if (sign && signRoom(tag) === 2) return [OFFICE, 0];
   if (/florist|greengrocer|supermarket|convenience|deli|food|garden|bakery|pastry/.test(tag)) return [SHOP, 1];
   if (/clothes|shoes|boutique|tailor|fashion|department_store|second_hand|dry_cleaning/.test(tag)) return [SHOP, 2];
@@ -159,7 +167,7 @@ export function* reliefSteps(THREE, plans, opts) {
           }
           const seed = (L.seed + level * 109 + i * 31) >>> 0;
           room = [Math.max(slot - 0.3, width), sh, (seed % 9973) * 0.37,
-            kind === OFFICE && seed % 3 === 0 ? HOME : kind === SHOP ? 1 + 0.08 * ((L.seed >>> 9) % 6) : kind];
+            kind === OFFICE && seed % 3 === 0 ? HOME : kind === SHOP ? 1 + 0.08 * (p.trade && p.trade.show >= 0 ? p.trade.show : (L.seed >>> 9) % 6) : kind];
           const q = {...style, width, height: Math.min(14, Math.max(6, sh)), story: level, seed, quality: near ? 1 : 0};
           const deep = near && dist < lim.bayFt ? deepBay(box, pane, lim) : null;
           detailBay(q, deep ? deep.box : box, deep ? deep.pane : pane);
@@ -191,7 +199,9 @@ export function* reliefSteps(THREE, plans, opts) {
           const m = Math.max(1, Math.round((a1 - a0) / 13)), s = (a1 - a0) / m;
           const fasH = Math.min(1.8, Math.max(1.1, H * 0.13)), fy = H - 0.5 - fasH / 2;
           if (s >= 7.2) {
-            const [roomKind, show] = shopDisplay(sign, sg.seed, p.cls);
+            const [roomKind, show] = shopDisplay(sign, sg.seed, p.cls, p.trade);
+            const board = boardText(sign, p.trade, p.tradeSeg === wi + ":" + si);
+            const warm = p.trade?.awning === "warm";
             const shopRoom = roomKind === SHOP ? 1 + 0.08 * show : roomKind;
             for (let j = 0; j < m; j++) {
               cu = a0 + s * (j + 0.5);
@@ -200,9 +210,9 @@ export function* reliefSteps(THREE, plans, opts) {
                 seed: sg.seed + j * 71, door: entry ? false : m < 3 ? j === Math.floor(m / 2) : j % 2 === 0,
                 quality: near ? 1 : 0, fittedAwning: true}, box, pane);
               room = null;
-              if (sg.awning) {
-                const [c0, c1] = STRIPES[(sg.seed >>> 7) % STRIPES.length];
-                awning(s, H, (sg.seed >>> 25) % 2 ? [c0, c1] : [c0, c0], near);
+              if (sg.awning || warm) {
+                const [c0, c1] = (warm ? WARM : STRIPES)[(sg.seed >>> 7) % (warm ? WARM : STRIPES).length];
+                awning(s, H, warm || (sg.seed >>> 25) % 2 ? [c0, c1] : [c0, c0], near);
               }
             }
             if (entry) {
@@ -216,12 +226,13 @@ export function* reliefSteps(THREE, plans, opts) {
             // signboard with a raised panel, a pinstripe and a cap.
             const bw = len - 2.6;
             cu = mid;
-            if (sign) {
-              const [bg, fg] = BOARDS[(sg.seed >>> 11) % BOARDS.length];
+            if (board) {
+              const set = warm ? WARM_BOARDS : BOARDS;
+              const [bg, fg] = set[(sg.seed >>> 11) % set.length];
               box(0, fy, 0.47, bw + 0.5, fasH + 0.34, 0.1, sg.trim);
               box(0, fy, 0.53, bw, fasH - 0.06, 0.08, bg);
               const u = mid, X = w.x0 + ex * u + w.nx * 0.6, Y = w.y0 + ey * u + w.ny * 0.6;
-              labels.push({X, Y, H: bz + fy, nx: w.nx, ny: w.ny, w: bw - 0.4, h: fasH - 0.3, text: sign.name, fg,
+              labels.push({X, Y, H: bz + fy, nx: w.nx, ny: w.ny, w: bw - 0.4, h: fasH - 0.3, text: board.text, fg,
                 face: (sg.seed >>> 15) % 4});
               // A blade sign on its bracket at the end of the segment, the same board colours.
               if (near && H > 11) {
