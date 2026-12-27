@@ -979,7 +979,8 @@ export function createLife(ctx) {
     }
     if (!illustrated() || !ctx.ready() || !ensure()) return;
     clock += dt;
-    for (const sets of signalSets.values()) for (const s of sets) s.set(clock);
+    const cx = ctx.camera.position.x, cy = -ctx.camera.position.z;
+    for (const sets of signalSets.values()) for (const s of sets) s.set(clock, cx, cy);
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
     // Rebuilt every 70 ft, and every 2 s while standing, as structure records arrive.
     if (!parkedAt || Math.hypot(x - parkedAt[0], y - parkedAt[1]) > 70 || clock - parkedTime > 2 || parkedTooClose(x, y)) buildParked(x, y);
@@ -1065,6 +1066,12 @@ export function createLife(ctx) {
     near: (x, y, r) => plan ? {
       lamps: plan.lamper.box(x - r, y - r, x + r, y + r),
       signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
+      edges: (() => {
+        const list = [];
+        plan.g.index.near(x, y, r, e => list.push(e));
+        return list.map(e => ({id: e.id, name: e.name, rank: e.rank, width: e.width, oneway: e.oneway, len: Math.round(e.len),
+          a: [Math.round(plan.g.nodes[e.a].x), Math.round(plan.g.nodes[e.a].y)], b: [Math.round(plan.g.nodes[e.b].x), Math.round(plan.g.nodes[e.b].y)]}));
+      })(),
     } : null,
   };
 }

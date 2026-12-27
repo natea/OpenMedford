@@ -207,6 +207,7 @@ function clusters(points, r) {
 }
 
 const JOIN = 40; // feet: junction nodes this close are one intersection
+const ARM = 34; // feet: the longest mast arm drawn
 
 /** Mapped signal points grouped by the junction (graph node of three or more legs) within 75 ft of each;
  * points with no junction near are mid-block signals, clustered within 110 ft (node -1). */
@@ -330,10 +331,15 @@ export function signalPlan(g, points, {clear = () => true, walks = null} = {}) {
           }
       }
       if (!post) continue;
+      // The mast arm reaches square across the approach from its post toward the middle of the lanes it
+      // controls, and no further than a real arm (ARM ft): it never spans the street to the far kerb.
+      const lane = twoWay ? half * 0.45 : 0;
+      const across = (post[0] - C.x) * r[0] + (post[1] - C.y) * r[1];
+      const reach = Math.sign(across - lane) * Math.min(Math.abs(across - lane), ARM);
       approaches.push({
         d: l.d, half, name: l.e.name, cross: cross ? cross.e.name : "", group: l.group,
         post,
-        head: [C.x + t[0] * ahead + r[0] * (twoWay ? half * 0.45 : 0), C.y + t[1] * ahead + r[1] * (twoWay ? half * 0.45 : 0)],
+        head: [post[0] - r[0] * reach, post[1] - r[1] * reach],
         stop: crossHalf(l.group) + 4,
       });
     }

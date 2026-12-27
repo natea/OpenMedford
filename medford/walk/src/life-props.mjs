@@ -197,29 +197,110 @@ export function signalMeshes(THREE, s, ground, phone = false) {
   drawFurniture(group, objects, s.x, s.y, {solid: {mat: solid(THREE)}}, {avenue: true, mobile: phone, main: "green"});
   group.position.y = base + 0.2;
   let lenses = null;
+  const blades = [];
   group.children.forEach(c => {
     c.name = c.name.replace(/^Mass Ave /, "Medford signal ");
     if (c.name.endsWith("lenses")) lenses = c;
+    if (c.name === "Illustrative street name") blades.push(c);
     if (c.material === solidMat) c.material = solid(THREE);
   });
+  // A blade is lettered on both faces: the shared furniture letters only the face toward its approach,
+  // which leaves a blank slab to traffic the other way.
+  for (const b of blades) {
+    const back = b.clone();
+    back.rotation.y += Math.PI;
+    back.position.x -= Math.sin(b.rotation.y) * 0.14;
+    back.position.z -= Math.cos(b.rotation.y) * 0.14;
+    group.add(back);
+  }
   // Each approach adds six lenses in order: three on the mast arm head, three on the post head.
   const groups = [];
   s.approaches.forEach(a => {
     for (let i = 0; i < 6; i++) groups.push([a.group, i % 3]);
   });
+  // A soft glow on each lit lens and pedestrian display, seen only from in front of it, so a head
+  // reads as lit from down the block. Additive points: a dark one adds nothing.
+  const glowAt = [], glowDir = [];
+  if (lenses && lenses.count === groups.length) {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    for (let k = 0; k < lenses.count; k++) {
+      lenses.getMatrixAt(k, m);
+      p.setFromMatrixPosition(m);
+      const d = s.approaches[Math.floor(k / 6)].d;
+      glowAt.push(p.x + d[0] * 0.5, p.y, p.z - d[1] * 0.5);
+      glowDir.push(d);
+    }
+  }
+  const walkAt = glowAt.length / 3;
+  for (const a of s.approaches) {
+    glowAt.push(a.post[0] + a.d[0] * 1.1, 7.6, -(a.post[1] + a.d[1] * 1.1));
+    glowDir.push(a.d);
+  }
+  let glow = null;
+  if (glowAt.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(glowAt), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(glowAt.length), 3));
+    glow = new THREE.Points(g, glowMaterial(THREE, phone));
+    glow.name = "signal glow";
+    glow.frustumCulled = false;
+    group.add(glow);
+  }
   const offset = (s.x * 7.3 + s.y * 3.1) % 56;
   let last = "";
   const color = new THREE.Color();
-  function set(t) {
+  // set(t, x, y): light the heads for time t seconds, as seen from (x, y) in feet.
+  function set(t, x = s.x, y = s.y) {
     if (!lenses || lenses.count !== groups.length) return;
-    const key = signalPhase(0, t, offset) + signalPhase(1, t, offset);
+    const p0 = signalPhase(0, t, offset), p1 = signalPhase(1, t, offset);
+    const front = s.approaches.map(a => ((x - a.post[0]) * a.d[0] + (y - a.post[1]) * a.d[1] > 0 ? 1 : 0)).join("");
+    const key = p0 + p1 + front;
     if (key === last) return;
     last = key;
-    groups.forEach(([g, i], k) => lenses.setColorAt(k, color.set(ASPECT[i] === signalPhase(g, t, offset) ? LUMINOUS[i] : DIM[i])));
+    const col = glow && glow.geometry.attributes.color;
+    groups.forEach(([g, i], k) => {
+      const on = ASPECT[i] === signalPhase(g, t, offset);
+      lenses.setColorAt(k, color.set(on ? LUMINOUS[i] : DIM[i]));
+      if (col) {
+        if (on && front[Math.floor(k / 6)] === "1") color.set(LUMINOUS[i]).multiplyScalar(0.9);
+        else color.setRGB(0, 0, 0);
+        col.setXYZ(k, color.r, color.g, color.b);
+      }
+    });
     lenses.instanceColor.needsUpdate = true;
+    if (col) {
+      // Walk (white) while the street the crossing runs beside has green, the hand (orange) otherwise.
+      s.approaches.forEach((a, k) => {
+        if (front[k] !== "1") color.setRGB(0, 0, 0);
+        else if (signalPhase(a.group, t, offset) === "green") color.setHex(0xfff3d6).multiplyScalar(0.75);
+        else color.setHex(0xff6a1a).multiplyScalar(0.8);
+        col.setXYZ(walkAt + k, color.r, color.g, color.b);
+      });
+      col.needsUpdate = true;
+    }
   }
   set(0);
   return {group: label(group, LIFE_ILLUSTRATIONS.signals), set, offset};
+}
+
+let glowMat = null;
+/** One additive point material for every signal glow: a soft round spot about 2.4 ft across. */
+function glowMaterial(THREE, phone) {
+  if (glowMat) return glowMat;
+  const size = 64, data = new Uint8Array(size * size * 4);
+  for (let j = 0; j < size; j++)
+    for (let i = 0; i < size; i++) {
+      const r = Math.hypot(i - size / 2 + 0.5, j - size / 2 + 0.5) / (size / 2);
+      const v = Math.max(0, 1 - r);
+      const a = Math.round(255 * Math.min(1, v * v * 1.6 + (r < 0.25 ? 0.6 : 0)));
+      data.set([a, a, a, 255], (j * size + i) * 4);
+    }
+  const tex = new THREE.DataTexture(data, size, size);
+  tex.needsUpdate = true;
+  glowMat = new THREE.PointsMaterial({size: phone ? 3 : 2.4, map: tex, vertexColors: true, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false});
+  glowMat.userData.shared = true;
+  return glowMat;
 }
 
 /** A canvas atlas of street-name labels: {texture, uv(name) -> [u0, v0, u1, v1]}. */
