@@ -15,6 +15,8 @@ ROOT = HERE.parent if HERE.name == 'walk' else HERE
 sys.path.insert(0, str(ROOT / "vendor"))
 sys.path.insert(0, str(ROOT))
 import cities  # noqa: E402
+if __name__ == "__main__":
+    cities.check_argv(only=("cambridge",))
 import numpy as np
 import shapely as g
 

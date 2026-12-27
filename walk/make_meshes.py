@@ -5,14 +5,16 @@ Supply --buildings to use a buildings.json outside the repository root.
 """
 import argparse, collections, csv, hashlib, io, json, math, struct, sys, urllib.request, zipfile
 from pathlib import Path
-import numpy as np
-import shapely as sh
-from shapely.geometry import MultiPolygon, Polygon
-from shapely.errors import GEOSException
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent))
 import cities  # noqa: E402
+if __name__ == "__main__":
+    cities.check_argv()
+import numpy as np  # noqa: E402
+import shapely as sh  # noqa: E402
+from shapely.geometry import MultiPolygon, Polygon  # noqa: E402
+from shapely.errors import GEOSException  # noqa: E402
 
 
 def use(city):

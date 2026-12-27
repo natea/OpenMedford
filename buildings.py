@@ -12,6 +12,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
+import cities
+if __name__ == "__main__":
+    cities.check_argv()
 import shapefile
 from shapely import set_precision
 from shapely.geometry import shape

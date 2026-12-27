@@ -10,6 +10,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
+import cities
+if __name__ == "__main__":
+    cities.check_argv(only=("cambridge",))
 import numpy as np
 import shapely as geom
 import cities

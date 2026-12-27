@@ -2,6 +2,9 @@
 from pathlib import Path
 from collections import Counter
 import argparse,json,gzip,base64,os,subprocess,sys,csv
+import cities
+if __name__ == "__main__":
+    cities.check_argv()
 import buildings
 from buildings import get_archive
 import build
