@@ -1066,3 +1066,313 @@ test("the walk asks no other server unless the board is opened", () => {
   assert.equal(src("board.mjs").match(/fetcher\(/g).length, 1, "one request site, inside request()");
   assert.match(src("board.mjs"), /if \(!open \|\| document\.hidden\) return;/);
 });
+
+// ---------- live vehicles (openspec change medford-live-vehicles, tasks 1.1 to 1.6) ----------
+// Pure rules only. Every MBTA response here is hand-written; none is captured from a live run.
+
+const live = await import("./src/vehicles.mjs");
+const {createBudget, resumeAt, BACKOFF_MS, CAP_PER_MINUTE, LIMIT_PER_MINUTE} = await import("./src/budget.mjs");
+const liveRail = json("data/medford/layers/service-shapes.json");
+const liveBus = json("data/medford/layers/bus-routes.json");
+const liveRoutes = [...liveRail.routes, ...liveBus.routes].map(r => r.id);
+const liveShapes = live.routeShapes(liveRail, liveBus);
+
+// service-shapes.json does not hold the stations' own longitude and latitude: each station `point` is
+// the mean, over the trips of 2026-12-23, of the platform stops the trips call at (layers/shapes.py).
+// mbta-stations.json holds those platform stops in longitude and latitude. The parent station node is
+// a different point, 136 to 317 ft away, so it is not what this test compares. These are the platforms
+// each station's service used, by stop id; the test checks each is a platform of that station.
+const PLATFORMS = {
+  "place-NHRML-0055": ["NHRML-0055-01", "NHRML-0055-02"],
+  "place-balsq": ["70509", "70510"],
+  "place-mdftf": ["70511", "70512"],
+  "place-welln": ["70032", "70033"],
+};
+// Tolerances, in feet. The point is a trip-weighted mean, so it lies on the line between its two
+// platforms but not always at the midpoint: the plain mean of the two platforms lands within
+// MEAN_FT (measured 2.9 ft at worst, Ball Square, where the two directions run unequal trip counts),
+// and the station point lies within LINE_FT of the segment joining them (the layer rounds to 0.1 ft).
+const MEAN_FT = 5, LINE_FT = 0.5;
+
+test("live vehicles 1.1: EPSG 2249 puts each station's platforms on its service-shapes point", t => {
+  const nodes = json("data/medford/layers/mbta-stations.json").nodes;
+  const type = new Map(liveRail.routes.map(r => [r.id, r.type]));
+  assert.equal(liveRail.stations.length, 4);
+  for (const st of liveRail.stations) {
+    const ids = PLATFORMS[st.id];
+    assert.ok(ids, st.id);
+    const pts = ids.map(id => {
+      const n = nodes[id];
+      assert.equal(n.parent, st.id, id + " is a platform of " + st.id);
+      assert.ok(st.routes.some(r => type.get(r) === Number(n.vehicle_type)), id + " serves the station's route");
+      return live.project(n.lon, n.lat);
+    });
+    const mean = [0, 1].map(k => pts.reduce((a, p) => a + p[k], 0) / pts.length);
+    const meanErr = Math.hypot(mean[0] - st.point[0], mean[1] - st.point[1]);
+    const [a, b] = pts, dx = b[0] - a[0], dy = b[1] - a[1];
+    const u = ((st.point[0] - a[0]) * dx + (st.point[1] - a[1]) * dy) / (dx * dx + dy * dy);
+    const lineErr = Math.hypot(a[0] + u * dx - st.point[0], a[1] + u * dy - st.point[1]);
+    const parent = live.project(nodes[st.id].lon, nodes[st.id].lat);
+    t.diagnostic(st.id + ": platform mean " + meanErr.toFixed(2) + " ft, off the platform line " + lineErr.toFixed(2) +
+      " ft at " + u.toFixed(3) + " of the way, parent node " + Math.hypot(parent[0] - st.point[0], parent[1] - st.point[1]).toFixed(1) + " ft");
+    assert.ok(meanErr <= MEAN_FT, st.id + " mean " + meanErr);
+    assert.ok(lineErr <= LINE_FT && u >= 0 && u <= 1, st.id + " line " + lineErr + " at " + u);
+  }
+  // The published definition: the false origin (41° N, 71°30′ W) is at the false easting and northing.
+  const o = live.project(-71.5, 41);
+  assert.ok(Math.abs(o[0] - (656166.667 - 763000)) < 0.01 && Math.abs(o[1] - (2460625 - 2978000)) < 0.01, String(o));
+});
+
+test("live vehicles 1.2: one /vehicles request for the layer routes, with no key and no position", () => {
+  assert.equal(liveRoutes.length, 17);
+  const url = new URL(live.vehicleUrl([...liveRoutes, "96"]));
+  assert.equal(url.origin + url.pathname, "https://api-v3.mbta.com/vehicles");
+  assert.deepEqual([...url.searchParams.keys()], ["filter[route]", "include", "fields[vehicle]", "fields[trip]"]);
+  assert.equal(url.searchParams.get("filter[route]"), liveRoutes.join(","), "each route once, in layer order");
+  assert.equal(url.searchParams.get("include"), "trip");
+  assert.deepEqual(url.searchParams.get("fields[vehicle]").split(","),
+    ["latitude", "longitude", "bearing", "current_status", "direction_id", "updated_at", "route", "trip"]);
+  assert.equal(url.searchParams.get("fields[trip]"), "headsign");
+  assert.doesNotMatch(url.href, /api_key|key=|filter\[(latitude|longitude|radius)\]|-?\d+\.\d{3,}/i);
+  assert.throws(() => live.vehicleUrl([]));
+  assert.throws(() => live.vehicleUrl(["96&api_key=x"]));
+  assert.throws(() => live.vehicleUrl(["96", "a b"]));
+  assert.throws(() => live.vehicleUrl(["96", 96]));
+});
+
+const LIVE_NOW = Date.parse("2026-12-27T14:00:00Z");
+function vehicleFeed(list) {
+  const data = list.map(v => ({type: v.type || "vehicle", id: v.id,
+    attributes: {latitude: v.lat, longitude: v.lon, bearing: "bearing" in v ? v.bearing : 90, current_status: v.status ?? "IN_TRANSIT_TO",
+      direction_id: v.direction ?? 0, updated_at: v.updated === undefined ? new Date(LIVE_NOW - 5000).toISOString() : v.updated},
+    relationships: {route: {data: v.route === null ? null : {type: "route", id: v.route}},
+      trip: {data: v.trip ? {type: "trip", id: v.trip} : null}}}));
+  const included = list.filter(v => v.trip && v.headsign !== undefined)
+    .map(v => ({type: "trip", id: v.trip, attributes: {headsign: v.headsign}}));
+  return {data, included};
+}
+
+test("live vehicles 1.3: a report becomes a plain row, and bad, unplaced, foreign or old reports are dropped", () => {
+  // The position is the Wellington Oak Grove platform's own coordinates from mbta-stations.json.
+  const platform = json("data/medford/layers/mbta-stations.json").nodes["70033"];
+  const at = {lon: platform.lon, lat: platform.lat}, rows = live.readVehicles(vehicleFeed([
+    {id: "y1234", route: "96", ...at, trip: "t96", headsign: "Harvard <b>via</b> Davis", bearing: 271, direction: 1},
+    {id: "O-5468", route: "Orange", ...at, trip: "tO", headsign: "  Oak Grove  ", status: "STOPPED_AT", direction: 1},
+    {id: "y2000", route: "101", ...at, trip: "t101", status: "WEIRD", bearing: null, direction: 7},
+    {id: "bad id!", route: "96", ...at},
+    {id: "y3000", route: "96", lat: null, lon: at.lon},
+    {id: "y3001", route: "96", lat: at.lat, lon: "-71.07"},
+    {id: "y3002", route: "77", ...at},
+    {id: "y3003", route: null, ...at},
+    {id: "y3004", route: "96", ...at, updated: new Date(LIVE_NOW - 91000).toISOString()},
+    {id: "y3005", route: "96", ...at, updated: "not a time"},
+    {id: "y3006", route: "96", ...at, updated: null},
+    {id: "y3007", route: "96", ...at, type: "stop"},
+    {id: "y1234", route: "96", ...at, trip: "t96b", headsign: "duplicate"},
+  ]), {routes: liveRoutes, now: LIVE_NOW});
+  assert.deepEqual(rows.map(r => r.id), ["y1234", "O-5468", "y2000"]);
+  const [x, y] = live.project(at.lon, at.lat);
+  assert.deepEqual(rows[0], {id: "y1234", route: "96", direction: 1, x, y, bearing: 271, status: "IN_TRANSIT_TO",
+    updated: LIVE_NOW - 5000, headsign: "Harvard <b>via</b> Davis"}, "markup stays plain text");
+  assert.ok(Math.hypot(x - 7362.6, y + 6377.9) < 30, "a Wellington platform lands at Wellington");
+  assert.deepEqual([rows[1].status, rows[1].headsign], ["STOPPED_AT", "Oak Grove"]);
+  assert.deepEqual([rows[2].status, rows[2].bearing, rows[2].direction, rows[2].headsign], [null, null, null, ""],
+    "no trip record: the sign shows the route alone");
+  // Exactly 90 s old is kept; the limit is "more than 90 s".
+  assert.equal(live.readVehicles(vehicleFeed([{id: "a", route: "96", ...at, updated: new Date(LIVE_NOW - 90000).toISOString()}]),
+    {routes: liveRoutes, now: LIVE_NOW}).length, 1);
+  assert.deepEqual(live.readVehicles({data: []}, {routes: liveRoutes}), []);
+  assert.deepEqual(live.readVehicles(vehicleFeed([{id: "a", route: "96", ...at}]), {now: LIVE_NOW}), [], "no route list, no vehicle");
+  assert.throws(() => live.readVehicles({data: "no"}));
+  assert.throws(() => live.readVehicles(null));
+});
+
+test("live vehicles 1.4: a report snaps to its own route and direction within tolerance, or is off the mapped route", () => {
+  const out = live.routeShapes(liveRail, liveBus);
+  assert.equal(out.filter(s => ["Green-E", "Orange", "CR-Lowell"].includes(s.route)).length, 7);
+  assert.equal(out.length - 7, liveBus.routes.flatMap(r => r.patterns).filter(p => p.typicality === "typical").length);
+  assert.ok(out.every(s => typeof s.route === "string" && (s.direction === 0 || s.direction === 1) && s.len > 0));
+  assert.deepEqual([live.toleranceFor("96"), live.toleranceFor("Orange"), live.toleranceFor("CR-Lowell")], [120, 150, 150]);
+  const [d0] = liveShapes.filter(s => s.route === "96" && s.direction === 0);
+  const [d1] = liveShapes.filter(s => s.route === "96" && s.direction === 1);
+  const row = (x, y, direction) => ({id: "y1", route: "96", direction, x, y});
+  // On the line, 20 ft to one side of it: placed on the direction 0 shape at that distance along.
+  const mid = lifeStreets.along(d0, d0.len / 2, {});
+  const on = live.snap(row(mid.x - mid.dy * 20, mid.y + mid.dx * 20, 0), liveShapes);
+  assert.equal(on.on, true);
+  assert.equal(on.shape, d0);
+  assert.ok(Math.abs(on.s - d0.len / 2) < 1 && Math.abs(on.d - 20) < 0.5, JSON.stringify([on.s, on.d]));
+  // 500 ft to the side: off the mapped route, not pulled onto it.
+  const far = live.snap(row(mid.x - mid.dy * 500, mid.y + mid.dx * 500, 0), liveShapes);
+  assert.equal(far.on, false);
+  assert.ok(far.d > live.BUS_TOLERANCE_FT && !("shape" in far));
+  // The point of the direction 1 line farthest from the direction 0 line (the two run on different
+  // streets there): on for direction 1, off for direction 0.
+  let other = null;
+  for (let s = 0; s <= d1.len; s += 25) {
+    const q = lifeStreets.along(d1, s, {}), gap = live.nearestOn(d0, q.x, q.y).d;
+    if (!other || gap > other.gap) other = {s, gap, x: q.x, y: q.y};
+  }
+  assert.ok(other.gap > live.BUS_TOLERANCE_FT, "route 96's two directions part somewhere in Medford");
+  const own = live.snap(row(other.x, other.y, 1), liveShapes);
+  assert.equal(own.shape, d1);
+  assert.ok(Math.abs(own.s - other.s) < 1);
+  assert.equal(live.snap(row(other.x, other.y, 0), liveShapes).on, false, "never moved onto the other direction's shape");
+  assert.equal(live.snap(row(other.x, other.y, null), liveShapes).shape, d1, "no direction given: any shape of the route");
+  // A route with no mapped shape, and the rail tolerance.
+  assert.deepEqual(live.snap({route: "77", direction: 0, x: mid.x, y: mid.y}, liveShapes), {on: false, d: Infinity});
+  const [orange] = liveShapes.filter(s => s.route === "Orange" && s.direction === 1);
+  const q = lifeStreets.along(orange, 2000, {});
+  const at = side => live.snap({route: "Orange", direction: 1, x: q.x - q.dy * side, y: q.y + q.dx * side}, liveShapes);
+  assert.equal(at(140).on, true);
+  assert.equal(at(160).on, false);
+});
+
+test("live vehicles 1.5: a vehicle eases to its latest report, never past it, holds when stopped, jumps back", () => {
+  const shape = liveShapes[0], other = liveShapes[1], fps = 60;
+  const run = (v, seconds, check) => {
+    for (let k = 0; k < seconds * fps; k++) {
+      v = live.stepVehicle(v, 1 / fps);
+      check(v);
+    }
+    return v;
+  };
+  // First report: placed at once.
+  let v = live.retarget(null, {shape, s: 1000, status: "IN_TRANSIT_TO"});
+  assert.deepEqual([v.s, v.target, v.speed], [1000, 1000, 0]);
+  v = run(v, 5, w => assert.equal(w.s, 1000, "no report ahead, no motion"));
+  // Second report 400 ft on, ten seconds later: it travels the 400 ft in about one poll interval and stops.
+  v = live.retarget(v, {shape, s: 1400, status: "IN_TRANSIT_TO"});
+  assert.equal(v.s, 1000);
+  assert.ok(Math.abs(v.speed - 40) < 1e-9);
+  let reached = null, frame = 0;
+  v = run(v, 15, w => {
+    frame++;
+    assert.ok(w.s <= 1400 && w.s >= 1000, "never beyond the report: " + w.s);
+    if (reached == null && w.s === 1400) reached = frame / fps;
+  });
+  assert.equal(v.s, 1400);
+  assert.ok(reached > 9.9 && reached < 10.1, "arrives with the next poll, at " + reached);
+  // STOPPED_AT: pinned at the report at once, no motion.
+  v = live.retarget(v, {shape, s: 1450, status: "STOPPED_AT"});
+  assert.equal(v.s, 1450);
+  v = run(v, 3, w => assert.equal(w.s, 1450));
+  // A step back within the slack is eased back to the report and no further.
+  v = live.retarget(v, {shape, s: 1430, status: "IN_TRANSIT_TO"});
+  v = run(v, 12, w => assert.ok(w.s >= 1430 && w.s <= 1450));
+  assert.equal(v.s, 1430);
+  // A backward correction beyond the slack, or a report on another shape: placed there without animating.
+  v = live.retarget(v, {shape, s: 1430 - live.BACK_SLACK_FT - 1, status: "IN_TRANSIT_TO"});
+  assert.equal(v.s, 1430 - live.BACK_SLACK_FT - 1);
+  v = live.retarget(v, {shape: other, s: 50, status: "IN_TRANSIT_TO"});
+  assert.deepEqual([v.shape, v.s], [other, 50]);
+  // A report far ahead: the speed is capped, so the vehicle lags rather than sweeps, and still stops at it.
+  v = live.retarget(v, {shape: other, s: 50 + 5000, status: "IN_TRANSIT_TO"});
+  assert.equal(v.speed, live.MAX_SPEED_FT_S);
+  v = run(v, 60, w => assert.ok(w.s <= 5050));
+  assert.equal(v.s, 5050);
+  // The rule mutates nothing it is given.
+  const frozen = Object.freeze({shape, s: 10, target: 20, speed: 5, status: "IN_TRANSIT_TO"});
+  assert.equal(live.stepVehicle(frozen, 1).s, 15);
+  assert.equal(frozen.s, 10);
+});
+
+test("live vehicles 1.6: the board and the vehicles together stay within the MBTA limit, and wait after a 429", () => {
+  assert.deepEqual([CAP_PER_MINUTE, LIMIT_PER_MINUTE], [18, 20]);
+  // Three minutes at 100 ms ticks. Vehicles want a request every 10 s; the board every 20 s and again
+  // every 4 s while the walker moves between stops (all the time here). A refused request is retried
+  // on every tick until it goes.
+  const budget = createBudget(), sent = [];
+  const wants = [{every: 10000, next: 0}, {every: 20000, next: 0}, {every: 4000, next: 2000}];
+  for (let now = 0; now < 180000; now += 100) {
+    for (const w of wants) {
+      if (now < w.next) continue;
+      if (budget.take(now).ok) {
+        sent.push(now);
+        w.next = now + w.every;
+      }
+    }
+  }
+  let worst = 0;
+  for (const start of sent) worst = Math.max(worst, sent.filter(s => s >= start && s < start + 60000).length);
+  assert.ok(worst <= LIMIT_PER_MINUTE && worst === CAP_PER_MINUTE, "most in any minute: " + worst);
+  assert.ok(sent.length >= 50, "requests keep going under the cap: " + sent.length);
+  // A refusal says how long to wait.
+  const b = createBudget({cap: 2});
+  b.take(0), b.take(1000);
+  assert.deepEqual(b.check(5000), {ok: false, wait: 55000, reason: "cap"});
+  assert.equal(b.check(60000).ok, true);
+  // 429 with x-ratelimit-reset (epoch seconds): wait until then. Without it, or with a useless one, 30 s.
+  const t0 = 1798380000000;
+  const r = createBudget();
+  r.limited(t0, String(t0 / 1000 + 12));
+  assert.deepEqual(r.check(t0 + 2000), {ok: false, wait: 10000, reason: "limited"});
+  assert.equal(r.check(t0 + 12000).ok, true);
+  for (const reset of [undefined, null, "", "soon", String(t0 / 1000 - 5), String(t0 / 1000 + 3600)])
+    assert.equal(resumeAt(t0, reset), t0 + BACKOFF_MS, String(reset));
+  const q = createBudget();
+  q.limited(t0);
+  assert.deepEqual(q.take(t0 + 29999), {ok: false, wait: 1, reason: "limited"});
+  assert.equal(q.sent(t0 + 29999), 0, "a refused request is not counted");
+  assert.equal(q.take(t0 + 30000).ok, true);
+  // Pure: time is given, or comes from an injected clock.
+  let clockNow = 0;
+  const c = createBudget({cap: 1, clock: () => clockNow});
+  assert.equal(c.take().ok, true);
+  assert.equal(c.take().ok, false);
+  clockNow = 60000;
+  assert.equal(c.take().ok, true);
+  assert.throws(() => createBudget().check());
+});
+
+test("live vehicles: the pure modules ask no server and touch no page, clock or storage", () => {
+  const src = f => readFileSync(resolve(root, "medford/walk/src/" + f), "utf8");
+  for (const f of ["vehicles.mjs", "budget.mjs"]) {
+    assert.doesNotMatch(src(f), /\bfetch\(|XMLHttpRequest|\bdocument\.\w|\bwindow\.\w|localStorage|sessionStorage|setTimeout|setInterval|from "three"/, f);
+  }
+  assert.doesNotMatch(src("budget.mjs"), /Date\.now|performance\.now/);
+  assert.doesNotMatch(src("vehicles.mjs"), /https?:\/\//, "the only origin is departures.mjs API");
+});
+
+test("live vehicles 2.1: one request site, only while on and visible; nothing kept in the address or storage", () => {
+  const src = f => readFileSync(resolve(root, "medford/walk/src/" + f), "utf8");
+  const poller = src("live.mjs");
+  assert.equal(poller.match(/fetcher\(/g).length, 1, "one request site, inside request()");
+  assert.match(poller, /async function request\(\) \{\n\s+clearTimeout\(timer\);\n\s+if \(!on \|\| document\.hidden\) return;\n\s+const may = budget\.take\(Date\.now\(\)\);/,
+    "the guard and the budget come before anything is sent");
+  assert.doesNotMatch(poller, /localStorage|sessionStorage|history\.|location\.|innerHTML|insertAdjacentHTML|https?:\/\//);
+  assert.match(poller, /textContent = text\.line/);
+  // The board asks the same budget before its one request site, and tells it about a 429.
+  const board = src("board.mjs");
+  assert.ok(board.indexOf("budget.take(") > 0 && board.indexOf("budget.take(") < board.indexOf("fetcher(predictionUrl"));
+  assert.match(board, /res\.status === 429 && budget\) budget\.limited\(/);
+  // Off by default: the switch has no checked attribute, and nothing in the state reads a "live" key.
+  const html = readFileSync(resolve(root, "medford/walk/index.html"), "utf8");
+  assert.match(html, /<input id="live" type="checkbox" disabled>/);
+  assert.doesNotMatch(src("geo.mjs"), /live/i, "readState and writeState know nothing of live vehicles");
+});
+
+test("live vehicles: the inverse projection, the phone cap and the status words", () => {
+  for (const [x, y] of [[0, 0], [7362.6, -6377.9], [-8000.5, 1119.2], [12000, 9000]]) {
+    const back = live.project(...live.unproject(x, y));
+    assert.ok(Math.hypot(back[0] - x, back[1] - y) < 0.001, String([x, y]));
+  }
+  const item = (id, route, x) => ({row: {id, route, x, y: 0}});
+  const items = [item("b9", "96", 900), ...Array.from({length: 8}, (_, k) => item("b" + k, "96", k * 100)),
+    item("t1", "Orange", 50), item("t2", "Orange", 5000), item("t3", "CR-Lowell", 10)];
+  const {kept, capped} = live.nearestCap(items, 0, 0);
+  assert.equal(capped, true);
+  assert.deepEqual(kept.map(k => k.row.id), ["b0", "t3", "t1", "b1", "b2", "b3", "b4", "b5"]);
+  assert.deepEqual(live.nearestCap(items.slice(0, 3), 0, 0).capped, false);
+  const at = Date.parse("2026-12-27T14:14:00Z");
+  const words = s => live.liveStatus({on: true, failure: "", checked: 0, inArea: 0, off: 0, shown: 0, capped: false, ...s});
+  assert.deepEqual(live.liveStatus({on: false}), {line: "", chip: ""});
+  assert.equal(words({}).line, "Live vehicles on · asking the MBTA…");
+  assert.equal(words({checked: at, inArea: 5, off: 2, shown: 3}).line, "Live vehicles on · 5 in Medford · 2 off the mapped route · checked 9:14a ET");
+  assert.equal(words({checked: at, inArea: 10, shown: 6, capped: true}).line, "Live vehicles on · 10 in Medford · nearest 6 of 10 · checked 9:14a ET");
+  assert.equal(words({checked: at}).line, "Live vehicles on · none in Medford right now · checked 9:14a ET");
+  assert.equal(words({checked: at, inArea: 3, shown: 3}).chip, "Live · 3 in Medford · 9:14a");
+  assert.equal(words({failure: "unavailable"}).line, "Live positions unavailable: the MBTA could not be reached. Trying again.");
+  assert.equal(words({failure: "delayed", checked: at}).line,
+    "Live positions delayed: the MBTA is limiting requests. Waiting before asking again. Last checked 9:14a ET.");
+});

@@ -6,9 +6,15 @@
 // takes same-camera screenshots of both modes, and measures the frame time while walking.
 // It then opens the departures board against a stubbed MBTA response: no request leaves the server
 // before the board is opened, only api-v3.mbta.com is asked while it is open, and none after it closes.
+// Then Live MBTA vehicles against stubbed /vehicles responses: no request before the switch is on, the
+// illustrated buses and trains give way to the reported ones and come back when it is off, signs, the
+// status texts for a success, an empty answer, a 429 and a failed request, the phone cap, nothing stored,
+// none in Geometry mode, and the requests in any minute with the board open too.
 const {chromium} = require("playwright-core");
 const assert = require("node:assert/strict");
-const {join} = require("node:path");
+const {join, resolve} = require("node:path");
+const {pathToFileURL} = require("node:url");
+const {readFileSync} = require("node:fs");
 const base = process.argv[2] || "http://127.0.0.1:8000/medford/walk/";
 const shots = process.argv[3];
 const VIEW = "#-1398.3,-325.6,90";
@@ -119,6 +125,239 @@ async function signs(page) {
   return found.out.map(b => b.route);
 }
 
+// ---------- live vehicles ----------
+let V = null, SHAPES = null;
+const layer = f => JSON.parse(readFileSync(resolve(__dirname, "../../data/medford/layers/" + f), "utf8"));
+/** A point s ft along the first shape of a route and direction, and its heading (radians from north). */
+function on(route, direction, s, side = 0) {
+  const shape = SHAPES.find(m => m.route === route && m.direction === direction);
+  const q = {};
+  let k = 1;
+  while (k < shape.cum.length - 1 && shape.cum[k] < s) k++;
+  const ax = shape.pts[2 * k - 2], ay = shape.pts[2 * k - 1], bx = shape.pts[2 * k], by = shape.pts[2 * k + 1];
+  const L = Math.hypot(bx - ax, by - ay) || 1, t = Math.max(0, Math.min(1, (s - shape.cum[k - 1]) / L));
+  q.dx = (bx - ax) / L;
+  q.dy = (by - ay) / L;
+  q.x = ax + (bx - ax) * t - q.dy * side;
+  q.y = ay + (by - ay) * t + q.dx * side;
+  return q;
+}
+/** A hand-written /vehicles response, built at request time so its update times are fresh. */
+function vehicleBody(list) {
+  const data = [], included = [];
+  for (const v of list) {
+    const [lon, lat] = v.lonlat || V.unproject(v.x, v.y);
+    data.push({type: "vehicle", id: v.id, attributes: {latitude: lat, longitude: lon, bearing: v.bearing ?? null,
+      current_status: v.status || "IN_TRANSIT_TO", direction_id: v.direction, updated_at: new Date(Date.now() - (v.age ?? 5) * 1000).toISOString()},
+    relationships: {route: {data: {type: "route", id: v.route}}, trip: {data: v.headsign != null ? {type: "trip", id: "trip-" + v.id} : null}}});
+    if (v.headsign != null) included.push({type: "trip", id: "trip-" + v.id, attributes: {headsign: v.headsign}});
+  }
+  return {data, included};
+}
+const near96 = 1207; // route 96 toward Harvard passes 10 ft from the Medford Square view at about this distance along
+function fleet(kind) {
+  if (kind === "empty") return [];
+  if (kind === "ten") return Array.from({length: 10}, (_, k) => ({id: "y96" + k, route: "96", direction: 1, ...on("96", 1, near96 + 150 + k * 260), headsign: "Harvard"}));
+  const bus = on("96", 1, near96 + 150), welln = layer("service-shapes.json").stations.find(s => s.id === "place-welln").point;
+  const orange = SHAPES.find(m => m.route === "Orange" && m.direction === 1), hit = V.nearestOn(orange, ...welln);
+  return [
+    {id: "y1901", route: "96", direction: 1, ...bus, headsign: "Harvard <b>"},
+    {id: "y1902", route: "95", direction: 0, ...on("95", 0, 12864 - 400), headsign: null},
+    {id: "y1903", route: "96", direction: 1, ...on("96", 1, near96 + 2000, 500), headsign: "Harvard"},
+    {id: "y1904", route: "96", direction: 1, lonlat: [-71.1189, 42.3734], headsign: "Harvard"},
+    {id: "y1905", route: "96", direction: 1, ...on("96", 1, near96 + 900), age: 120, headsign: "Harvard"},
+    {id: "O-1906", route: "Orange", direction: 1, ...on("Orange", 1, hit.s), status: "STOPPED_AT", headsign: "Oak Grove"},
+  ];
+}
+const sleep = (page, ms) => page.evaluate(ms => new Promise(r => setTimeout(r, ms)), ms);
+const liveState = page => page.evaluate(() => ({...window.medfordWalk.live.state, life: window.medfordWalk.modules.life.stats().live,
+  status: document.getElementById("live-status").textContent, chip: document.getElementById("liveChip").textContent}));
+const meshes = (page, pattern) => page.evaluate(src => {
+  const re = new RegExp(src), out = [];
+  window.medfordWalk.scene.traverseVisible(o => {
+    if (re.test(o.name)) out.push({name: o.name, x: o.position.x, y: -o.position.z, live: o.userData.live || null,
+      illustration: o.userData.illustration || null, signs: o.children.map(c => c.name), labels: o.children.map(c => !!c.userData.illustration)});
+  });
+  return out;
+}, pattern.source);
+
+async function live(page, viewport, outside, shot, phone) {
+  assert.deepEqual(outside, [], "no request leaves the server before Live vehicles is on");
+  const asked = [], search0 = new URL(page.url()).search;
+  let reply = "ok", kind = phone ? "ten" : "full";
+  await page.route(MBTA + "/**", route => {
+    const url = route.request().url();
+    asked.push({url, t: Date.now()});
+    if (url.startsWith(MBTA + "/predictions?"))
+      return route.fulfill({contentType: "application/vnd.api+json", headers: {"access-control-allow-origin": "*"}, body: JSON.stringify(predictions())});
+    if (reply === "fail") return route.abort();
+    // As the MBTA answered on 2026-12-27: x-ratelimit-reset is sent but not in access-control-expose-headers,
+    // so the page cannot read it and waits the 30 s fallback.
+    if (reply === "429") return route.fulfill({status: 429, contentType: "application/vnd.api+json",
+      headers: {"access-control-allow-origin": "*", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 2)},
+      body: JSON.stringify({errors: [{status: "429"}]})});
+    return route.fulfill({contentType: "application/vnd.api+json", headers: {"access-control-allow-origin": "*"}, body: JSON.stringify(vehicleBody(fleet(kind)))});
+  });
+  await sleep(page, 1500);
+  assert.equal(asked.length, 0, "nothing is asked while the switch is off");
+  assert.equal(await page.locator("#live").isChecked(), false, "off when the page opens");
+  await page.locator("#display > summary").click();
+  assert.equal(await page.locator("#live").isDisabled(), false);
+  await page.locator("#live").check();
+  await page.waitForFunction(() => window.medfordWalk.live.state.checked > 0, null, {timeout: 15000});
+  await page.waitForFunction(() => window.medfordWalk.modules.life.stats().live.buses > 0, null, {timeout: 15000});
+  assert.ok(asked.every(a => a.url.startsWith(MBTA + "/vehicles?")), "only api-v3.mbta.com /vehicles while on");
+  const url = new URL(asked[0].url);
+  assert.equal(url.searchParams.get("filter[route]").split(",").length, 17);
+  assert.doesNotMatch(asked[0].url, /api_key|filter\[(latitude|longitude|radius)\]/);
+  let st = await liveState(page);
+  // 3.1: no illustrated bus or train while live vehicles are on.
+  assert.deepEqual(await meshes(page, /^(MBTA bus|\S+ train) \(illustration\)$/), [], "no illustrated bus or train while live is on");
+  const out = {};
+  if (!phone) {
+    // 4.2 success: five reports inside the Walk's area (the old one and the Cambridge one are dropped), one off the route.
+    assert.match(st.status, /^Live vehicles on · 4 in Medford · 1 off the mapped route · checked \d+:\d\d[ap] ET$/);
+    assert.match(st.chip, /^Live · 4 in Medford · \d+:\d\d[ap]$/);
+    assert.deepEqual(st.life.ids.sort(), ["O-1906", "y1901", "y1902"]);
+    // 3.2: the bus stands at the reported position (5.5 ft to the right of the shape, as the illustrated ones run).
+    const buses = await meshes(page, /^MBTA bus \(live position\)$/), want = fleet("full")[0];
+    const b = buses.find(m => m.live.id === "y1901");
+    out.busGap = Math.hypot(b.x - want.x, b.y - want.y);
+    assert.ok(out.busGap < 8, "the live bus is at the reported position: " + out.busGap.toFixed(1) + " ft");
+    assert.equal(b.illustration, null, "a live bus is not labelled illustration");
+    // 3.3: signs from the feed, markup as characters, the route alone without a trip.
+    assert.deepEqual(b.signs, Array(3).fill("live bus sign (96  HARVARD <B>)"));
+    assert.ok(b.labels.every(x => !x), "its signs are not labelled illustration either");
+    assert.deepEqual(buses.find(m => m.live.id === "y1902").signs, Array(3).fill("live bus sign (95)"));
+    // 3.2: the Orange train's head car on the drawn track near Wellington.
+    const cars = await meshes(page, /^Orange train \(live position\)$/);
+    assert.ok(cars.length >= 1, "a live Orange Line train is drawn");
+    const orange = SHAPES.filter(m => m.route === "Orange"), head = cars[0];
+    out.trackGap = Math.min(...orange.map(m => V.nearestOn(m, head.x, head.y).d));
+    assert.ok(out.trackGap < 8, "the train runs on the Orange Line track: " + out.trackGap.toFixed(1) + " ft from its shape");
+    const welln = fleet("full")[5];
+    out.trainGap = Math.hypot(head.x - welln.x, head.y - welln.y);
+    assert.ok(out.trainGap < 50, "its head car is at the report: " + out.trainGap.toFixed(1) + " ft");
+    assert.ok(head.signs.includes("live train sign (ORANGE LINE  OAK GROVE)"), JSON.stringify(head.signs));
+    // Frames: the front of the live bus, and the end of the live train.
+    const front = on("96", 1, near96 + 150 + 75);
+    await page.evaluate(([x, y, h]) => window.medfordWalk.goTo(x, y, h), [front.x, front.y, (Math.atan2(-front.dx, -front.dy) * 180 / Math.PI + 360) % 360]);
+    await page.locator("#display > summary").click();
+    await settle(page);
+    await shot("live-bus-front");
+    const end = on("Orange", 1, V.nearestOn(orange.find(m => m.direction === 1), welln.x, welln.y).s + 45, -15);
+    await page.evaluate(([x, y, h]) => window.medfordWalk.goTo(x, y, h), [end.x, end.y, (Math.atan2(-end.dx, -end.dy) * 180 / Math.PI + 360) % 360]);
+    await settle(page);
+    out.trainView = await page.evaluate(() => [window.medfordWalk.state.x, window.medfordWalk.state.y]);
+    await shot("live-train-end");
+    await page.evaluate(([x, y]) => window.medfordWalk.goTo(x, y, 90), [-1398.3, -325.6]);
+    await settle(page);
+    await page.locator("#display > summary").click();
+    await shot("live-switch");
+    // The frame time with live vehicles drawn (design: the e2e frame measure runs with live mode on).
+    out.frame = (await measure(page, 3000)).frame;
+    // 4.2 a failed request: the vehicles stand still and the line says so.
+    reply = "fail";
+    const before = await meshes(page, /^MBTA bus \(live position\)$/);
+    await page.evaluate(() => window.medfordWalk.live.poll());
+    await page.waitForFunction(() => window.medfordWalk.live.state.failure === "unavailable");
+    await sleep(page, 1000);
+    st = await liveState(page);
+    assert.match(st.status, /^Live positions unavailable: the MBTA could not be reached\. Trying again\. Last checked \d+:\d\d[ap] ET\.$/);
+    assert.equal(st.chip, "Live positions unavailable");
+    const after = await meshes(page, /^MBTA bus \(live position\)$/);
+    assert.deepEqual(after.map(m => [m.x.toFixed(2), m.y.toFixed(2)]), before.map(m => [m.x.toFixed(2), m.y.toFixed(2)]), "vehicles stand still");
+    assert.deepEqual(await meshes(page, /\(illustration\)$/).then(l => l.filter(m => /bus|train/.test(m.name))), [], "and no illustrated one appears");
+    // 4.2 a 429: delayed, waiting until x-ratelimit-reset.
+    reply = "429";
+    await sleep(page, 1000);
+    await page.evaluate(() => window.medfordWalk.live.poll());
+    await page.waitForFunction(() => window.medfordWalk.live.state.failure === "delayed");
+    st = await liveState(page);
+    assert.match(st.status, /^Live positions delayed: the MBTA is limiting requests\. Waiting before asking again\./);
+    const wait = await page.evaluate(() => window.medfordWalk.budget.delayedUntil - Date.now());
+    assert.ok(wait > 25000 && wait <= 30000, "an unreadable x-ratelimit-reset falls back to 30 s: " + wait);
+    out.delayedMs = wait;
+    // 4.2 an empty answer: every drawn vehicle is removed and the count is none.
+    reply = "ok";
+    kind = "empty";
+    await sleep(page, wait + 200);
+    await page.evaluate(() => window.medfordWalk.live.poll());
+    await page.waitForFunction(() => window.medfordWalk.live.state.failure === "" && /none in Medford/.test(document.getElementById("live-status").textContent), null, {timeout: 10000});
+    st = await liveState(page);
+    assert.deepEqual([st.life.buses, st.life.trains], [0, 0], "a vehicle absent from the answer is removed");
+    assert.match(st.status, /^Live vehicles on · none in Medford right now · checked/);
+    assert.deepEqual(await meshes(page, /^(MBTA bus|\S+ train) \(/), [], "an empty street with live on: nothing made up");
+    out.statuses = 4;
+    // 5.1: a real-time count with the board open too, 30 s standing still: at most 10 requests (20 a minute).
+    kind = "full";
+    await page.locator("#display").evaluate(d => (d.open = true));
+    await page.locator("#departures").click();
+    const t0 = Date.now();
+    await sleep(page, 30000);
+    out.window = asked.filter(a => a.t >= t0 && a.t < t0 + 30000).length;
+    assert.ok(out.window <= 10, "requests in 30 s with the board and live vehicles on: " + out.window);
+    await page.locator("#board-close").click();
+  } else {
+    // 3.4: ten buses reported, the nearest six drawn, and the status says so.
+    await page.waitForFunction(() => /nearest 6 of 10/.test(document.getElementById("live-status").textContent), null, {timeout: 15000});
+    st = await liveState(page);
+    assert.equal(st.life.buses, 6);
+    assert.match(st.status, /^Live vehicles on · 10 in Medford · nearest 6 of 10 · checked/);
+    await shot("live-switch");
+    await page.locator("#display").evaluate(d => (d.open = false));
+    await sleep(page, 300);
+    await shot("live-chip");
+  }
+  // 4.3: the chip overlaps neither the toolbar, the Walk controls, the map nor the junction card.
+  const boxes = await page.evaluate(() => Object.fromEntries(["liveChip", "toolbar", "nav", "map", "junction", "searchbox"].map(id => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return [id, [r.left, r.top, r.right, r.bottom]];
+  })));
+  const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  for (const other of ["toolbar", "nav", "map", "junction", "searchbox"]) assert.ok(!meets(boxes.liveChip, boxes[other]), "the live chip clears #" + other);
+  assert.ok(boxes.liveChip[2] <= viewport.width && boxes.liveChip[0] >= 0, "the chip fits the width");
+  // Off: the live vehicles go, the illustrated ones come back, and nothing more is asked.
+  await page.locator("#display").evaluate(d => (d.open = true));
+  await page.locator("#live").uncheck();
+  const off = asked.length;
+  assert.deepEqual(await meshes(page, /\(live position\)$/), []);
+  await page.waitForFunction(() => {
+    let n = 0;
+    window.medfordWalk.scene.traverseVisible(o => /^(MBTA bus|\S+ train) \(illustration\)$/.test(o.name) && n++);
+    return n > 0;
+  }, null, {timeout: 60000});
+  await sleep(page, 2500);
+  assert.equal(asked.length, off, "nothing is asked after the switch is off");
+  // 5.2: nothing stored, nothing in the address.
+  const kept = await page.evaluate(() => ({local: localStorage.length, session: sessionStorage.length, url: location.href}));
+  assert.deepEqual([kept.local, kept.session], [0, 0], "no browser storage");
+  assert.doesNotMatch(kept.url, /live|vehicle/i);
+  assert.equal(new URL(kept.url).search, search0, "the address is unchanged by live mode");
+  // 5.1: Geometry turns it off and keeps it off; nothing is asked there.
+  await page.locator("#live").check();
+  await page.waitForFunction(() => window.medfordWalk.live.state.checked > 0, null, {timeout: 15000});
+  await page.locator("#mode").click();
+  await page.waitForFunction(() => window.medfordWalk.stats().mode === "geometry");
+  assert.equal(await page.evaluate(() => window.medfordWalk.live.on), false);
+  assert.equal(await page.locator("#live").isDisabled(), true, "disabled in Geometry mode");
+  assert.match(await page.locator("#live-label").getAttribute("title"), /Geometry draws no vehicles/);
+  assert.deepEqual(await meshes(page, /^(MBTA bus|\S+ train) /), [], "Geometry draws no vehicle");
+  const geo = asked.length;
+  await sleep(page, 2500);
+  assert.equal(asked.length, geo, "no request in Geometry mode");
+  await page.locator("#art").click();
+  await page.waitForFunction(() => window.medfordWalk.stats().mode === "illustrated");
+  assert.equal(await page.locator("#live").isChecked(), false, "back in Illustrated, it stays off");
+  // 5.1: every minute of the session, board and vehicles together.
+  let worst = 0;
+  for (const a of asked) worst = Math.max(worst, asked.filter(b => b.t >= a.t && b.t < a.t + 60000).length);
+  assert.ok(worst <= 20, "requests in any minute: " + worst);
+  assert.deepEqual(outside, [], "only api-v3.mbta.com was asked");
+  await page.unroute(MBTA + "/**");
+  return {...out, asked: asked.length, worst};
+}
+
 async function settle(page) {
   await page.waitForFunction(() => window.medfordWalk && window.medfordWalk.ready, null, {timeout: 60000});
   await page.waitForFunction(() => {
@@ -148,7 +387,8 @@ async function check(browser, phone) {
   const page = await ctx.newPage();
   const errors = [], outside = [];
   page.on("pageerror", e => errors.push(e.message));
-  page.on("response", r => r.ok() || errors.push(r.status() + " " + r.url()));
+  // The stubbed 429 of the live vehicles check is expected.
+  page.on("response", r => r.ok() || (r.status() === 429 && r.url().startsWith(MBTA + "/vehicles?")) || errors.push(r.status() + " " + r.url()));
   await page.route("**/*", route => {
     if (new URL(route.request().url()).origin === new URL(base).origin) return route.continue();
     outside.push(route.request().url());
@@ -359,15 +599,20 @@ async function check(browser, phone) {
   const signed = await signs(page);
   await shot("transit-signs");
   const asked = await board(page, viewport, outside, shot);
+  await page.goto(base + VIEW);
+  await settle(page);
+  const lived = await live(page, viewport, outside, shot, phone);
   assert.deepEqual(errors, []);
   const all = await page.evaluate(() => window.medfordWalk.buildTimes);
   const near = all.filter(b => b.level === 3).map(b => b.ms).sort((a, b) => a - b);
   const q = p => near.length ? near[Math.min(near.length - 1, Math.floor(p * near.length))] : 0;
   await ctx.close();
-  return {name, frame, work, structures: s.structures, tiles: s.tiles, nearTiles: near.length, nearMedian: q(0.5), nearMax: near[near.length - 1] || 0, asked, signed};
+  return {name, frame, work, structures: s.structures, tiles: s.tiles, nearTiles: near.length, nearMedian: q(0.5), nearMax: near[near.length - 1] || 0, asked, signed, lived};
 }
 
 (async () => {
+  V = await import(pathToFileURL(resolve(__dirname, "src/vehicles.mjs")).href);
+  SHAPES = V.routeShapes(layer("service-shapes.json"), layer("bus-routes.json"));
   const browser = await chromium.launch({channel: "chrome", headless: process.env.HEADED ? false : true,
     args: ["--enable-gpu", "--use-angle=metal", "--ignore-gpu-blocklist"]});
   const out = [];
@@ -376,6 +621,7 @@ async function check(browser, phone) {
   for (const r of out) console.log(`${r.name}: ${r.structures} structures in ${r.tiles} tiles; frame interval median ${r.frame.median} ms (95th percentile ${r.frame.p95}) over ${r.frame.frames} frames; main-thread work a frame median ${r.work.median} ms (95th percentile ${r.work.p95}); near-field vector tile build median ${r.nearMedian} ms, longest ${r.nearMax} ms over ${r.nearTiles} builds`);
   console.log(`Departures board: ${out.map(r => r.name + " " + r.asked + " stubbed MBTA requests").join(", ")}; none before it opened or after it closed.`);
   console.log(`Signed buses seen: ${out.map(r => r.name + " routes " + r.signed.join(", ")).join("; ")}.`);
+  for (const r of out) console.log(`Live vehicles ${r.name}: ${JSON.stringify(r.lived)}`);
   console.log("Medford Walk browser checks passed.");
 })().catch(e => {
   console.error(e);

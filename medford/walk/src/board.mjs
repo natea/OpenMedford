@@ -3,7 +3,8 @@
 //
 // The walk makes no third-party request on its own. This board is the one exception and it is
 // opt-in: the browser asks api-v3.mbta.com only while the panel is open, and stops when it closes
-// or the tab is hidden.
+// or the tab is hidden. It shares one request budget (budget.mjs) with Live vehicles, so the two
+// together stay under the MBTA's limit.
 import {MIN_GAP_MS, POLL_MS, badge, boardKey, clock, countdown, delayStyle, departures, describe, isRail, near,
   predictionUrl, stationBoard} from "./departures.mjs";
 
@@ -15,7 +16,7 @@ function el(kind, className, text) {
   return item;
 }
 
-export function createBoard({catalog, position, goTo, fetcher = (url, init) => fetch(url, init)}) {
+export function createBoard({catalog, position, goTo, budget = null, fetcher = (url, init) => fetch(url, init)}) {
   const panel = $("board"), button = $("departures"), select = $("board-stop"), list = $("board-list");
   const state = $("board-state"), caption = $("board-caption"), body = $("board-body"), fold = $("board-fold");
   let open = false, pinned = "", board = null, key = "", rows = [], filter = "", ready = false, checked = 0;
@@ -87,6 +88,8 @@ export function createBoard({catalog, position, goTo, fetcher = (url, init) => f
     if (!open || document.hidden) return;
     const wait = lastRequest + MIN_GAP_MS - Date.now();
     if (wait > 0) return void (timer = setTimeout(request, wait));
+    const may = budget ? budget.take(Date.now()) : {ok: true};
+    if (!may.ok) return void (timer = setTimeout(request, may.wait + 50));
     controller?.abort();
     const mine = (controller = new AbortController()), asked = key;
     const giveUp = setTimeout(() => mine.abort(), 15000);
@@ -94,6 +97,7 @@ export function createBoard({catalog, position, goTo, fetcher = (url, init) => f
     let next = [], error = "";
     try {
       const res = await fetcher(predictionUrl(board.places.map(p => p.id)), {signal: mine.signal, cache: "no-store"});
+      if (res.status === 429 && budget) budget.limited(Date.now(), res.headers && res.headers.get ? res.headers.get("x-ratelimit-reset") : null);
       if (!res.ok) throw Error(res.status === 429 ? "The MBTA is limiting requests. Trying again shortly." : "The MBTA returned " + res.status + ". Trying again shortly.");
       next = departures(await res.json());
     } catch (e) {
