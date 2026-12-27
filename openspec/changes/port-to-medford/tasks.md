@@ -18,13 +18,13 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 2. City profile (one owner, serial)
 
-- [ ] 2.1 Record a Cambridge baseline: run the documented build and `python3 check_project.py`, and save output checksums; verify they match `SHA256SUMS`
-- [ ] 2.2 Add the `cities/` package with a loader and a Cambridge profile holding the values now in `build.py`; verify `python3 build.py` output is byte-identical
-- [ ] 2.3 Move city values out of `buildings.py`, `atlas.py`, `streets.py`, `street_build.py`, `addresses.py` and `baseline.py` into the profile, one script per commit; verify byte-identical output after each
-- [ ] 2.4 Move city values out of `layers/` and `walk/make_meshes.py`; verify `python3 check_project.py` passes and outputs are byte-identical
-- [ ] 2.5 Add `--city` to every build and check command, defaulting to `cambridge`, with a clear error for an unknown city; verify with a test for both cases
-- [ ] 2.6 Add a project check that fails when a known city value appears in shared scripts; verify it passes now and fails on a planted value
-- [ ] 2.7 Document profiles in `cities/README.md` and AGENTS.md; verify the documented commands run as written
+- [x] 2.1 Record a Cambridge baseline: run the documented build and `python3 check_project.py`, and save output checksums; verify they match `SHA256SUMS`
+- [x] 2.2 Add the `cities/` package with a loader and a Cambridge profile holding the values now in `build.py`; verify `python3 build.py` output is byte-identical
+- [x] 2.3 Move city values out of `buildings.py`, `atlas.py`, `streets.py`, `street_build.py`, `addresses.py` and `baseline.py` into the profile, one script per commit; verify byte-identical output after each
+- [x] 2.4 Move city values out of `layers/` and `walk/make_meshes.py`; verify `python3 check_project.py` passes and outputs are byte-identical
+- [x] 2.5 Add `--city` to every build and check command, defaulting to `cambridge`, with a clear error for an unknown city; verify with a test for both cases
+- [x] 2.6 Add a project check that fails when a known city value appears in shared scripts; verify it passes now and fails on a planted value
+- [x] 2.7 Document profiles in `cities/README.md` and AGENTS.md; verify the documented commands run as written
 - [ ] 2.8 Review gate: report the diff summary and checksum evidence; verify the owner has reviewed it
 
 ## 3. Map-first slice (parallel lanes after 2.8)
@@ -53,6 +53,8 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 - [ ] 4.7 Add OpenStreetMap attribution wherever its layer is drawn and a places list for Medford; verify attribution is visible in each view
 - [ ] 4.8 Review gate: report coverage numbers and a same-camera comparison of illustrated and geometry modes; verify the owner has reviewed it
 - [ ] 4.9 City streetscape lane: draw the City's sidewalk polygons, crosswalk paint and tree inventory points as their own credited layer set, separate from the OpenStreetMap layer and from the state layers, with a notice in every view that reuse terms are unconfirmed and a single switch that removes the whole set; verify the switch removes every City-sourced feature and the notice is visible
+- [ ] 4.10 Find a Tree lane: build a Medford tree finder at `medford/trees/` from the City tree inventory snapshot (species, trunk diameter, condition, street, park and inspection date, free-text notes dropped), with street and species search and shareable record links carrying the snapshot date and row, credited to the City with the reuse notice; verify record counts equal the snapshot's and the finder's tests pass
+- [ ] 4.11 Medford home page: write `medford/index.html` linking every Medford view that exists (atlas, parcel map, streets, Walk, Find a Tree, sources and limits), with the source dates, the open questions and no link to a Cambridge-only tool; verify every link resolves locally and the page works on desktop and phone sizes
 
 ## 5. Roofs and heights from LiDAR (spike)
 
@@ -66,7 +68,7 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 7. Local character (ongoing)
 
-- [ ] 7.1 Write a Medford contributor guide and evidence template covering Medford Square, Tufts, the Mystic and West Medford; verify a sample evidence record passes `python3 evidence/check.py`
+- [x] 7.1 Write a Medford contributor guide and evidence template covering Medford Square, Tufts, the Mystic and West Medford; verify a sample evidence record passes `python3 evidence/check.py`
 - [ ] 7.2 Survey the Medford Public Library local history archive (maps and atlases, photographs, directories from 1869), Digital Commonwealth and the Medford Historical Register for dated sources, recording collection, item URL, date and reuse terms in `docs/medford/history-sources.md`; verify each row cites a page a reader can open
 - [ ] 7.3 Write one sample place study with dated public sources as the pattern for later changes; verify every factual claim has a source, date and limit
 
