@@ -23,6 +23,7 @@ export const LIFE_ILLUSTRATIONS = {
   stops: "bus stop poles at MBTA stop points",
   transit: "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
   fittings: "hydrants, litter bins and bus stop benches",
+  kerbside: "kerbside bins, benches, bike racks, newspaper boxes, parking meters and sign posts on shop, office and civic frontage",
 };
 
 const NO_TRAFFIC = /^(proposed|construction|raceway|track|busway)$/;
@@ -210,7 +211,7 @@ function clusters(points, r) {
  * {d: outward unit vector, half: half width, name, cross: the street it meets, group: 0 or 1,
  *  post: [x, y], head: [x, y]}. The approach placement is illustration.
  */
-export function signalPlan(g, points) {
+export function signalPlan(g, points, {clear = () => true} = {}) {
   const out = [];
   for (const pts of clusters(points, 110)) {
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -275,9 +276,20 @@ export function signalPlan(g, points) {
       const cross = legs.filter(o => o !== l && o.e.name && o.e.name !== l.e.name)
         .sort((a, b) => Math.abs(a.d[0] * l.d[0] + a.d[1] * l.d[1]) - Math.abs(b.d[0] * l.d[0] + b.d[1] * l.d[1]))[0];
       const twoWay = l.e.oneway === 0;
+      // The post stands behind the kerb: step it out until it is off every carriageway and clear of the
+      // line the walker follows.
+      let post = null;
+      for (const out of [4, 5.5, 7, 9, 11, 14]) {
+        const p = [C.x + t[0] * ahead + r[0] * (half + out), C.y + t[1] * ahead + r[1] * (half + out)];
+        if (!onRoad(g, p[0], p[1], -1) && clear(p[0], p[1])) {
+          post = p;
+          break;
+        }
+      }
+      if (!post) continue;
       approaches.push({
         d: l.d, half, name: l.e.name, cross: cross ? cross.e.name : "", group: l.group,
-        post: [C.x + t[0] * ahead + r[0] * (half + 4), C.y + t[1] * ahead + r[1] * (half + 4)],
+        post,
         head: [C.x + t[0] * ahead + r[0] * (twoWay ? half * 0.45 : 0), C.y + t[1] * ahead + r[1] * (twoWay ? half * 0.45 : 0)],
         stop: crossHalf(l.group) + 4,
       });
@@ -361,7 +373,7 @@ const PARK_CLASSES = new Set(["secondary", "tertiary", "unclassified", "resident
  * blades [{x, y, names: [a, b], angle}]. `avoid` lists [x, y, r] points to keep clear (crossings,
  * signals, stops); `drives` is a drivewayIndex.
  */
-export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks = null} = {}) {
+export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks = null, clear: walkClear = () => true} = {}) {
   const lamps = [], parked = [], names = [];
   const clear = clearance(avoid);
   const signalAt = clearance(signals.map(s => [s.x, s.y, 120]));
@@ -376,16 +388,23 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
     // Lamps: davit lamps on both sides of a main street, wooden utility poles on one side of a side street.
     if (LAMP_CLASSES.has(e.cls) && e.len > 30) {
       const s0 = junctionClear(e, e.a), s1 = e.len - junctionClear(e, e.b);
-      const spacing = major ? 105 : 125, side0 = hash(e.id, 7) < 0.5 ? 1 : -1;
+      const spacing = major ? 105 : 115, side0 = hash(e.id, 7) < 0.5 ? 1 : -1;
       let k = 0;
       for (let s = s0 + spacing * (0.25 + 0.5 * hash(e.id, 3)); s < s1; s += spacing, k++) {
         const side = major ? (k % 2 ? 1 : -1) : side0;
-        along(e, s, p);
-        const nx = p.dy * side, ny = -p.dx * side; // to the right of the line when side = 1
-        const off = e.width / 2 + (major ? 2.2 : 2.6);
-        const x = p.x + nx * off, y = p.y + ny * off;
-        if (clear(x, y) || (drives && drives.hit(x, y, 2)) || onRoad(g, x, y, -1)) continue;
-        lamps.push({x, y, u: -nx, v: -ny, kind: major ? "davit" : "utility", edge: e.id});
+        // A pole that would stand in a driveway or a crossing moves along the kerb rather than vanish,
+        // so a block keeps its line of poles.
+        for (const shift of [0, 14, -14, 28, -28]) {
+          const ss = s + shift;
+          if (ss < s0 || ss > s1) continue;
+          along(e, ss, p);
+          const nx = p.dy * side, ny = -p.dx * side; // to the right of the line when side = 1
+          const off = e.width / 2 + (major ? 2.2 : 2.6);
+          const x = p.x + nx * off, y = p.y + ny * off;
+          if (clear(x, y) || (drives && drives.hit(x, y, 2)) || onRoad(g, x, y, -1) || !walkClear(x, y)) continue;
+          lamps.push({x, y, u: -nx, v: -ny, kind: major ? "davit" : "utility", edge: e.id});
+          break;
+        }
       }
     }
     // Parked cars along the kerb.
@@ -436,9 +455,18 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
     }
     const off = Math.max(a.width, b.width) / 2 + 5;
     const sin = Math.abs(ax * by - ay * bx) || 1;
-    const k = Math.min(off / Math.max(0.5, sin), off * 1.8);
-    const x = n.x + cx * k, y = n.y + cy * k;
-    if (clear(x, y) || (drives && drives.hit(x, y, 1))) return;
+    const k0 = Math.min(off / Math.max(0.5, sin), off * 1.8);
+    // Out past the kerb of a flared or skewed corner when the first spot is still carriageway.
+    let x = 0, y = 0, ok = false;
+    for (const k of [k0, k0 * 1.25, k0 * 1.55]) {
+      x = n.x + cx * k;
+      y = n.y + cy * k;
+      if (!onRoad(g, x, y, -1)) {
+        ok = true;
+        break;
+      }
+    }
+    if (!ok || clear(x, y) || (drives && drives.hit(x, y, 1)) || !walkClear(x, y)) return;
     names.push({x, y, names: [named[0], named[1]], dirs: [[ax, ay], [bx, by]]});
   });
   // Hydrants: one a block side near its start and one every 330 ft after, at the kerb (illustration).
@@ -452,7 +480,7 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
       along(e, s, p);
       const nx = p.dy * side, ny = -p.dx * side, off = e.width / 2 + 1.6;
       const x = p.x + nx * off, y = p.y + ny * off;
-      if (clear(x, y) || (drives && drives.hit(x, y, 3)) || onRoad(g, x, y, -0.8) || (walks && !walks.hit(x, y, 2.5))) continue;
+      if (clear(x, y) || (drives && drives.hit(x, y, 3)) || onRoad(g, x, y, -0.8) || (walks && !walks.hit(x, y, 2.5)) || !walkClear(x, y)) continue;
       fittings.push({kind: "hydrant", x, y, axis: Math.atan2(-ny, -nx)});
     }
   }
@@ -460,10 +488,84 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
     for (const a of sg.approaches) {
       const t = [-a.d[0], -a.d[1]];
       const x = a.post[0] - t[0] * 5 + t[1] * 1.5, y = a.post[1] - t[1] * 5 - t[0] * 1.5;
-      if (onRoad(g, x, y, -0.8) || (drives && drives.hit(x, y, 1)) || (walks && !walks.hit(x, y, 2.5))) continue;
+      if (onRoad(g, x, y, -0.8) || (drives && drives.hit(x, y, 1)) || (walks && !walks.hit(x, y, 2.5)) || !walkClear(x, y)) continue;
       fittings.push({kind: "bin", x, y, axis: Math.atan2(a.d[1], a.d[0])});
     }
   return {lamps, parked, names, fittings};
+}
+
+/**
+ * Shop frontage: the street sides that shop and office structures face. `outlines` are rings of
+ * [x, y, x, y, ...] in feet, one or more per structure. A block side (an edge of the street graph,
+ * one side) with any 20 ft of such an outline within 35 ft of its kerb is shop frontage. Returns a Map from
+ * edge id * 2 + (side > 0) to {e, side, spans: [[s0, s1], ...]}. Illustration input: the use class
+ * comes from the assessor record; the frontage it implies is drawn, not recorded.
+ */
+export function frontage(g, outlines, out = new Map()) {
+  const p = {x: 0, y: 0, dx: 1, dy: 0};
+  for (const r of outlines)
+    for (let k = 0; k + 3 < r.length; k += 2) {
+      const ax = r[k], ay = r[k + 1], bx = r[k + 2], by = r[k + 3], L = Math.hypot(bx - ax, by - ay);
+      for (let t = 10; t < L; t += 20) {
+        const x = ax + ((bx - ax) * t) / L, y = ay + ((by - ay) * t) / L;
+        const hit = nearestEdge(g, x, y, 75, e => e.rank >= 1 && e.rank <= 4);
+        if (!hit || Math.hypot(hit.x - x, hit.y - y) - hit.e.width / 2 > 35) continue;
+        along(hit.e, hit.s, p);
+        const side = p.dy * (x - hit.x) - p.dx * (y - hit.y) >= 0 ? 1 : -1;
+        const key = hit.e.id * 2 + (side > 0 ? 1 : 0);
+        if (!out.has(key)) out.set(key, {e: hit.e, side, spans: []});
+        // A shop on a block marks that whole block side: the street outside a shop is a shopping street.
+        if (!out.get(key).spans.length) out.get(key).spans.push([0, hit.e.len]);
+      }
+    }
+  return out;
+}
+
+const KERBSIDE = ["bin", "meter", "rack", "newsbox", "bench", "meter", "sign", "rack", "meter", "bin", "newsbox", "bench"];
+
+/**
+ * Kerbside furniture along shop frontage, one piece every 26 ft or so in the strip behind the kerb:
+ * bins, benches, bike racks, newspaper boxes, parking meters and sign posts (illustration). `taken`
+ * is a Set of slot keys already filled, so neighbouring tiles never place the same slot twice.
+ */
+export function kerbsidePlan(g, sides, {avoid = [], drives = null, walks = null, clear: walkClear = () => true, taken = new Set(), added = []} = {}) {
+  const items = [], clear = clearance(avoid), p = {x: 0, y: 0, dx: 1, dy: 0};
+  const STEP = 26;
+  for (const {e, side, spans} of sides) {
+    const nodeClear = n => {
+      const node = g.nodes[n];
+      return node.edges.length < 3 ? 4 : Math.max(14, ...node.edges.map(id => g.edges[id].width / 2)) + 8;
+    };
+    const lo = nodeClear(e.a), hi = e.len - nodeClear(e.b);
+    for (const [a, b] of spans)
+      for (let k = Math.ceil(Math.max(a, lo) / STEP); k * STEP <= Math.min(b, hi); k++) {
+        const slot = e.id + ":" + side + ":" + k;
+        if (taken.has(slot)) continue;
+        taken.add(slot);
+        added.push(slot);
+        const kind = KERBSIDE[Math.floor(hash(e.id, k, side, 31) * KERBSIDE.length)];
+        // Every slot a little off the grid, so a block does not read as a fence.
+        along(e, k * STEP + (hash(e.id, k, 33) - 0.5) * 8, p);
+        const nx = p.dy * side, ny = -p.dx * side;
+        // The mapped width and the City kerb differ by a few feet: take the first spot behind the
+        // drawn carriageway that is on the City sidewalk.
+        const lead = kind === "meter" || kind === "sign" ? 1.4 : 2.3;
+        let x = 0, y = 0, found = false;
+        for (const extra of [0, 1.5, 3, 4.5, 6.5, 9, 12]) {
+          const off = e.width / 2 + lead + extra;
+          x = p.x + nx * off;
+          y = p.y + ny * off;
+          if (onRoad(g, x, y, -0.8)) continue;
+          if (walks && !walks.hit(x, y, 0.5)) continue;
+          found = true;
+          break;
+        }
+        if (!found || clear(x, y) || (drives && drives.hit(x, y, 2)) || !walkClear(x, y)) continue;
+        // axis: the direction along the kerb; benches and boxes face the walk, away from the street.
+        items.push({kind, x, y, axis: Math.atan2(p.dy, p.dx), u: -nx, v: -ny, seed: Math.floor(hash(e.id, k, side, 35) * 1e6)});
+      }
+  }
+  return items;
 }
 
 /** Bucket items with {x, y} by 1,000 ft tile key. */
