@@ -52,10 +52,12 @@ function kerbAt(g, x, y) {
 
 // Foreground traffic (illustration): cars kept within `within` ft of the walker, arriving from `min` to
 // `spawn` ft away on a main street; [desktop, phone].
-const NEAR_TRAFFIC = {within: 320, min: 140, spawn: 320, cars: [7, 4]};
+const NEAR_TRAFFIC = {within: 220, min: 140, spawn: 320, cars: [6, 4]};
+// People kept within `within` ft of the walker, arriving at least `min` ft away; [desktop, phone].
+const NEAR_PEOPLE = {within: 200, min: 70, people: [14, 7]};
 // Light menu looks (light.mjs look()) at dusk or night, when lamps and vehicle lights are lit.
 const DUSK_LOOKS = new Set(["blueHourEmber"]);
-let lit = false;
+let lit = false, fgTries = 0, fgMade = 0;
 
 export function createLife(ctx) {
   const {THREE, data} = ctx;
@@ -555,7 +557,9 @@ export function createLife(ctx) {
       dir = Math.hypot(p1.x - x, p1.y - y) < Math.hypot(p0.x - x, p0.y - y) ? 1 : -1;
       if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)) at = null;
     }
+    if (foreground) fgTries++;
     if (!at) return;
+    if (foreground) fgMade++;
     const e = at.e;
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
@@ -576,9 +580,9 @@ export function createLife(ctx) {
 
   // Most people are where the shops are: a share of arrivals goes to the frontage the buildings piece
   // marked (plan.shops), on the shop side; the rest on any sidewalk.
-  function addPerson(x, y, min, first) {
+  function addPerson(x, y, min, first, reach = 0) {
     let dir = Math.random() < 0.5 ? 1 : -1, side = Math.random() < 0.5 ? 1 : -1;
-    const r = ctx.phone() ? 280 : 380;
+    const r = reach || (ctx.phone() ? 280 : 380);
     const trimmed = e => {
       const t0 = cornerTrim(e, e.a) + 2, t1 = e.len - cornerTrim(e, e.b) - 2;
       return t1 > t0 ? [t0, t1] : null;
@@ -1029,8 +1033,12 @@ export function createLife(ctx) {
       for (let k = 0; k < (first ? want[0] : 1) && cars.length < want[0]; k++) addCar(x, y, first ? 80 : 260, riders() < (phone ? 1 : 3));
       // The street in view keeps its own traffic: a few cars always within reach of the walker.
       const close = cars.reduce((n, c) => n + (c.at && Math.hypot(c.at.x - x, c.at.y - y) < NEAR_TRAFFIC.within ? 1 : 0), 0);
-      for (let k = 0; k < 3 && close + k < NEAR_TRAFFIC.cars[phone ? 1 : 0] && cars.length < want[0] + NEAR_TRAFFIC.cars[0]; k++) addCar(x, y, NEAR_TRAFFIC.min, false, true);
+      for (let k = 0; k < (first ? 8 : 3) && close + k < NEAR_TRAFFIC.cars[phone ? 1 : 0] && cars.length < want[0] + NEAR_TRAFFIC.cars[0]; k++) addCar(x, y, first ? 60 : NEAR_TRAFFIC.min, false, true);
       for (let k = 0; k < (first ? want[1] : 2) && people.length < want[1]; k++) addPerson(x, y, first ? 15 : 120, first);
+      // The sidewalks in view keep their people too: arrivals just out of the near view, on the shop
+      // frontage first.
+      const around = people.reduce((n, a) => n + (a.at && Math.hypot(a.at.x - x, a.at.y - y) < NEAR_PEOPLE.within ? 1 : 0), 0);
+      if (around < NEAR_PEOPLE.people[phone ? 1 : 0] && people.length < want[1] + NEAR_PEOPLE.people[0]) addPerson(x, y, NEAR_PEOPLE.min, false, NEAR_PEOPLE.within);
       liners -= 0.25;
       if (liners <= 0) {
         liners = 4 + Math.random() * 6;
@@ -1090,7 +1098,7 @@ export function createLife(ctx) {
       clearFronts();
       near.visible = illustrated();
     },
-    stats: () => ({ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
+    stats: () => ({fg: [fgTries, fgMade], ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).
