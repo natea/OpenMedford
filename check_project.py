@@ -53,6 +53,10 @@ def main():
         run("node", "--test", *map(str, tests), "viewer/test-streetlinks.mjs")
         run("node", "--test", "shadow/engine.test.cjs", "shadow/neighbors.test.cjs")
         run("node", "viewer/coverage.cjs", "--check")
+        # Medford tree finder (task 4.10). The build check skips without the City snapshot or build libraries.
+        run("node", "--check", "medford/trees/finder.mjs")
+        run(python, "medford/trees/build.py", "--check")
+        run("node", "--test", "medford/trees/records.test.mjs")
     print("Open Cambridge checks passed.")
 
 
