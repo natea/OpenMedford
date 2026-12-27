@@ -468,7 +468,8 @@ export function createUI(ctx) {
       `${rec.front.stories ? ", " + rec.front.stories + " storeys" : ""}${rec.front.year ? ", built " + rec.front.year : ""}` +
       `${rec.front.use ? "; " + esc(rec.front.use) : ""}${rec.front.main ? "" : ". Not the largest structure on the parcel."}</dd>` : "";
     const illustrated = rec.illustration ? `<dt>Illustration</dt><dd>${esc(rec.illustration)}</dd>` : "";
-    showInfo(`<h2>Structure ${esc(rec.struct)}</h2><dl>
+    // [gauntlet buildings] Title the card with the rank 1 parcel's assessor site address when there is one.
+    showInfo(`<h2>${rec.address ? esc(rec.address) + `<small> · structure ${esc(rec.struct)}</small>` : "Structure " + esc(rec.struct)}</h2><dl>
       <dt>Snapshot and row</dt><dd>${esc(m.snapshot)}, row ${rec.row}</dd>
       <dt>Outline</dt><dd>${esc(rec.type)}, traced from ${esc(rec.imagery || "imagery not stated")} (${esc(rec.imageryDate || "no year")})</dd>
       <dt>Height</dt><dd>${h}</dd>${assessor}${illustrated}</dl>
