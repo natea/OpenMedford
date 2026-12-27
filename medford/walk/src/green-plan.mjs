@@ -341,7 +341,7 @@ export function treePits(trees, walks, walkGrid, streets = null) {
 /** Rows of data/medford/walk/green/canopy.json.gz in feet: {x, y, h, w, city}. */
 export function canopyRows(doc) {
   if (!doc || !Array.isArray(doc.rows)) return [];
-  return doc.rows.map(([e, n, h, w, city]) => ({x: e / 10, y: n / 10, h: h / 10, w: w / 10, city}));
+  return doc.rows.map(([e, n, h, w, city, clear]) => ({x: e / 10, y: n / 10, h: h / 10, w: w / 10, city, clear: clear == null ? 60 : clear / 10}));
 }
 
 /**
@@ -365,17 +365,22 @@ export function lidarDbh(c) {
  * the City layers are off (no table), become entries of their own with lidar: true. Mutates and extends
  * `table`; returns the number of lidar entries added.
  */
-export function joinCanopy(table, rows) {
+export function joinCanopy(table, rows, cityClear = []) {
   const byId = new Map();
   for (const t of table) if (t.id != null) byId.set(t.id, t);
+  // How far each City tree stands from the nearest structure (canopy.json.gz city_clear), in feet.
+  for (const [id, c] of cityClear) {
+    const t = byId.get(id);
+    if (t) t.clear = c / 10;
+  }
   let added = 0;
   for (let k = 0; k < rows.length; k++) {
     const c = rows[k], t = c.city ? byId.get(c.city) : null;
     if (t) {
-      if ((t.dbh === 0 || t.dbh >= 6) && !(t.h >= c.h)) Object.assign(t, {h: c.h, w: c.w, lidar: k});
+      if ((t.dbh === 0 || t.dbh >= 6) && !(t.h >= c.h)) Object.assign(t, {h: c.h, w: c.w, lidar: k, clear: Math.min(t.clear ?? 60, c.clear)});
       continue;
     }
-    table.push({x: c.x, y: c.y, dbh: lidarDbh(c), form: lidarForm(c), h: c.h, w: c.w, lidar: k, lidarOnly: true, i: table.length});
+    table.push({x: c.x, y: c.y, dbh: lidarDbh(c), form: lidarForm(c), h: c.h, w: c.w, clear: c.clear, lidar: k, lidarOnly: true, i: table.length});
     added++;
   }
   return added;
@@ -429,7 +434,10 @@ export function fit(batches, place, under) {
     hc = n ? hc / n : 0;
     const s = p.s || 1, b = Math.max(2, lo * s), T = hi * s, R = Math.max(1, Math.sqrt(far) * s);
     const H = p.h > 0 ? p.h : T;
-    const W = p.w > 0 ? p.w : 2 * R * (s < 1 ? Math.sqrt(s) / s : 1);
+    // A crown is drawn no wider than twice its distance to the nearest structure, plus a little, so its
+    // branches stop at the wall instead of passing through it (at least 7 ft across).
+    const W0 = p.w > 0 ? p.w : 2 * R * (s < 1 ? Math.sqrt(s) / s : 1);
+    const W = p.clear != null ? Math.min(W0, Math.max(7, 2 * p.clear + 3)) : W0;
     const B = crownBase(H, p.form), up = (H - B) / Math.max(1, T - b);
     // Card centres spread by kx and cards scaled by cf, so that centres plus card reach the width.
     let kx = Math.min(2.6, Math.max(0.3, W / 2 / R)), cf = s;
@@ -440,13 +448,13 @@ export function fit(batches, place, under) {
     sizes.set(rec, {p, s, b, T, B, H, kx, up, cf});
     out.set(rec, {base: B, h: H, w: 2 * (kx * rc * s + cf * hc)});
   }
-  // A trunk set back from a street (standOff) leans toward its recorded crown: the lean grows from
-  // nothing at the ground to all of it a third of the way up the crown.
+  // A trunk set back from a street (standOff) stands upright to its crown base; only the crown leans
+  // toward the recorded top, from the crown base to halfway up the crown (place caps the lean).
   const map = (z, X, Y, Z, out3) => {
     const {p, s, b, B, H, kx, up} = z, y = Y * s;
     const g = y <= 0.5 * b ? 1 : y >= b ? kx : 1 + ((kx - 1) * (y - 0.5 * b)) / (0.5 * b);
     const y2 = y <= b ? (y * B) / b : B + (y - b) * up;
-    const t = p.lean ? Math.min(1, Math.max(0, y2 / (B + 0.33 * (H - B)))) : 0;
+    const t = p.lean ? Math.min(1, Math.max(0, (y2 - 0.8 * B) / (0.2 * B + 0.5 * (H - B)))) : 0;
     const e = t * t * (3 - 2 * t), sh = p.shift || NO_SHIFT;
     out3[0] = p.x + sh[0] + (X - p.x) * s * g + (p.lean ? p.lean[0] * e : 0);
     out3[1] = y2 + p.y;
@@ -483,6 +491,11 @@ export function fit(batches, place, under) {
       if (v > v1) v1 = v;
     }
     const cf = z.cf;
+    // Each tree its own leaf tone, by position (illustration): darker or lighter, bluer or yellower, so
+    // a street of crowns does not read as one tree repeated.
+    const h1 = hash2(z.p.x, z.p.z), h2 = hash2(z.p.z, z.p.x), lum = 0.8 + 0.32 * h1, warm = (h2 - 0.5) * 0.22;
+    const tint = [lum * (1 + warm), lum, lum * (1 - 1.4 * warm)];
+    const C = leaves.col;
     for (let c = v0; c + 4 <= v1; c += 5) {
       let cx = 0, cy = 0, cz = 0;
       for (let i = c; i < c + 4; i++) { cx += Q[3 * i]; cy += Q[3 * i + 1]; cz += Q[3 * i + 2]; }
@@ -492,6 +505,7 @@ export function fit(batches, place, under) {
         Q[3 * i] = o3[0] + (Q[3 * i] - cx) * cf;
         Q[3 * i + 1] = o3[1] + (Q[3 * i + 1] - cy) * cf;
         Q[3 * i + 2] = o3[2] + (Q[3 * i + 2] - cz) * cf;
+        if (C) for (let q = 0; q < 3; q++) C[3 * i + q] *= tint[q];
         done[i] = 1;
       }
     }
