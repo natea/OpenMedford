@@ -194,7 +194,7 @@ async function check(browser, phone) {
     m.setWalking(true);
     for (let i = 0; i < 30; i++) {
       await new Promise(r => setTimeout(r, 100));
-      const x = W.camera.position.x, y = -W.camera.position.z;
+      const {x, y} = m.position(); // [r4] the walked point (a phone's eye keeps to the right of it)
       out.push([nav.nearest(x, y).dist, -W.camera.rotation.y]);
     }
     m.setWalking(false);

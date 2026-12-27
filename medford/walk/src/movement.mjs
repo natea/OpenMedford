@@ -37,6 +37,7 @@ const TRAIL = 9;                 // ft: the walked point trails the centreline, 
 const AHEAD = 38;                // ft: Walk looks at the route this far on
 const GAP = 6;                   // ft: held keys stop this far from a wall (mid-sidewalk; nearer, a shop window fills the view)
 const SIDE = 2.5;                // ft: the walked point keeps within this of the centreline, side to side (round a corner it no longer cuts to the kerb)
+const KEEP = 8;                  // ft: walking a main street on a phone, the eye keeps this far right of the centreline
 const ROOF = {range: 260, angle: 38 * RAD, near: 110, far: 750, low: 16 * RAD, high: 80 * RAD}; // the Rooftops view, as in Cambridge
 const KEYS = {KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
   ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", KeyQ: "q", KeyE: "e"};
@@ -69,7 +70,7 @@ export function createMovement(ctx) {
   let pos = null, foot = [0, 0], auto = false, pendingTurn = null, snapWanted = null;
   let line = null, lineHeading = null; // the smoothed walked point on a street, and the heading Walk steers by
   let pace = readPace(), lastStreet = null, captureOn = false, holding = 0;
-  let roof = readView() === "roof", range = ROOF.range, angle = ROOF.angle, riding = false;
+  let roof = readView() === "roof", range = ROOF.range, angle = ROOF.angle, riding = false, keep = null, kept = false;
   state.pace = pace;
   state.view = roof ? "roof" : "street";
 
@@ -150,6 +151,8 @@ export function createMovement(ctx) {
   function onLine() {
     line = null;
     lineHeading = null;
+    keep = null;
+    kept = false;
   }
   const heading = () => ({dx: Math.sin(yaw), dy: Math.cos(yaw)});
   function rail(x, y) {
@@ -648,7 +651,15 @@ export function createMovement(ctx) {
       camera.rotation.y = -shownYaw;
       camera.rotation.x = -Math.atan2(z - level, hor);
     } else {
-      camera.position.set(s.x, ground + (riding ? BIKE_EYE_HEIGHT : EYE_FT), -s.y);
+      // A phone's narrow frame, on the centreline of a wide main street, is mostly asphalt: once walking,
+      // keep to the right, nearer one row of fronts (eased in and out; the walked line stays on the centre,
+      // and an opening view stands where views.mjs puts it until Walk or Bike starts).
+      kept = kept || auto;
+      const n = nav(), major = n && pos && !foot && ctx.phone() && innerHeight > innerWidth && ctx.data.streets.paths[pos.i]?.[2];
+      const want = kept && major && (s.dx || s.dy) ? KEEP : 0;
+      keep = keep === null ? want : keep + (want - keep) * (1 - Math.exp(-dt * 1.5));
+      const ex = s.x + (s.dy || 0) * keep, ey = s.y - (s.dx || 0) * keep;
+      camera.position.set(ex, ctx.data.terrain.surface(ex, ey) + (riding ? BIKE_EYE_HEIGHT : EYE_FT), -ey);
       camera.rotation.y = -shownYaw;
       camera.rotation.x = shownTilt;
     }
