@@ -19,6 +19,7 @@ SHARED = [
     "check_project.py", "check_streets.py", "walk/make_meshes.py",
     "layers/check.py", "layers/scene.py", "layers/glb.py", "layers/terrain.py", "layers/shapes.py",
     "layers/mbta.py", "layers/bus.py", "layers/history.py", "layers/underground.py",
+    "layers/boundary.py", "layers/stopcheck.py", "layers/transit_page.py", "layers/benchmarks.py",
     "massgis/__init__.py", "massgis/common.py", "massgis/sample_reprojection.py",
     "massgis/parcels.py", "massgis/structures.py", "massgis/overlaps.py", "massgis/heights.py",
     "massgis/atlas.py", "massgis/build.py",

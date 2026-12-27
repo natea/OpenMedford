@@ -44,15 +44,15 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 4. Streets and Walk (parallel lanes after 3.10)
 
-- [ ] 4.1 Streets lane: build the street layer from the registered OpenStreetMap extract into `data/medford/osm/` with ODbL notice; verify feature count equals the extract's and each feature keeps its source id
-- [ ] 4.2 Sidewalks lane: draw mapped sidewalks, crossings and signals only, and write a coverage report by street; verify an unmapped street draws no sidewalk and is counted
-- [ ] 4.3 Transit lane: add MBTA rail and bus features for Medford with publisher, edition and approximate labels; verify against the published stop list
-- [ ] 4.4 Terrain lane: build Medford terrain from the registered LiDAR edition; verify elevations at three benchmark points
+- [x] 4.1 Streets lane: build the street layer from the registered OpenStreetMap extract into `data/medford/osm/` with ODbL notice; verify feature count equals the extract's and each feature keeps its source id
+- [x] 4.2 Sidewalks lane: draw mapped sidewalks, crossings and signals only, and write a coverage report by street; verify an unmapped street draws no sidewalk and is counted
+- [x] 4.3 Transit lane: add MBTA rail and bus features for Medford with publisher, edition and approximate labels; verify against the published stop list
+- [x] 4.4 Terrain lane: build Medford terrain from the registered LiDAR edition; verify elevations at three benchmark points
 - [ ] 4.5 Walk lane: open the walkable view on Medford streets with box buildings and a geometry mode; verify it opens at Medford Square on desktop and phone and that geometry mode removes illustrative detail
-- [ ] 4.6 Parks lane: draw parks, playgrounds and reservations from the registered OpenStreetMap extract and compare names with the City's Parks and Playgrounds list (24 parks, names only), recording matches and differences in `docs/medford/parks.md` without merging the two; verify every City-listed park is marked matched, renamed or missing
-- [ ] 4.7 Add OpenStreetMap attribution wherever its layer is drawn and a places list for Medford; verify attribution is visible in each view
+- [x] 4.6 Parks lane: draw parks, playgrounds and reservations from the registered OpenStreetMap extract and compare names with the City's Parks and Playgrounds list (24 parks, names only), recording matches and differences in `docs/medford/parks.md` without merging the two; verify every City-listed park is marked matched, renamed or missing
+- [x] 4.7 Add OpenStreetMap attribution wherever its layer is drawn and a places list for Medford; verify attribution is visible in each view
 - [ ] 4.8 Review gate: report coverage numbers and a same-camera comparison of illustrated and geometry modes; verify the owner has reviewed it
-- [ ] 4.9 City streetscape lane: draw the City's sidewalk polygons, crosswalk paint and tree inventory points as their own credited layer set, separate from the OpenStreetMap layer and from the state layers, with a notice in every view that reuse terms are unconfirmed and a single switch that removes the whole set; verify the switch removes every City-sourced feature and the notice is visible
+- [x] 4.9 City streetscape lane: draw the City's sidewalk polygons, crosswalk paint and tree inventory points as their own credited layer set, separate from the OpenStreetMap layer and from the state layers, with a notice in every view that reuse terms are unconfirmed and a single switch that removes the whole set; verify the switch removes every City-sourced feature and the notice is visible
 - [x] 4.10 Find a Tree lane: build a Medford tree finder at `medford/trees/` from the City tree inventory snapshot (species, trunk diameter, condition, street, park and inspection date, free-text notes dropped), with street and species search and shareable record links carrying the snapshot date and row, credited to the City with the reuse notice; verify record counts equal the snapshot's and the finder's tests pass
 - [x] 4.11 Medford home page: write `medford/index.html` linking every Medford view that exists (atlas, parcel map, streets, Walk, Find a Tree, sources and limits), with the source dates, the open questions and no link to a Cambridge-only tool; verify every link resolves locally and the page works on desktop and phone sizes
 

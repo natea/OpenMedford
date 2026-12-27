@@ -30,6 +30,8 @@ def main():
     run(python, "check_cities.py")
     # Medford pages (port-to-medford task 3.8): no link to a tool without Medford data; doc counts rerun.
     run(python, "medford/check_pages.py", "--docs")
+    # Medford street map (port-to-medford tasks 4.1 to 4.9): layer counts equal their sources.
+    run(python, "-m", "medford_streets.check")
     run(python, "layers/check.py", "--city", city)
     run(python, "baseline.py", "--check", "--city", city)
     run(python, "envelopes.py", "--check", "--city", city)

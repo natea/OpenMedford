@@ -79,7 +79,7 @@ def check(root=ROOT, pages=PAGES):
     problems = []
     base = root / pages
     files = sorted(p for p in base.rglob("*") if p.suffix in (".html", ".js", ".mjs", ".css")
-                   and p.name not in SKIP and "node_modules" not in p.parts)
+                   and p.name not in SKIP and ".test." not in p.name and "node_modules" not in p.parts)
     for path in files:
         rel = path.relative_to(root).as_posix()
         links, slots = links_in(path)
