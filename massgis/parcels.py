@@ -126,8 +126,9 @@ def main():
     cities.add_argument(parser)
     name = parser.parse_args().city
     cities.check_argv()
+    import massgis
+    city, town = massgis.town(name)
     from massgis import common
-    city, town = common.town(name)
     bundle = common.archive(town.parcel_archive)
     r = common.reader(common.members(bundle, town.parcels))
     assert len(r) == town.parcels.rows, f"{len(r)} parcel rows, the profile expects {town.parcels.rows}"

@@ -358,5 +358,35 @@ class CityHeights(unittest.TestCase):
         self.assertEqual(len(report["samples"]), 20)
 
 
+class Atlas(unittest.TestCase):
+    """The shipped Medford atlas: one file, no network, every structure and its height basis."""
+    PAGE = ROOT / "medford" / "atlas.html"
+
+    @unittest.skipUnless(PAGE.is_file(), "needs medford/atlas.html")
+    def test_page_is_self_contained(self):
+        import re
+        html = self.PAGE.read_text()
+        self.assertIn("default-src 'none'", html)
+        self.assertNotRegex(html, r"https?://")
+        self.assertIsNone(re.search(r"<(script|link|img)[^>]+(src|href)=", html))
+        self.assertNotIn("XMLHttpRequest", html)
+        self.assertIsNone(re.search(r"\bfetch\(", html))
+
+    @unittest.skipUnless(PAGE.is_file(), "needs medford/atlas.html")
+    def test_embedded_data_counts(self):
+        import base64, gzip, hashlib, re
+        html = self.PAGE.read_text()
+        report = json.loads((ROOT / "data" / "medford" / "atlas-validation.json").read_text())
+        self.assertEqual(report["page_sha256"], hashlib.sha256(self.PAGE.read_bytes()).hexdigest())
+        blob = max(re.findall(r"[A-Za-z0-9+/=]{100000,}", html), key=len)
+        data = json.loads(gzip.decompress(base64.b64decode(blob)))
+        self.assertEqual(len(data["b"]), 17942)
+        self.assertEqual(len(data["p"]), 14823)
+        heights = [b for b in data["b"] if b[2] is not None]
+        self.assertEqual(len(heights), report["counts"]["heights"])
+        self.assertTrue(all(h[2] > 0 for h in heights))
+        self.assertIn("method and date not stated", json.dumps(data["meta"]))
+
+
 if __name__ == "__main__":
     unittest.main()

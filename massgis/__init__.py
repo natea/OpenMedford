@@ -14,3 +14,12 @@ in every town.
 Each command checks --city before it imports numpy, pyshp, Shapely or pyproj. The helpers that
 need them are in massgis/common.py.
 """
+
+
+def town(name):
+    """The profile and its town section, or a stop naming what is missing. Needs no build library."""
+    import cities
+    city = cities.load(name)
+    if city.town is None:
+        raise SystemExit(f"City {name!r} has no town section in its profile. These builders read MassGIS town layers.")
+    return city, city.town

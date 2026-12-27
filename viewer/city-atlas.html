@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>@@TITLE@@ 3D Atlas</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<style>
+:root{--ink:#263752;--quiet:#5b6878;--rule:#d8d2c4;--paper:#eff4e9;--teal:#176e7b;--accent:#c4521f}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;grid-template-columns:350px 1fr;height:100vh;height:100dvh;overflow:hidden}
+aside{overflow:auto;border-right:1px solid var(--rule);padding:20px 20px 28px;z-index:2;background:var(--paper)}
+h1{font:600 26px/1.1 system-ui,sans-serif;margin:0 0 4px}h2{font:600 19px/1.2 system-ui,sans-serif;margin:0 0 6px;overflow-wrap:anywhere}
+p{margin:8px 0}small,.note{font-size:12px;color:var(--quiet)}
+input,button{font:inherit;color:var(--ink);border:1px solid var(--rule);border-radius:7px;background:#fffffc;padding:8px 10px}
+button{cursor:pointer}button:hover{background:#eef3ea}button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--accent)}
+input{width:100%;height:42px}
+#place{position:relative;margin-top:14px}#list{position:absolute;left:0;right:0;z-index:5;background:#fffffc;box-shadow:0 6px 18px #26375226;max-height:40vh;overflow:auto}
+#list button{display:block;width:100%;text-align:left;border-radius:0;border-width:0 0 1px}#list small{display:block}
+section{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+.row{display:flex;gap:8px;justify-content:space-between;margin-top:5px}.row span{color:var(--quiet);font-size:13px}.row b{font-weight:600;text-align:right;max-width:62%;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:9px;background:#efe3c8;margin:2px 3px 0 0}
+.warn{background:#f7dccd}
+#view{position:relative;min-width:0;min-height:0;background:#e9ebe4}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}#labels{pointer-events:none}
+.float{position:absolute;display:flex;background:#fffffcf2;border:1px solid #cfc8b8;border-radius:9px;overflow:hidden;box-shadow:0 1px 8px #26375220}
+.float button{border:0;border-radius:0;background:none;padding:8px 11px}.float button.on{background:var(--teal);color:#fff}
+#modes{left:14px;top:14px}#nav{right:14px;bottom:44px;flex-direction:column}#nav button{width:42px;font-size:18px;padding:5px}
+#legend{left:14px;bottom:44px;padding:7px 10px;gap:10px;font-size:12px;flex-wrap:wrap;max-width:calc(100% - 90px)}#legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:5px 12px;font-size:11px;background:#fffffce6;display:flex;justify-content:space-between;gap:10px;white-space:nowrap;overflow:hidden}
+#loading{position:absolute;inset:0;display:grid;place-items:center;background:#e9ebe4;z-index:4;padding:30px;text-align:center}
+details{margin-top:12px}summary{cursor:pointer;color:var(--teal);font-weight:600}
+a{color:var(--teal)}
+@media(max-width:700px){body{display:flex;flex-direction:column;width:100vw}aside{order:2;flex:1;min-width:0;width:100%;border-right:0;border-top:1px solid var(--rule);padding:12px 14px 24px}#view{height:52vh;height:52dvh;flex:none}h1{font-size:21px}#legend{font-size:10px;bottom:36px}#nav{bottom:36px}#nav button{width:36px;font-size:15px}}
+</style></head>
+<body><aside>
+<h1 id="title">@@TITLE@@ 3D Atlas</h1>
+<p class="note" id="lede"></p>
+<div id="place"><input type="search" id="q" autocomplete="off" aria-label="Find an address, LOC_ID or STRUCT_ID" placeholder="Search address, LOC_ID or STRUCT_ID"><div id="list"></div></div>
+<div id="details"><p class="note">Select a structure or a parcel on the map.</p></div>
+<details id="about"><summary>Sources and limits</summary><div class="note" id="sources"></div></details>
+<p class="note" id="notice"></p>
+</aside>
+<main id="view"><canvas id="map" tabindex="0" aria-label="Map of parcels and structures"></canvas><canvas id="labels"></canvas>
+<div class="float" id="modes"><button id="tilt" class="on">3D</button><button id="flat">2D</button><button id="fit">Whole town</button></div>
+<div class="float" id="nav"><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="ccw" aria-label="Turn left">↶</button><button id="cw" aria-label="Turn right">↷</button><button id="north" aria-label="North up">N</button></div>
+<div class="float" id="legend"></div>
+<div id="bar"><span id="dist"></span><span id="status">Loading</span></div>
+<div id="loading">Preparing the map…</div></main>
+<!-- earcut triangulation library
+@@LICENSE@@
+-->
+<script type="application/octet-stream" id="data">@@B64@@</script><script>@@JS@@</script></body></html>

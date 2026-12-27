@@ -42,8 +42,9 @@ def main():
     cities.add_argument(parser)
     name = parser.parse_args().city
     cities.check_argv()
+    import massgis
+    city, town = massgis.town(name)
     from massgis import common, structures
-    city, town = common.town(name)
     _, footprints, _, fgeoms = structures.load(city, town)
     bundle = common.archive(town.parcel_archive)
     r = common.reader(common.members(bundle, town.parcels))

@@ -37,10 +37,8 @@ SOURCE_PRJ = {
 
 def town(name):
     """The profile and its town section, or a stop naming what is missing."""
-    city = cities.load(name)
-    if city.town is None:
-        raise SystemExit(f"City {name!r} has no town section in its profile. These builders read MassGIS town layers.")
-    return city, city.town
+    import massgis
+    return massgis.town(name)
 
 
 def out_dir(town, *parts):

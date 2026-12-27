@@ -159,16 +159,14 @@ def main():
                         help="Leave out the City structure heights and remove the files built from them")
     args = parser.parse_args()
     cities.check_argv()
+    import massgis
+    city, town = massgis.town(args.city)
     if args.row is not None:
         if not args.snapshot:
             parser.error("--row needs --snapshot")
-        town = cities.load(args.city).town
-        if town is None:
-            raise SystemExit(f"City {args.city!r} has no town section in its profile.")
         print(json.dumps(lookup(ROOT / town.out / "footprints.csv", args.snapshot, args.row), indent=2))
         return
-    from massgis import common, heights
-    city, town = common.town(args.city)
+    from massgis import heights
     build(city, town, heights=None if args.no_city else heights.join)
 
 

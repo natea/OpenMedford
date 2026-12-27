@@ -1,0 +1,14 @@
+{
+  "boundary_parts": 5,
+  "counts": {
+    "heights": 13458,
+    "parcels": 14823,
+    "structures": 17942
+  },
+  "data_bytes": 8949500,
+  "extra_addresses": 4502,
+  "page": "medford/atlas.html",
+  "page_bytes": 3824441,
+  "page_sha256": "465dde9d79ae89dfbebb7bebda7c0ee5fac804968eb38a55a843973076324c2b",
+  "snapshot": "medford-2026-12-27"
+}
