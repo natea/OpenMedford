@@ -263,6 +263,23 @@ const tags = (flags, warn = []) =>
     ? flags.split("|").map((f) => `<span class="tag${warn.some((w) => f.includes(w)) ? " warn" : ""}">${esc(f.replaceAll("_", " "))}</span>`).join("")
     : "none";
 
+// A link to the same selection in the town's flat parcel map (map/ beside this page), and a copy button.
+const mapHash = ([kind, i]) => (kind === "p" ? "#lot=" + encodeURIComponent(P[i][0]) : "#struct=" + encodeURIComponent(B[i][1]));
+const share = (sel) =>
+  `<p class="share"><button type="button" id="copy">Copy link</button> <a href="map/${mapHash(sel)}">Open in the parcel map</a></p><p class="note" id="copied" role="status"></p>`;
+function copyLink() {
+  const btn = $("copy");
+  if (!btn) return;
+  btn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      $("copied").textContent = "Link copied.";
+    } catch {
+      $("copied").textContent = location.href;
+    }
+  };
+}
+
 function showParcel(i) {
   const p = P[i];
   const onLot = B.map((b, j) => [b, j]).filter(([b]) => b[6].some(([pi]) => pi === i));
@@ -279,6 +296,7 @@ function showParcel(i) {
     row("Assessor records", fmt(p[7])) +
     row("Structures touching", fmt(onLot.length)) +
     `<p>Flags: ${tags(p[4], ["area_diff", "repaired", "duplicate", "no_"])}</p>` +
+    share(["p", i]) +
     `<p class="note">*The recorded lot size is the assessor's LOT_SIZE read as acres and shown in square feet. The package does not define its unit code. The measured area comes from the mapped polygon.${
       p[7] > 1 ? " This parcel has several assessor records, so record fields are left blank here." : ""
     }</p></section>`;
@@ -299,7 +317,8 @@ function showBuilding(i) {
       h && M.heights ? ` The height comes from ${esc(M.heights.credit)}, matched by outline overlap. Its unit, method and date are not stated and its reuse terms are unconfirmed.` : ""
     }</p>` +
     `<p>Flags: ${tags(b[7])}</p>` +
-    `<p class="note">Parcels it overlaps, with the share of the structure on each:</p><div id="hits">${lots || "none"}</div></section>`;
+    `<p class="note">Parcels it overlaps, with the share of the structure on each:</p><div id="hits">${lots || "none"}</div>` +
+    share(["b", i]) + "</section>";
   for (const el of $("details").querySelectorAll("[data-lot]")) el.onclick = () => select(["p", Number(el.dataset.lot)], true);
 }
 
@@ -313,6 +332,7 @@ function select(sel, fly = false) {
     if (kind === "p") showParcel(i);
     else showBuilding(i);
     history.replaceState(null, "", "#" + (kind === "p" ? "lot=" + encodeURIComponent(P[i][0]) : "row=" + B[i][0]));
+    copyLink();
     if (fly) {
       const ring = (kind === "p" ? P[i][10] : B[i][5])[0][0];
       let sx = 0, sy = 0;
@@ -461,6 +481,10 @@ function fromHash() {
     const i = P.findIndex((p) => p[0] === h.get("lot"));
     if (i >= 0) return select(["p", i], true);
   }
+  if (h.get("struct")) {
+    const i = B.findIndex((b) => b[1] === h.get("struct"));
+    if (i >= 0) return select(["b", i], true);
+  }
   if (h.get("row")) {
     const i = B.findIndex((b) => b[0] === Number(h.get("row")));
     if (i >= 0) return select(["b", i], true);
@@ -472,6 +496,12 @@ function text() {
   $("lede").textContent =
     `${fmt(c.parcels)} tax parcels and ${fmt(c.structures)} structures from MassGIS, snapshot ${M.snapshot}. ` +
     (M.heights ? `${fmt(c.heights)} structures are raised to a height from ${M.heights.credit}; the rest are drawn flat.` : "No structure has a height, so all are drawn flat.");
+  if (M.heights) {
+    const tag = document.createElement("span");
+    tag.className = "tag warn";
+    tag.textContent = `City of ${M.title} GIS: reuse terms unconfirmed`;
+    $("lede").append(" ", tag);
+  }
   $("notice").textContent = M.notice;
   const src = M.sources
     .map((s) => `<p><b>${esc(s.name)}</b>. ${esc(s.credit)} Published ${esc(s.modified)}, downloaded ${esc(s.retrieved)}. <a href="${esc(s.url)}" rel="noopener">${esc(s.url)}</a></p>`)

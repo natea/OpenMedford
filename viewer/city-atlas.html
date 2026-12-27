@@ -25,11 +25,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 #legend{left:14px;bottom:44px;padding:7px 10px;gap:10px;font-size:12px;flex-wrap:wrap;max-width:calc(100% - 90px)}#legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
 #bar{position:absolute;left:0;right:0;bottom:0;padding:5px 12px;font-size:11px;background:#fffffce6;display:flex;justify-content:space-between;gap:10px;white-space:nowrap;overflow:hidden}
 #loading{position:absolute;inset:0;display:grid;place-items:center;background:#e9ebe4;z-index:4;padding:30px;text-align:center}
+.share{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 details{margin-top:12px}summary{cursor:pointer;color:var(--teal);font-weight:600}
 a{color:var(--teal)}
 @media(max-width:700px){body{display:flex;flex-direction:column;width:100vw}aside{order:2;flex:1;min-width:0;width:100%;border-right:0;border-top:1px solid var(--rule);padding:12px 14px 24px}#view{height:52vh;height:52dvh;flex:none}h1{font-size:21px}#legend{font-size:10px;bottom:36px}#nav{bottom:36px}#nav button{width:36px;font-size:15px}}
 </style></head>
 <body><aside>
+<p class="note"><a href="./">@@TITLE@@ home</a> · <a href="map/">Parcel map</a></p>
 <h1 id="title">@@TITLE@@ 3D Atlas</h1>
 <p class="note" id="lede"></p>
 <div id="place"><input type="search" id="q" autocomplete="off" aria-label="Find an address, LOC_ID or STRUCT_ID" placeholder="Search address, LOC_ID or STRUCT_ID"><div id="list"></div></div>
