@@ -199,24 +199,27 @@ export function createUI(ctx) {
       walk.innerHTML = on ? "Ⅱ&nbsp; Pause" : "▶&nbsp; Walk";
       if (on) closeMenus();
     });
-    // Hold − or + to keep stepping, as a phone has no keys.
-    for (const [id, feet] of [["prev", -28], ["next", 28]]) {
+    // A tap on − or + steps 28 ft, as in Cambridge; holding it walks on until released, as a phone has no keys.
+    for (const [id, dir] of [["prev", -1], ["next", 1]]) {
       const b = $("#" + id);
       let timer = 0;
-      const stop = () => clearInterval(timer);
+      const stop = () => {
+        clearTimeout(timer);
+        mv().hold(0);
+      };
       b.addEventListener("pointerdown", e => {
         if (e.button) return;
         closeTurns();
-        mv().stepBy(feet);
-        stop();
-        let n = 0;
-        timer = setInterval(() => ++n > 3 && mv().stepBy(feet / 7), 60);
+        mv().stepBy(28 * dir);
+        clearTimeout(timer);
+        timer = setTimeout(() => mv().hold(dir), 350);
       });
-      for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, stop);
+      for (const ev of ["pointerup", "pointerleave", "pointercancel", "blur"]) b.addEventListener(ev, stop);
+      b.addEventListener("contextmenu", e => e.preventDefault());
       b.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          mv().stepBy(feet);
+          mv().stepBy(28 * dir);
         }
       });
     }
@@ -396,7 +399,7 @@ export function createUI(ctx) {
 
   // ---------- the cover: hold until the first view is built ----------
 
-  let coverAt = 0, coverDone = false;
+  let coverAt = 0, coverDone = false, turnAt = 0;
   function cover(now) {
     if (coverDone) return;
     const W = ctx.W;
@@ -511,6 +514,11 @@ export function createUI(ctx) {
     notice,
     frame(dt, now) {
       cover(now);
+      const turn = mv().turn();
+      if (turn && now - turnAt > 250) {
+        turnAt = now;
+        $("#direction").textContent = turnLabel(turn) + " · " + Math.max(0, Math.ceil(turn.distance)) + " ft";
+      }
       if (minimap) minimap.draw();
       status(now);
     },

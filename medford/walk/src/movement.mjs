@@ -30,13 +30,31 @@ const KEYS = {KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ArrowUp: "ArrowUp", Ar
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const ang = (dx, dy) => Math.atan2(dx, dy);
 
+// Walk tile structures ([row, struct, year, imagery, type, rings]) in the footprint shape
+// viewer/roam.mjs createWalls reads: f[2] a solid type, f[3] rings in tenths, f.box in feet.
+export function footprintsOf(structures) {
+  return structures.map(b => {
+    const rings = b[5];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const poly of rings) for (const r of poly) for (let k = 0; k < r.length; k += 2) {
+      if (r[k] < x0) x0 = r[k];
+      if (r[k] > x1) x1 = r[k];
+      if (r[k + 1] < y0) y0 = r[k + 1];
+      if (r[k + 1] > y1) y1 = r[k + 1];
+    }
+    const f = [b[0], b[1], "BLDG", rings];
+    f.box = [x0 / 10, y0 / 10, x1 / 10, y1 / 10];
+    return f;
+  });
+}
+
 export function createMovement(ctx) {
   const {camera, state} = ctx;
   const el = ctx.renderer.domElement;
   const held = new Set();
   let yaw = 0, tilt = 0, shownYaw = 0, shownTilt = 0, ease = 0;
   let pos = null, foot = [0, 0], auto = false, pendingTurn = null, snapWanted = null;
-  let pace = readPace(), lastStreet = null, captureOn = false;
+  let pace = readPace(), lastStreet = null, captureOn = false, holding = 0;
 
   function readPace() {
     try {
@@ -53,20 +71,7 @@ export function createMovement(ctx) {
   function tileFootprints(key) {
     const t = ctx.W.tiles.get(key);
     if (!t || !t.data) return;
-    const list = [];
-    for (const b of t.data.b || []) {
-      const rings = b[5];
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const poly of rings) for (const r of poly) for (let k = 0; k < r.length; k += 2) {
-        if (r[k] < x0) x0 = r[k];
-        if (r[k] > x1) x1 = r[k];
-        if (r[k + 1] < y0) y0 = r[k + 1];
-        if (r[k + 1] > y1) y1 = r[k + 1];
-      }
-      const f = [b[0], b[1], "BLDG", rings];
-      f.box = [x0 / 10, y0 / 10, x1 / 10, y1 / 10]; // feet, as viewer/roam.mjs reads it; rings stay in tenths
-      list.push(f);
-    }
+    const list = footprintsOf(t.data.b || []);
     footprints.set(key, list);
     wallsKey = "";
   }
@@ -297,6 +302,11 @@ export function createMovement(ctx) {
       setWalking(false);
       step(feet);
     },
+    // Hold − or +: walk along the street at the Walk rate until released (0).
+    hold(dir) {
+      holding = dir;
+      if (dir) setWalking(false);
+    },
     reverse() {
       clearTurn();
       if (!pos) pos = rail(...(foot || [state.x, state.y]));
@@ -449,6 +459,7 @@ export function createMovement(ctx) {
     const dir = bearing(held, yaw);
     if (dir) roam(dir, dt * walkRate({pace, light: ""}, 0) * (held.has("Shift") ? 3 : 1));
     else if (auto) step(dt * walkRate({pace, light: ""}, 0));
+    else if (holding) step(holding * dt * walkRate({pace, light: ""}, 0));
     // The view eases round corners and after a jump; dragging sets it at once.
     const k = ease > 0 ? 1 - Math.exp(-dt / Math.max(0.05, ease / 3)) : 1;
     shownYaw += wrap(yaw - shownYaw) * k;
