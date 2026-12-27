@@ -35,6 +35,7 @@ export const LABELS = {
   leaves: "tree crowns: lidar height and width as recorded; leaf cards and habit (the City species' or, for lidar crowns, a broadleaf guess) illustrated",
   far: "far tree crowns: simple shapes at lidar and City positions and sizes, illustrated",
   stakes: "stakes beside young City trees, illustrated",
+  foot: "mulch rings and contact shade at the foot of trees outside pits, illustrated",
   marker: "tree crowns detected in the 2021 USGS lidar: position, height and width as recorded",
   shade: "ground shade under trees, illustrated",
   shrubs: "shrubs along park edges, illustrated (no record maps them)",
@@ -48,7 +49,7 @@ export function createGreen(ctx) {
 
   function index() {
     table = treeTable(data.trees || []);
-    lidar = canopy ? joinCanopy(table, canopy) : 0;
+    lidar = canopy ? joinCanopy(table, canopy, (canopyDoc && canopyDoc.city_clear) || []) : 0;
     grid = gridOf(table);
     const lawns = (data.streets && data.streets.lawns) || [];
     boxes = lawns.map(p => {
@@ -194,10 +195,12 @@ export function createGreen(ctx) {
     const base = record => {
       const t = table[record], st = stand.get(record);
       const o = {x: t.x, z: -t.y, y: ground(t.x, t.y), s: t.lidarOnly ? 1 : youngScale(t.dbh > 0 ? t.dbh : UNRECORDED_DBH),
-        h: t.h, w: t.w, form: t.form};
+        h: t.h, w: t.w, form: t.form, clear: t.clear};
       if (!st) return o;
-      // Move the whole generated tree to the trunk, then lean it back to the crown.
-      return {...o, y: ground(st[0], st[1]), shift: [st[0] - t.x, t.y - st[1]], lean: [t.x - st[0], st[1] - t.y]};
+      // Move the whole generated tree to the trunk; the crown leans back toward the recorded top, at
+      // most a third of its width, so the trunk stays upright under it.
+      const dx = t.x - st[0], dy = t.y - st[1], d = Math.hypot(dx, dy), k = d > 0 ? Math.min(1, (0.33 * (t.w || 20)) / d) : 0;
+      return {...o, y: ground(st[0], st[1]), shift: [st[0] - t.x, t.y - st[1]], lean: [dx * k, -dy * k]};
     };
     // Each tree is fitted to its recorded height and crown width (lidar) or kept at its generated height
     // with a lower crown; the stem below the crown is illustration.
@@ -253,6 +256,11 @@ export function createGreen(ctx) {
     const city = [...near, ...distant].map(p => table[p[5]]).filter(t => !t.lidarOnly);
     const pits = pitMesh(treePits(city, (data.streets && data.streets.walks) || [], walkGrid, streetGrid));
     if (pits) g.add(pits);
+    // A soft dark foot under every near tree that has no pit: a mulch ring at a City tree in a lawn or
+    // verge, a contact shade at a lidar tree (illustration).
+    const pitted = new Set(treePitsKeys(city));
+    const foot = footMesh(near.map(p => table[p[5]]).filter(t => !pitted.has(t.x + "," + t.y)));
+    if (foot) g.add(foot);
     const stakes = stakeMesh(near.map(p => table[p[5]]).filter(t => !t.lidarOnly && t.dbh > 0 && t.dbh <= 4));
     if (stakes) g.add(stakes);
     yield;
@@ -275,6 +283,51 @@ export function createGreen(ctx) {
     const lidarDrawn = [...near, ...distant].filter(p => table[p[5]].lidar != null).length;
     return {group: g, pits: pits ? pits.geometry.index.count / 12 : 0, near: near.length, distant: distant.length, shrubs: shrubs.length, shadows: cast,
       far: far ? far.count : 0, lidar: lidarDrawn, stakes: stakes ? stakes.userData.count : 0};
+  }
+
+  function treePitsKeys(trees) {
+    return treePits(trees, (data.streets && data.streets.walks) || [], walkGrid, streetGrid).map(p => p[0] + "," + p[1]);
+  }
+  let footSheet = null;
+  function footMesh(trees) {
+    if (!trees.length || typeof document === "undefined") return null;
+    if (!footSheet) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+      r.addColorStop(0, "rgba(255,255,255,0.95)");
+      r.addColorStop(0.55, "rgba(255,255,255,0.8)");
+      r.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = r;
+      g.fillRect(0, 0, 64, 64);
+      footSheet = new THREE.CanvasTexture(c);
+      footSheet.userData = {shared: true};
+    }
+    const pos = [], uv = [], col = [], ix = [];
+    for (const t of trees) {
+      const [x, y] = t.stand || [t.x, t.y], z = data.terrain.surface(x, y) + 0.34;
+      const mulch = !t.lidarOnly, r = mulch ? 2.6 : Math.min(5, 2 + 0.06 * (t.w || 20));
+      const c = mulch ? [0.24, 0.17, 0.11] : [0.1, 0.12, 0.08];
+      const i = pos.length / 3;
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        pos.push(x + a * r, z, -(y + b * r));
+        uv.push((a + 1) / 2, (b + 1) / 2);
+        col.push(...c);
+      }
+      ix.push(i, i + 2, i + 1, i, i + 3, i + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(ix);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({map: footSheet, vertexColors: true, transparent: true, opacity: 0.75,
+      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}));
+    m.name = "Tree feet";
+    m.renderOrder = 1;
+    m.raycast = () => {};
+    m.userData = {illustration: LABELS.foot};
+    return m;
   }
 
   // Stakes: two thin posts and a tie beside a young City tree (planted trees are staked for their first
@@ -403,7 +456,7 @@ export function createGreen(ctx) {
       `crown about ${esc(t.crown)} ft across, as detected.</p>` : "";
     if (t.lidar) return {selected: {lidar: [Math.round(t.x), Math.round(t.y)]}, html: `<h2>${esc(t.name)}</h2>` + sized +
       `<p>Not in the City tree inventory. Illustration: the species is unknown, so the trunk, branches and leaves follow a ${esc(t.habit)} habit.` +
-      (t.stand ? " The crown is over the street, so the trunk is drawn behind the sidewalk, leaning out to it." : "") + `</p>`};
+      (t.stand ? " The crown top is over the street, so the trunk is drawn behind the sidewalk and the crown reaches out toward it." : "") + `</p>`};
     return {selected: {tree: t.id}, html: `<h2>${esc(t.name)}</h2>` +
       `<p>City of Medford tree inventory, object ${esc(t.id)}. ` +
       (t.dbh > 0 ? `Trunk diameter at breast height: ${esc(t.dbh)} in, as recorded.` : "Trunk diameter not recorded; drawn at 11 in.") +

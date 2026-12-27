@@ -118,7 +118,7 @@ const ILLUSTRATED = {
     // --- green.mjs (trees): what of a tree is drawn rather than recorded ---
     "tree branches, leaves and the stem below the crown (the City records each tree's place, trunk diameter and species; the 2021 USGS lidar its height and crown width)",
     "the habit of trees found only in the lidar (no species is recorded)", "far tree crowns",
-    "tree pits", "stakes beside young trees", "shrubs along park edges",
+    "tree pits", "mulch rings and contact shade at tree feet", "stakes beside young trees", "shrubs along park edges",
     // --- end green.mjs ---
     // --- street life (src/life-streets.mjs LIFE_ILLUSTRATIONS; added by the street life builder) ---
     "signal mast arms, heads and phases at mapped OpenStreetMap signals", "street lamps and utility poles (Medford maps none)",

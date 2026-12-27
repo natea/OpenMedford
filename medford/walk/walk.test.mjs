@@ -571,6 +571,26 @@ test("trees: each tree is fitted to the lidar height and width, with a lower cro
   assert.ok(young.h < 30 && young.base < 8, "a 3 in tree is small with a low crown");
 });
 
+test("trees: wires and roof edges are not crowns, and a crown stops at the nearest wall (round 3)", {skip: !canopyDoc && "no canopy file"}, async () => {
+  assert.ok(canopyDoc.counts.dropped_sparse > 0, "tops with few returns are dropped");
+  const rows = green.canopyRows(canopyDoc);
+  assert.ok(rows.every(r => r.clear >= 0 && r.clear <= 60), "every crown has its clearance to a structure");
+  // Along High Street east of the Medford Square opening view, no crown stands on the street centre:
+  // in round 2 these were overhead wires at a steady 17.5 ft.
+  const ux = Math.sin(108 * Math.PI / 180), uy = Math.cos(108 * Math.PI / 180);
+  const onLine = rows.filter(r => {
+    const a = (r.x + 1720) * ux + (r.y + 224) * uy, b = -(r.x + 1720) * uy + (r.y + 224) * ux;
+    return a > 480 && a < 750 && Math.abs(b) < 10;
+  });
+  assert.deepEqual(onLine, []);
+  if (!THREE) return;
+  const {generateTreeSteps} = await import("../../viewer/green.js");
+  const {finishNow} = await import("../../viewer/slices.mjs");
+  const b = finishNow(generateTreeSteps(THREE, [[0, 0, 14, false, "", 0]], 0, false));
+  const sizes = green.fit({wood: b.wood, leaves: b.leaves}, () => ({x: 0, z: 0, y: 0, s: 1, h: 40, w: 50, clear: 8}), () => 0);
+  assert.ok(sizes.get(0).w <= 2 * 8 + 3 + 1, "a 50 ft crown 8 ft from a wall is drawn 19 ft across: " + sizes.get(0).w.toFixed(1));
+});
+
 test("trees: the far canopy starts where the drawn trees stop", () => {
   const items = [];
   for (let i = 0; i < 400; i++) items.push({x: (i % 20) * 100, y: Math.floor(i / 20) * 100, i});

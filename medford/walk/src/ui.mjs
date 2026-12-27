@@ -592,6 +592,10 @@ export function createUI(ctx) {
   // or a car, or a few pixels to the side of a click on the pavement, wins over the tree, prop or ground.
   function structureNear(cx, cy, r, hits) {
     const first = hits[0];
+    // --- green.mjs (trees): a click that lands on a tree's leaves or trunk is the tree (leaf gaps already
+    // let the ray through to what is behind) ---
+    if (first.object.userData.kind === "trees" && first.object.userData.treeRanges) return null;
+    // --- end green.mjs ---
     for (const h of hits) {
       if (h.distance > first.distance + 80) break;
       const rec = structureOf(h);

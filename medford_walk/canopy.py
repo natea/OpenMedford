@@ -24,10 +24,16 @@ Method, per 1.5 km USGS tile:
   5. Tops outside the Medford outline are dropped. A top with a City inventory tree within its crown
      radius (at most 20 ft) is linked to the nearest such tree by OBJECTID: the Walk draws that tree from
      the City record with its species, not a second time.
+  6. A top with fewer than 30 vegetation returns more than 2 m up within 2 m of it is dropped: crowns
+     hold hundreds even leaf off, while overhead wires, signal arms, poles and roof edges classed as
+     vegetation hold a handful (along High Street in Medford Square they were most of the tops).
+  7. Clearance: the distance from each top, and from each City tree, to the nearest MassGIS structure
+     outline, so the Walk can keep a drawn crown out of a wall.
 
-Rows: [east, north, height, crown, city] with east and north in tenths of a foot from the Medford origin
-(EPSG 2249), height (top above ground) and crown (diameter) in tenths of a foot, and city the linked
-OBJECTID or 0. Species and branching are not in the lidar: the Walk draws them as labelled illustration.
+Rows: [east, north, height, crown, city, clear] with east and north in tenths of a foot from the Medford
+origin (EPSG 2249), height (top above ground), crown (diameter) and clear (to the nearest structure, up to
+60 ft) in tenths of a foot, and city the linked OBJECTID or 0. city_clear lists [OBJECTID, clear] for City
+trees within 60 ft of a structure. Species and branching are not in the lidar: the Walk draws them as labelled illustration.
 
 Only tiles whose download completed (listed ok in fetch18.log with the size in tiles18.tsv) are read.
 Tiles not yet downloaded are named under "missing" and nothing is drawn there.
@@ -60,7 +66,9 @@ CELL = 1.0           # metres, canopy grid
 GCELL = 2.0          # metres, ground grid
 LINK_FT = 20.0       # a City tree further than this from a top is never linked to it
 FT = 3.28083333      # US survey feet per metre
-FIELDS = ["east", "north", "height", "crown", "city"]
+FIELDS = ["east", "north", "height", "crown", "city", "clear"]
+MIN_SUPPORT = 30     # vegetation returns more than 2 m up within 2 m of a top; fewer is a wire or an edge
+CLEAR_MAX = 60.0     # ft: clearance is written up to this distance
 
 
 def tile_list():
@@ -157,6 +165,10 @@ def tile_tops(path, structures):
     keep = (hz > 0.5) & (hz < MAX_H)
     chm = np.full((ny, nx), 0.0)
     np.maximum.at(chm, (ci[keep], cj[keep]), hz[keep])
+    # Returns more than 2 m up, per cell: a crown holds many, a wire, sign or roof edge a few.
+    cnt = np.zeros((ny, nx))
+    up = keep & (hz > 2.0)
+    np.add.at(cnt, (ci[up], cj[up]), 1)
 
     # Clear cells inside structure outlines grown by 1 m.
     box = shapely.box(x0, y0, x0 + nx * CELL, y0 + ny * CELL)
@@ -205,7 +217,8 @@ def tile_tops(path, structures):
                 last, d = min(last, v), k * step
             radii.append(d + 0.5 * CELL)
         crown = 2.0 * max(1.0, sum(radii) / 8.0)
-        tops.append((x0 + (j + 0.5) * CELL, y0 + (i + 0.5) * CELL, ht, crown))
+        support = int(cnt[max(0, i - 2) : i + 3, max(0, j - 2) : j + 3].sum())
+        tops.append((x0 + (j + 0.5) * CELL, y0 + (i + 0.5) * CELL, ht, crown, support))
     info = {"tile": path.name, "points": int(points), "vegetation_returns": veg,
             "flown": sorted({gps_date(tmin), gps_date(tmax)}) if tmin < math.inf else [],
             "tops": len(tops)}
@@ -274,9 +287,21 @@ def build(workers=4):
     cell = {}
     for oid, x, y in trees:
         cell.setdefault((int(x // 40), int(y // 40)), []).append((oid, x, y))
+    # Too few returns around the top: a wire, a sign arm, a roof edge or a pole, not a crown.
+    sparse = sum(1 for t in tops if t[4] < MIN_SUPPORT)
+    tops = [t for t in tops if t[4] >= MIN_SUPPORT]
+    # Clearance: how far each top, and each City tree, stands from the nearest structure outline.
+    struct = shapely.STRtree(polys)
+    def clearance(ux, uy):
+        pts = shapely.points(np.asarray(ux), np.asarray(uy))
+        idx, dist = struct.query_nearest(pts, max_distance=CLEAR_MAX / FT, return_distance=True, all_matches=False)
+        out = np.full(len(pts), CLEAR_MAX)
+        np.minimum.at(out, idx[0], dist * FT)
+        return out
+    top_clear = clearance([t[0] for t in tops], [t[1] for t in tops])
     rows = []
     xs, ys = utm_to_ft.transform([t[0] for t in tops], [t[1] for t in tops])
-    for (_, _, hm, cm), fx, fy in zip(tops, xs, ys):
+    for (_, _, hm, cm, _), fx, fy, cl in zip(tops, xs, ys, top_clear):
         ex, ny_ = fx - ORIGIN[0], fy - ORIGIN[1]
         if not any(inside_ring(ex, ny_, r) for r in rings):
             continue
@@ -289,8 +314,11 @@ def build(workers=4):
                     d = (x - ex) ** 2 + (y - ny_) ** 2
                     if d <= best:
                         best, link = d, oid
-        rows.append([round(ex * 10), round(ny_ * 10), round(hm * FT * 10), round(cm * FT * 10), link])
+        rows.append([round(ex * 10), round(ny_ * 10), round(hm * FT * 10), round(cm * FT * 10), link, round(cl * 10)])
     rows.sort()
+    ft_to_utm = Transformer.from_crs(2249, 6348, always_xy=True)
+    cux, cuy = ft_to_utm.transform([ORIGIN[0] + x for _, x, _ in trees], [ORIGIN[1] + y for _, _, y in trees])
+    city_clear = sorted([oid, round(c * 10)] for (oid, _, _), c in zip(trees, clearance(cux, cuy)) if c < CLEAR_MAX)
     infos.sort(key=lambda i: i["tile"])
     flown = sorted({d for i in infos for d in i["flown"]})
     doc = {
@@ -313,8 +341,10 @@ def build(workers=4):
         "tiles": infos,
         "missing": [n for n, _, _, done in tiles if not done],
         "fields": FIELDS,
-        "counts": {"crowns": len(rows), "linked_to_city": sum(1 for r in rows if r[4])},
+        "counts": {"crowns": len(rows), "linked_to_city": sum(1 for r in rows if r[4]), "dropped_sparse": sparse},
         "rows": rows,
+        "city_clear_fields": ["OBJECTID", "clear"],
+        "city_clear": city_clear,
     }
     return gzip.compress((json.dumps(doc, separators=(",", ":")) + "\n").encode(), mtime=0)
 
@@ -344,7 +374,7 @@ def check(path=DEST):
     if sum(t["tops"] for t in d["tiles"]) < len(rows):
         raise SystemExit(f"{path}: more rows than tops found in its tiles")
     for r in rows:
-        if len(r) != 5 or not (MIN_H * FT * 10 - 1 <= r[2] <= MAX_H * FT * 10 + 1) or not (0 < r[3] < 1200):
+        if len(r) != 6 or not (0 <= r[5] <= CLEAR_MAX * 10) or not (MIN_H * FT * 10 - 1 <= r[2] <= MAX_H * FT * 10 + 1) or not (0 < r[3] < 1200):
             raise SystemExit(f"{path}: row out of range {r}")
     if not d["credit"].startswith("U.S. Geological Survey") or not d["flown"]:
         raise SystemExit(f"{path}: credit or flight dates missing")
