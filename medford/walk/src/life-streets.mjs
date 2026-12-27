@@ -16,9 +16,9 @@ import {roadWidth} from "./style.mjs";
 
 export const LIFE_ILLUSTRATIONS = {
   signals: "signal mast arms, heads and phases at mapped OpenStreetMap signals",
-  lamps: "street lamps and utility poles (Medford maps none)",
+  lamps: "street lamps, utility poles and wires, and their light at dusk (Medford maps none)",
   names: "street-name blades (names from OpenStreetMap)",
-  vehicles: "parked and moving vehicles",
+  vehicles: "parked and moving vehicles and their lights",
   people: "people on the sidewalks",
   stops: "bus stop poles at MBTA stop points",
   transit: "buses on MBTA route shapes and trains on MBTA lines (not live positions)",

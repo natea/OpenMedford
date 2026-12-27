@@ -124,8 +124,8 @@ const ILLUSTRATED = {
     "tree pits", "mulch rings and contact shade at tree feet", "stakes beside young trees", "shrubs along park edges",
     // --- end green.mjs ---
     // --- street life (src/life-streets.mjs LIFE_ILLUSTRATIONS; added by the street life builder) ---
-    "signal mast arms, heads and phases at mapped OpenStreetMap signals", "street lamps and utility poles (Medford maps none)",
-    "street-name blades (names from OpenStreetMap)", "parked and moving vehicles", "people on the sidewalks",
+    "signal mast arms, heads and phases at mapped OpenStreetMap signals", "street lamps, utility poles and wires, and their light at dusk (Medford maps none)",
+    "street-name blades (names from OpenStreetMap)", "parked and moving vehicles and their lights", "people on the sidewalks",
     "bus stop poles at MBTA stop points", "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
     "hydrants, litter bins and bus stop benches",
     "kerbside bins, benches, bike racks, newspaper boxes, parking meters and sign posts on shop, office and civic frontage",

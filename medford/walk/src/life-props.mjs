@@ -125,22 +125,45 @@ export function vertexLambert(THREE) {
 }
 
 /**
- * Lamps of one tile: an instanced mesh for each kind and sagging wires between neighbouring utility
- * poles along the same street. `ground(x, y)` is the drawn surface height.
+ * Lamps of one tile: an instanced mesh for each kind, sagging wires from each utility pole to the next
+ * along its side of the street, and, lit at dusk, a glow on each lamp head with a pool of light under
+ * it. `ground(x, y)` is the drawn surface height; `around(x0, y0, x1, y1)` lists the lamps of the
+ * neighbouring tiles too, so wires run on across tile edges. A wooden pole with no neighbour to wire to
+ * is drawn as a steel lamp standard: a pole with a crossarm and no wires looks unfinished.
  */
-export function lampMeshes(THREE, lamps, ground, phone = false) {
+export function lampMeshes(THREE, lamps, ground, phone = false, around = null) {
   if (!lamps.length) return null;
   const group = new THREE.Group();
   group.name = "street lamps";
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  // The next pole along: ahead along the kerb (t = (-v, u)), on the same side, 30 to 160 ft on.
+  const poles = (around ? around(Math.min(...lamps.map(l => l.x)) - 170, Math.min(...lamps.map(l => l.y)) - 170,
+    Math.max(...lamps.map(l => l.x)) + 170, Math.max(...lamps.map(l => l.y)) + 170) : lamps).filter(l => l.kind === "utility");
+  const next = (a, sign) => {
+    let best = null, bd = Infinity;
+    for (const b of poles) {
+      if (b === a || b.u * a.u + b.v * a.v < 0.7) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, fwd = sign * (dx * -a.v + dy * a.u), lat = Math.abs(dx * a.u + dy * a.v);
+      if (fwd >= 30 && fwd <= 160 && lat < 14 && fwd < bd) {
+        bd = fwd;
+        best = b;
+      }
+    }
+    return best;
+  };
+  const kindOf = l => (l.kind === "utility" && !next(l, 1) && !next(l, -1) ? "davit" : l.kind);
+  const kinds = lamps.map(kindOf);
+  const heads = [];
   for (const kind of ["davit", "utility"]) {
-    const list = lamps.filter(l => l.kind === kind);
+    const list = lamps.filter((l, i) => kinds[i] === kind);
     if (!list.length) continue;
     const model = lampGeometry(THREE, kind, !phone);
     const mesh = new THREE.InstancedMesh(model.geometry.clone(), vertexLambert(THREE), list.length);
     list.forEach((l, i) => {
+      const z = ground(l.x, l.y) + 0.25;
       q.setFromAxisAngle(up, Math.atan2(l.v, l.u));
-      mesh.setMatrixAt(i, m.compose(p.set(l.x, ground(l.x, l.y) + 0.25, -l.y), q, one));
+      mesh.setMatrixAt(i, m.compose(p.set(l.x, z, -l.y), q, one));
+      heads.push([l.x + l.u * model.head[0], l.y + l.v * model.head[0], z + model.head[1]]);
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -148,30 +171,24 @@ export function lampMeshes(THREE, lamps, ground, phone = false) {
     mesh.computeBoundingSphere();
     group.add(mesh);
     if (kind !== "utility") continue;
-    // Wires: the primary on the crossarm and the lower telecom cable, between consecutive poles.
+    // Wires: the primary on the crossarm and the lower telecom cable, from each pole to the next.
     const pos = [];
-    const byEdge = new Map();
-    for (const l of list) {
-      if (!byEdge.has(l.edge)) byEdge.set(l.edge, []);
-      byEdge.get(l.edge).push(l);
-    }
-    for (const run of byEdge.values())
-      for (let k = 1; k < run.length; k++) {
-        const a = run[k - 1], b = run[k], span = Math.hypot(b.x - a.x, b.y - a.y);
-        if (span > 160) continue;
-        const za = ground(a.x, a.y) + 0.25, zb = ground(b.x, b.y) + 0.25;
-        // Three conductors on the crossarm and the lower telecom cable, offset across the street.
-        for (const [h, across, sag] of [[31.2, 3.6, 1.6], [31.2, -3.6, 1.6], [31.2, 0, 1.4], [22.3, -0.6, 2.2]]) {
-          const pts = [];
-          for (let i = 0; i <= 6; i++) {
-            const t = i / 6;
-            const x = a.x + (b.x - a.x) * t + (a.u + (b.u - a.u) * t) * across;
-            const y = a.y + (b.y - a.y) * t + (a.v + (b.v - a.v) * t) * across;
-            pts.push([x, za + (zb - za) * t + h - sag * 4 * t * (1 - t), y]);
-          }
-          for (let i = 1; i < pts.length; i++) pos.push(pts[i - 1][0], pts[i - 1][1], -pts[i - 1][2], pts[i][0], pts[i][1], -pts[i][2]);
+    for (const a of list) {
+      const b = next(a, 1);
+      if (!b) continue;
+      const za = ground(a.x, a.y) + 0.25, zb = ground(b.x, b.y) + 0.25;
+      // Three conductors on the crossarm and the lower telecom cable, offset across the street.
+      for (const [h, across, sag] of [[31.2, 3.6, 1.6], [31.2, -3.6, 1.6], [31.2, 0, 1.4], [22.3, -0.6, 2.2]]) {
+        const pts = [];
+        for (let i = 0; i <= 6; i++) {
+          const t = i / 6;
+          const x = a.x + (b.x - a.x) * t + (a.u + (b.u - a.u) * t) * across;
+          const y = a.y + (b.y - a.y) * t + (a.v + (b.v - a.v) * t) * across;
+          pts.push([x, za + (zb - za) * t + h - sag * 4 * t * (1 - t), y]);
         }
+        for (let i = 1; i < pts.length; i++) pos.push(pts[i - 1][0], pts[i - 1][1], -pts[i - 1][2], pts[i][0], pts[i][1], -pts[i][2]);
       }
+    }
     if (pos.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -180,6 +197,26 @@ export function lampMeshes(THREE, lamps, ground, phone = false) {
       group.add(wires);
     }
   }
+  // Lit at dusk: a glow on the lens and a pool of warm light on the ground under it.
+  const gp = new THREE.BufferGeometry(), at = [], col = [];
+  for (const [x, y, z] of heads) {
+    at.push(x, z - 0.35, -y);
+    col.push(1, 0.82, 0.55);
+  }
+  gp.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  gp.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const glow = new THREE.Points(gp, nightMaterial(glowMaterial(THREE, 5.5)));
+  glow.name = "lamp glow";
+  glow.frustumCulled = false;
+  group.add(glow);
+  const disc = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const pools = new THREE.InstancedMesh(disc, poolMaterial(THREE), heads.length);
+  const R = 30, scale = new THREE.Vector3(2 * R, 1, 2 * R), flat = new THREE.Quaternion();
+  heads.forEach(([x, y], i) => pools.setMatrixAt(i, m.compose(p.set(x, ground(x, y) + 0.5, -y), flat, scale)));
+  pools.name = "lamp light pools";
+  pools.computeBoundingSphere();
+  pools.renderOrder = 2;
+  group.add(pools);
   return label(group, LIFE_ILLUSTRATIONS.lamps);
 }
 
@@ -241,7 +278,7 @@ export function signalMeshes(THREE, s, ground, phone = false) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(glowAt), 3));
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(glowAt.length), 3));
-    glow = new THREE.Points(g, glowMaterial(THREE, phone));
+    glow = new THREE.Points(g, glowMaterial(THREE, phone ? 3 : 2.4));
     glow.name = "signal glow";
     glow.frustumCulled = false;
     group.add(glow);
@@ -283,24 +320,85 @@ export function signalMeshes(THREE, s, ground, phone = false) {
   return {group: label(group, LIFE_ILLUSTRATIONS.signals), set, offset};
 }
 
-let glowMat = null;
-/** One additive point material for every signal glow: a soft round spot about 2.4 ft across. */
-function glowMaterial(THREE, phone) {
-  if (glowMat) return glowMat;
-  const size = 64, data = new Uint8Array(size * size * 4);
-  for (let j = 0; j < size; j++)
-    for (let i = 0; i < size; i++) {
-      const r = Math.hypot(i - size / 2 + 0.5, j - size / 2 + 0.5) / (size / 2);
-      const v = Math.max(0, 1 - r);
-      const a = Math.round(255 * Math.min(1, v * v * 1.6 + (r < 0.25 ? 0.6 : 0)));
-      data.set([a, a, a, 255], (j * size + i) * 4);
+let glowTex = null;
+const glowMats = new Map();
+/** Additive point materials for glows (signals, lamps, vehicle lights): a soft round spot `size` ft across. */
+function glowMaterial(THREE, size) {
+  if (!glowTex) {
+    const n = 64, data = new Uint8Array(n * n * 4);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const r = Math.hypot(i - n / 2 + 0.5, j - n / 2 + 0.5) / (n / 2);
+        const v = Math.max(0, 1 - r);
+        const a = Math.round(255 * Math.min(1, v * v * 1.6 + (r < 0.25 ? 0.6 : 0)));
+        data.set([a, a, a, 255], (j * n + i) * 4);
+      }
+    glowTex = new THREE.DataTexture(data, n, n);
+    glowTex.needsUpdate = true;
+  }
+  if (!glowMats.has(size)) {
+    const m = new THREE.PointsMaterial({size, map: glowTex, vertexColors: true, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false});
+    m.userData.shared = true;
+    glowMats.set(size, m);
+  }
+  return glowMats.get(size);
+}
+
+// Dusk and night (the Light menu's blue hour): lamps light, with a pool of light under each, and
+// vehicles show head and tail lights. One switch for the shared materials.
+const nightMats = [];
+let night = false;
+export function setNight(on) {
+  night = !!on;
+  for (const m of nightMats) m.visible = night;
+}
+function nightMaterial(m) {
+  if (!nightMats.includes(m)) nightMats.push(m);
+  m.visible = night;
+  return m;
+}
+
+let poolMat = null;
+/** The light pool under a lamp: a warm additive disc on the ground, brightest under the head. */
+function poolMaterial(THREE) {
+  if (poolMat) return poolMat;
+  const n = 64, data = new Uint8Array(n * n * 4);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const r = Math.hypot(i - n / 2 + 0.5, j - n / 2 + 0.5) / (n / 2);
+      const v = Math.max(0, 1 - r * r);
+      const a = Math.round(255 * v * v);
+      data.set([a, a, a, 255], (j * n + i) * 4);
     }
-  const tex = new THREE.DataTexture(data, size, size);
+  const tex = new THREE.DataTexture(data, n, n);
   tex.needsUpdate = true;
-  glowMat = new THREE.PointsMaterial({size: phone ? 3 : 2.4, map: tex, vertexColors: true, transparent: true,
-    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false});
-  glowMat.userData.shared = true;
-  return glowMat;
+  poolMat = new THREE.MeshBasicMaterial({map: tex, color: 0xa27b45, transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
+  poolMat.userData.shared = true;
+  return nightMaterial(poolMat);
+}
+
+/**
+ * Head and tail lights for a vehicle actor (front toward local -z): a Points child, lit at dusk only.
+ * `len` and `width` in feet.
+ */
+export function vehicleLights(THREE, len, width, height = 2.4) {
+  const half = len / 2 - 0.2, side = width / 2 - 0.7;
+  const pos = [], col = [];
+  for (const x of [-side, side]) {
+    pos.push(x, height, -half);
+    col.push(0.95, 0.9, 0.75);
+    pos.push(x, height + 0.4, half);
+    col.push(0.9, 0.08, 0.04);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const p = new THREE.Points(g, nightMaterial(glowMaterial(THREE, 1.9)));
+  p.name = "vehicle lights";
+  p.frustumCulled = false;
+  return p;
 }
 
 /** A canvas atlas of street-name labels: {texture, uv(name) -> [u0, v0, u1, v1]}. */

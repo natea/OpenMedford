@@ -17,7 +17,7 @@ import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
   lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
-import {TRACK, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, trackMeshes, vertexLambert} from "./life-props.mjs";
+import {TRACK, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
 // Fleet dimensions follow viewer/walk-trains.js (Railwayback fleet records); the Orange Line cars are
@@ -53,6 +53,9 @@ function kerbAt(g, x, y) {
 // Foreground traffic (illustration): cars kept within `within` ft of the walker, arriving from `min` to
 // `spawn` ft away on a main street; [desktop, phone].
 const NEAR_TRAFFIC = {within: 320, min: 140, spawn: 320, cars: [7, 4]};
+// Light menu looks (light.mjs look()) at dusk or night, when lamps and vehicle lights are lit.
+const DUSK_LOOKS = new Set(["blueHourEmber"]);
+let lit = false;
 
 export function createLife(ctx) {
   const {THREE, data} = ctx;
@@ -229,7 +232,7 @@ export function createLife(ctx) {
     if (sets.length) signalSets.set(t.key, sets);
     const lampList = lampsIn(t.i, t.j);
     plan.counts.lamps += lampList.length;
-    const lamps = lampMeshes(THREE, lampList, ground, phone);
+    const lamps = lampMeshes(THREE, lampList, ground, phone, (x0, y0, x1, y1) => plan.lamper.box(x0, y0, x1, y1));
     if (lamps) group.add(lamps);
     const names = nameMeshes(THREE, plan.namesByTile.get(t.key) || [], ground);
     if (names) group.add(names);
@@ -558,6 +561,7 @@ export function createLife(ctx) {
     const id = Math.floor(Math.random() * 1e6);
     const kind = bike ? "bike" : Math.random() < 0.08 ? "truck" : "car";
     const actor = createActor(kind, id);
+    if (!bike) actor.add(vehicleLights(THREE, kind === "truck" ? 25 : 15.5, kind === "truck" ? 8 : 6.4, kind === "truck" ? 3 : 2.4));
     actor.traverse(o => {
       o.castShadow = false;
       o.userData.illustration = LIFE_ILLUSTRATIONS.vehicles;
@@ -999,6 +1003,10 @@ export function createLife(ctx) {
     }
     if (!illustrated() || !ctx.ready() || !ensure()) return;
     clock += dt;
+    // The Light menu's dusk look lights the lamps and vehicle lights (asked of the light module).
+    const light = ctx.get("light");
+    const dusk = !!(light && light.look && DUSK_LOOKS.has(light.look()));
+    if (dusk !== lit) setNight((lit = dusk));
     const cx = ctx.camera.position.x, cy = -ctx.camera.position.z;
     for (const sets of signalSets.values()) for (const s of sets) s.set(clock, cx, cy);
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
