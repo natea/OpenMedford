@@ -11,16 +11,21 @@
 // roaming first walks back to the street, around nothing: a wall in the way stops it with a notice.
 // Drag looks (grab the world), the wheel and a two-finger pinch step forward and back, a click or tap
 // that does not drag emits "pick". With mouse capture on (Display), a click captures the pointer.
+// Two views, as in Cambridge (viewer/walk.js changeView): Street, at eye height, and Rooftops, an oblique
+// view from above the walker (38 degrees down, about 260 ft off) that keeps Walk, turns and keys working;
+// up there a drag turns round the walker and tilts the view, the wheel and pinch come nearer or go further.
+// Bike rides the street at Cambridge's cruising speed (viewer/bike.mjs, 12 mph) at a cyclist's eye height.
 //
 // Interface: createMovement(ctx) -> {frame(dt), goTo(x, y, heading), goStreet(x, y), goPlace(x, y, heading),
 //   goAddress(x, y), setWalking(on), walking(), stepBy(feet), reverse(), lookAhead(), pace(), setPace(p),
 //   junctions(), chooseTurn(item), jumpTurn(), clearTurn(), turn(), street(), position(), inside(x, y),
-//   setCapture(on)}
+//   setCapture(on), view(), setView("street" | "roof"), riding(), setRiding(on)}
 // Events emitted: walking (bool), moved, street (name), pace (pace), turn (item | null), notice (text),
-//   escape, pick ({x, y}).
+//   escape, pick ({x, y}), view ("street" | "roof"), riding (bool), jump (a move to another place).
 import {EYE_FT, tilesNear} from "./geo.mjs";
 import {bearing, createWalls, rejoin} from "../../../viewer/roam.mjs";
 import {faster, followTurn, walkRate} from "../../../viewer/walking.mjs";
+import {BIKE_EYE_HEIGHT, CRUISE_SPEED} from "../../../viewer/bike.mjs";
 import {viewFor} from "./views.mjs";
 
 const RAD = Math.PI / 180;
@@ -30,7 +35,10 @@ const STEP = 28;                 // ft for the − and + buttons, as in Cambridg
 const SNAP = 260;                // ft: a place or start further than this from a street is not moved to it
 const TRAIL = 9;                 // ft: the walked point trails the centreline, rounding kinks and corners
 const AHEAD = 38;                // ft: Walk looks at the route this far on
-const GAP = 6;                   // ft: held keys stop this far from a wall (mid-sidewalk; nearer, a shop window fills the view)
+const GAP = 11;                  // ft: held keys stop this far from a wall (clear of a stoop's steps and railings; nearer, a window fills the view)
+const SIDE = 2.5;                // ft: the walked point keeps within this of the centreline, side to side (round a corner it no longer cuts to the kerb)
+const KEEP = 8;                  // ft: walking a main street on a phone, the eye keeps this far right of the centreline
+const ROOF = {range: 260, angle: 38 * RAD, near: 110, far: 750, low: 16 * RAD, high: 80 * RAD}; // the Rooftops view, as in Cambridge
 const KEYS = {KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
   ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", KeyQ: "q", KeyE: "e"};
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -62,6 +70,9 @@ export function createMovement(ctx) {
   let pos = null, foot = [0, 0], auto = false, pendingTurn = null, snapWanted = null;
   let line = null, lineHeading = null; // the smoothed walked point on a street, and the heading Walk steers by
   let pace = readPace(), lastStreet = null, captureOn = false, holding = 0;
+  let roof = readView() === "roof", range = ROOF.range, angle = ROOF.angle, riding = false, keep = null, kept = false;
+  state.pace = pace;
+  state.view = roof ? "roof" : "street";
 
   function readPace() {
     try {
@@ -69,6 +80,14 @@ export function createMovement(ctx) {
       return p === "stroll" ? "stroll" : p === "2" || p === "4" ? Number(p) : 1;
     } catch {
       return 1;
+    }
+  }
+
+  function readView() {
+    try {
+      return new URLSearchParams(location.search).get("view");
+    } catch {
+      return null;
     }
   }
 
@@ -132,6 +151,8 @@ export function createMovement(ctx) {
   function onLine() {
     line = null;
     lineHeading = null;
+    keep = null;
+    kept = false;
   }
   const heading = () => ({dx: Math.sin(yaw), dy: Math.cos(yaw)});
   function rail(x, y) {
@@ -167,6 +188,7 @@ export function createMovement(ctx) {
   // Exactly here (an address with coordinates, the capture views, the hash).
   function goTo(x, y, h) {
     clearTurn();
+    ctx.emit("jump");
     setWalking(false);
     // A named place with a chosen opening view (views.mjs) stands there, on its street, facing its way.
     const v = state.place ? placeView(x, y, state.place) : null;
@@ -236,6 +258,7 @@ export function createMovement(ctx) {
   // A point on the map: the nearest street to it, facing along the way you were looking.
   function goStreet(x, y) {
     clearTurn();
+    ctx.emit("jump");
     setWalking(false);
     const road = rail(x, y);
     if (!road) return goTo(x, y, yaw / RAD);
@@ -249,6 +272,7 @@ export function createMovement(ctx) {
   // An address: the nearest street, turned to face the parcel's label point.
   function goAddress(x, y) {
     clearTurn();
+    ctx.emit("jump");
     setWalking(false);
     const n = nav();
     const road = n ? n.nearest(x, y) : null;
@@ -272,14 +296,34 @@ export function createMovement(ctx) {
     if (on && !pos) return;
     if (on === auto) return;
     auto = on;
+    if (!on && riding) setRiding(false);
     ctx.emit("walking", on);
   }
+  // Bike: ride the street at 12 mph (the pace multiplies it, as it does Walk) at a cyclist's eye height.
+  function setRiding(on) {
+    if (on === riding) return;
+    riding = on;
+    ctx.emit("riding", on);
+    if (on) setWalking(true);
+    if (on && !auto) {
+      riding = false;
+      ctx.emit("riding", false);
+    }
+  }
+  const rate = () => riding ? CRUISE_SPEED * (pace === "stroll" ? 1 : pace) : walkRate({pace, light: ""}, 0);
+  // Street or Rooftops.
+  function setView(v) {
+    const on = v === "roof";
+    if (on === roof) return;
+    roof = on;
+    if (on && document.pointerLockElement === el) document.exitPointerLock();
+    state.view = on ? "roof" : "street";
+    ctx.save();
+    ctx.emit("view", on ? "roof" : "street");
+  }
   function setPace(p) {
-    pace = p;
-    const url = new URL(location.href);
-    if (p === 1) url.searchParams.delete("pace");
-    else url.searchParams.set("pace", p);
-    history.replaceState(null, "", url);
+    pace = state.pace = p;
+    ctx.save();
     ctx.emit("pace", p);
   }
   function clearTurn() {
@@ -324,6 +368,15 @@ export function createMovement(ctx) {
         const from = line || [prev.x, prev.y];
         const k = 1 - Math.exp(-moved / TRAIL);
         line = [from[0] + (now.x - from[0]) * k, from[1] + (now.y - from[1]) * k];
+        // Side to side, no more than SIDE feet off the centreline: past a corner the trailing point
+        // would otherwise cut across toward the inside kerb.
+        if (now.dx || now.dy) {
+          const nx = now.dy, ny = -now.dx, side = (line[0] - now.x) * nx + (line[1] - now.y) * ny;
+          if (Math.abs(side) > SIDE) {
+            const cut = side - Math.sign(side) * SIDE;
+            line = [line[0] - nx * cut, line[1] - ny * cut];
+          }
+        }
       }
     }
     const next = at();
@@ -385,7 +438,24 @@ export function createMovement(ctx) {
   const api = {
     goTo, goStreet, goPlace, goAddress, setWalking, setPace,
     walking: () => auto,
+    riding: () => riding,
+    setRiding,
+    view: () => roof ? "roof" : "street",
+    setView,
+    toggleRide() {
+      if (riding) return setWalking(false);
+      if (!auto && pos && !foot) {
+        const s = at();
+        if (Math.cos(ang(s.dx, s.dy) - yaw) < Math.cos(1.1)) turnToPath();
+      }
+      setRiding(true);
+    },
     toggleWalk() {
+      if (riding) {
+        riding = false;
+        ctx.emit("riding", false);
+        if (auto) return;
+      }
       if (!auto && pos && !foot) {
         const s = at();
         if (Math.cos(ang(s.dx, s.dy) - yaw) < Math.cos(1.1)) turnToPath();
@@ -498,10 +568,10 @@ export function createMovement(ctx) {
       setWalking(false);
       return;
     }
-    if (captureOn && e.pointerType === "mouse" && e.button === 0 && el.requestPointerLock) {
+    if (captureOn && !roof && e.pointerType === "mouse" && e.button === 0 && el.requestPointerLock) {
       el.requestPointerLock();
     }
-    drag = {x: e.clientX, y: e.clientY, yaw, tilt, moved: false};
+    drag = {x: e.clientX, y: e.clientY, yaw, tilt, angle, moved: false};
   });
   el.addEventListener("pointermove", e => {
     if (document.pointerLockElement === el) {
@@ -517,15 +587,18 @@ export function createMovement(ctx) {
       const [a, b] = [...touches.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       const feet = Math.max(-12, Math.min(12, (d - pinch) * 0.12));
+      if (roof) zoom(d / pinch);
+      else if (feet) roam(bearing(new Set(["w"]), yaw), feet);
       pinch = d;
-      if (feet) roam(bearing(new Set(["w"]), yaw), feet);
       return;
     }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 5) drag.moved = true;
     yaw = shownYaw = drag.yaw - dx * 0.005;
-    tilt = shownTilt = Math.min(1.32, Math.max(-1.05, drag.tilt + dy * 0.004));
+    // From the rooftops, dragging down looks more steeply down, as in Cambridge.
+    if (roof) angle = Math.min(ROOF.high, Math.max(ROOF.low, drag.angle + dy * 0.004));
+    else tilt = shownTilt = Math.min(1.32, Math.max(-1.05, drag.tilt + dy * 0.004));
     ease = 0;
   });
   const up = e => {
@@ -543,8 +616,13 @@ export function createMovement(ctx) {
     e.preventDefault();
     setWalking(false);
     const feet = Math.max(-24, Math.min(24, -e.deltaY * 0.065));
-    roam(bearing(new Set(["w"]), yaw), feet);
+    if (roof) zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.004));
+    else roam(bearing(new Set(["w"]), yaw), feet);
   }, {passive: false});
+  // Nearer (k > 1) or further from the walker in the Rooftops view.
+  function zoom(k) {
+    range = Math.min(ROOF.far, Math.max(ROOF.near, range / k));
+  }
 
   // ---------- each frame ----------
 
@@ -553,18 +631,38 @@ export function createMovement(ctx) {
     if (held.has("ArrowRight") || held.has("e")) yaw += 1.25 * dt;
     if (held.has("ArrowLeft") || held.has("q") || held.has("ArrowRight") || held.has("e")) shownYaw = yaw;
     const dir = bearing(held, yaw);
-    if (dir) roam(dir, dt * walkRate({pace, light: ""}, 0) * (held.has("Shift") ? 3 : 1));
-    else if (auto) step(dt * walkRate({pace, light: ""}, 0));
+    // From the rooftops held keys cover ground three times as fast: a block a few seconds.
+    if (dir) roam(dir, dt * walkRate({pace, light: ""}, 0) * (held.has("Shift") ? 3 : 1) * (roof ? 3 : 1));
+    else if (auto) step(dt * rate());
     else if (holding) step(holding * dt * walkRate({pace, light: ""}, 0));
     // The view eases round corners and after a jump; dragging sets it at once.
     const k = ease > 0 ? 1 - Math.exp(-dt / Math.max(0.05, ease / 3)) : 1;
     shownYaw += wrap(yaw - shownYaw) * k;
     shownTilt += (tilt - shownTilt) * k;
     if (Math.abs(wrap(yaw - shownYaw)) < 1e-4 && Math.abs(tilt - shownTilt) < 1e-4) ease = 0;
-    const s = at();
-    camera.position.set(s.x, ctx.data.terrain.surface(s.x, s.y) + EYE_FT, -s.y);
-    camera.rotation.y = -shownYaw;
-    camera.rotation.x = shownTilt;
+    const s = at(), ground = ctx.data.terrain.surface(s.x, s.y);
+    if (roof) {
+      // Behind and above the walker, looking down at a point 15 ft over the walker's ground
+      // (viewer/walk.js); never lower than 30 ft over a hill behind.
+      const hor = range * Math.cos(angle), fx = Math.sin(shownYaw), fy = Math.cos(shownYaw);
+      const x = s.x - fx * hor, y = s.y - fy * hor, level = ground + 15;
+      const z = Math.max(level + range * Math.sin(angle), ctx.data.terrain.surface(x, y) + 30);
+      camera.position.set(x, z, -y);
+      camera.rotation.y = -shownYaw;
+      camera.rotation.x = -Math.atan2(z - level, hor);
+    } else {
+      // A phone's narrow frame, on the centreline of a wide main street, is mostly asphalt: once walking,
+      // keep to the right, nearer one row of fronts (eased in and out; the walked line stays on the centre,
+      // and an opening view stands where views.mjs puts it until Walk or Bike starts).
+      kept = kept || auto;
+      const n = nav(), major = n && pos && !foot && ctx.phone() && innerHeight > innerWidth && ctx.data.streets.paths[pos.i]?.[2];
+      const want = kept && major && (s.dx || s.dy) ? KEEP : 0;
+      keep = keep === null ? want : keep + (want - keep) * (1 - Math.exp(-dt * 1.5));
+      const ex = s.x + (s.dy || 0) * keep, ey = s.y - (s.dx || 0) * keep;
+      camera.position.set(ex, ctx.data.terrain.surface(ex, ey) + (riding ? BIKE_EYE_HEIGHT : EYE_FT), -ey);
+      camera.rotation.y = -shownYaw;
+      camera.rotation.x = shownTilt;
+    }
     const h = ((yaw / RAD) % 360 + 360) % 360;
     if (Math.abs(h - state.heading) > 0.05) {
       state.heading = h;
