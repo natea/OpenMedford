@@ -69,10 +69,15 @@ async function check(browser, phone) {
     let mesh;
     W.scene.traverse(o => o.userData.treeRanges && !o.material.alphaTest && (mesh = o));
     const p = mesh.geometry.attributes.position, r = mesh.geometry.index, el = W.ctx.renderer.domElement.getBoundingClientRect();
-    // The first wood face of the nearest tree whose trunk is in front of the camera and not hidden.
+    // The first wood face of the nearest tree whose trunk is in front of the camera and not hidden
+    // (round 3: checked with a ray, since a shop front can stand between the walker and a tree).
+    const ray = new T.Raycaster();
     for (let k = 0; k < mesh.userData.treeRanges.length; k += 3) {
       v.fromBufferAttribute(p, r.getX(mesh.userData.treeRanges[k] * 3 + 6)).project(W.camera);
-      if (Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9 && v.z < 1) return [el.left + (v.x + 1) / 2 * el.width, el.top + (1 - v.y) / 2 * el.height];
+      if (!(Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9 && v.z < 1)) continue;
+      ray.setFromCamera(new T.Vector2(v.x, v.y), W.camera);
+      const h = ray.intersectObjects(W.ctx.world.children, true).find(h => h.object.visible !== false);
+      if (h && h.object.userData.kind === "trees") return [el.left + (v.x + 1) / 2 * el.width, el.top + (1 - v.y) / 2 * el.height];
     }
     return null;
   });
