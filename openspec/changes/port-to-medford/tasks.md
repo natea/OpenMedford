@@ -29,18 +29,18 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 3. Map-first slice (parallel lanes after 2.8)
 
-- [ ] 3.1 Add the Medford profile: snapshot id, local origin, bounds, the MassGIS town boundary for Medford fetched and registered as a source, sources from the audit, field maps; verify the loader test passes and Cambridge outputs are unchanged
-- [ ] 3.2 Add build-time reprojection from EPSG 26986 to EPSG 2249 with pyproj pinned in `requirements.txt`; verify sampled vertices agree with the publisher's EPSG 2249 output within 0.01 ft
-- [ ] 3.3 Parcels lane: build `data/medford/parcels.csv` with identity, two area measures and flags; verify row count equals the registered source count and a test covers duplicate and repaired rows
-- [ ] 3.4 Buildings lane: build the Medford footprint table with snapshot and row identity, height basis and null heights; verify the row count, the id, type and height match against source rows, and a rejected cross-snapshot query
-- [ ] 3.5 Overlaps lane: build Medford building and parcel overlaps; verify a structure crossing two parcels lists both
-- [ ] 3.6 Atlas lane: build the Medford flat-topped atlas; verify it opens from a local file with networking disabled and draws structures
+- [x] 3.1 Add the Medford profile: snapshot id, local origin, bounds, the MassGIS town boundary for Medford fetched and registered as a source, sources from the audit, field maps; verify the loader test passes and Cambridge outputs are unchanged
+- [x] 3.2 Add build-time reprojection from EPSG 26986 to EPSG 2249 with pyproj pinned in `requirements.txt`; verify sampled vertices agree with the publisher's EPSG 2249 output within 0.01 ft
+- [x] 3.3 Parcels lane: build `data/medford/parcels.csv` with identity, two area measures and flags; verify row count equals the registered source count and a test covers duplicate and repaired rows
+- [x] 3.4 Buildings lane: build the Medford footprint table with snapshot and row identity, height basis and null heights; verify the row count, the id, type and height match against source rows, and a rejected cross-snapshot query
+- [x] 3.5 Overlaps lane: build Medford building and parcel overlaps; verify a structure crossing two parcels lists both
+- [x] 3.6 Atlas lane: build the Medford flat-topped atlas; verify it opens from a local file with networking disabled and draws structures
 - [ ] 3.7 Map lane: build the Medford parcel map with address and identifier search and shareable selection; verify with a browser check on desktop and phone sizes
 - [ ] 3.8 Hide tools with no Medford data (shadow, envelopes, Every Lot, tours, journey); verify none is linked from the Medford pages
 - [ ] 3.9 Write `data/medford/README.md` and a Medford section of BASELINE.md with dates, counts and limits; verify every count is produced by a command in the text
 - [ ] 3.10 Review gate: serve locally and report screenshots, counts and known gaps; verify the owner has reviewed it
 - [x] 3.11 City layers lane (owner decision 2026-12-27: use the City's public GIS layers now): take one dated snapshot of the City's public ArcGIS layers named in `docs/medford/city-gis.md` (structure outlines with `HEIGHT` and `ELEV`, address points, sidewalks, driveways, road centerlines, pavement paint, `Zoning_2025` and the planned development districts, open space, parks and recreation, trails, historic districts, tree inventory and yearly plantings) into `sources/medford/city-gis/data/` with a checksum and register row for each, never fetching the excluded layers (tree requests, service lines, rodent concerns, the consultant climate layers) or any sale price or sale date field; verify each saved layer's row count equals the live count taken at the same time
-- [ ] 3.12 City heights lane: join the City structure outlines typed BUILDING to the MassGIS structures and carry `HEIGHT` into the Medford footprint table as `height_ft` with `height_basis` "City of Medford GIS, method and date not stated, reuse terms unconfirmed", leaving unmatched structures null; verify the match rate is reported and a sample of 20 joins is listed with both ids
+- [x] 3.12 City heights lane: join the City structure outlines typed BUILDING to the MassGIS structures and carry `HEIGHT` into the Medford footprint table as `height_ft` with `height_basis` "City of Medford GIS, method and date not stated, reuse terms unconfirmed", leaving unmatched structures null; verify the match rate is reported and a sample of 20 joins is listed with both ids
 
 ## 4. Streets and Walk (parallel lanes after 3.10)
 
@@ -58,8 +58,8 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 5. Roofs and heights from LiDAR (spike)
 
-- [ ] 5.1 Derive heights and roof shapes for one Medford block from the 2021 state LiDAR and compare with the OpenStreetMap height tags in that block, since MassGIS publishes no heights (and with the City `HEIGHT` field only if the City has confirmed reuse); verify with a written error table in `docs/medford/lidar-spike.md`
-- [ ] 5.2 Write a separate OpenSpec change for citywide roofs based on the spike; verify `openspec validate` passes on it
+- [x] 5.1 Derive heights and roof shapes for one Medford block from the 2021 state LiDAR and compare with the OpenStreetMap height tags in that block, since MassGIS publishes no heights (and with the City `HEIGHT` field only if the City has confirmed reuse); verify with a written error table in `docs/medford/lidar-spike.md`
+- [x] 5.2 Write a separate OpenSpec change for citywide roofs based on the spike; verify `openspec validate` passes on it
 
 ## 6. Zoning tools (spike, gated on the City's zoning map)
 
@@ -70,7 +70,7 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 - [x] 7.1 Write a Medford contributor guide and evidence template covering Medford Square, Tufts, the Mystic and West Medford; verify a sample evidence record passes `python3 evidence/check.py`
 - [x] 7.2 Survey the Medford Public Library local history archive (maps and atlases, photographs, directories from 1869), Digital Commonwealth and the Medford Historical Register for dated sources, recording collection, item URL, date and reuse terms in `docs/medford/history-sources.md`; verify each row cites a page a reader can open
-- [ ] 7.3 Write one sample place study with dated public sources as the pattern for later changes; verify every factual claim has a source, date and limit
+- [x] 7.3 Write one sample place study with dated public sources as the pattern for later changes; verify every factual claim has a source, date and limit
 
 ## Workflow follow-up
 
