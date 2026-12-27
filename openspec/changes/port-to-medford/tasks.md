@@ -63,8 +63,8 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 6. Zoning tools (spike, gated on the City's zoning map)
 
-- [ ] 6.1 Record the current Medford ordinance edition, effective date and whether a zoning map file has been obtained in `docs/medford/zoning-status.md`; list what is held (the owner-supplied June 2024 city-wide analysis maps by Innes Associates in `sources/medford/zoning/`, which show the districts before the later amendments and are not the adopted map, and the City's public `Zoning` and `Zoning_2025` layers, reuse unconfirmed) and what is still missing (the ordinance text in force and the adopted map as data); verify each fact cites its source
-- [ ] 6.2 If a map file exists, write a separate OpenSpec change for one-block zoning interpretation; verify `openspec validate` passes on it, otherwise record the block as waiting on the City
+- [x] 6.1 Record the current Medford ordinance edition, effective date and whether a zoning map file has been obtained in `docs/medford/zoning-status.md`; list what is held (the owner-supplied June 2024 city-wide analysis maps by Innes Associates in `sources/medford/zoning/`, which show the districts before the later amendments and are not the adopted map, and the City's public `Zoning` and `Zoning_2025` layers, reuse unconfirmed) and what is still missing (the ordinance text in force and the adopted map as data); verify each fact cites its source
+- [x] 6.2 If a map file exists, write a separate OpenSpec change for one-block zoning interpretation; verify `openspec validate` passes on it, otherwise record the block as waiting on the City
 
 ## 7. Local character (ongoing)
 
