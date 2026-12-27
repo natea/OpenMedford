@@ -11,6 +11,7 @@ import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeInde
   tilesNear, treeRecords, writeState} from "./src/geo.mjs";
 import {aprons, crossingPaint, rampPanels} from "./src/streets.mjs"; // [ground r2]
 import {cutConvex, lanePaint, offRoad, ringArea, strip} from "./src/streets.mjs"; // [ground r3]
+import {aprons as apronsR4, stopBars} from "./src/streets.mjs"; // [ground r4]
 import {edgeGrid, fitRoad, kerbLines, paintMarkings, pairedLines, polygonsOf, streetGraph, streetSection, surfaceKind, walkKinds,
   widen} from "./src/streets.mjs";
 import {viewerTerrain} from "./src/data.mjs";
@@ -351,7 +352,7 @@ test("roads reach the kerb, paint takes its kind of width and the finish is labe
   // No kerb within reach: the class default.
   const lone = fitRoad([0, 0, 1000, 0], 24, edgeGrid([]));
   assert.equal(Math.max(...lone[0][0].filter((v, i) => i % 2 === 1)), 120);
-  // Paint widths: crosswalk bars 1.5 ft, long crosswalk edges 6 in, a double centre line yellow.
+  // Paint widths: crosswalk bars 2 ft, long crosswalk edges 1 ft [ground r4], a double centre line yellow.
   const feature = (Type, g) => ({p: {Type}, g: [g]});
   const p = paintMarkings([feature("CROSSWALK", [0, 0, 0, 110]), feature("CROSSWALK", [0, 0, 300, 0]),
     feature("ROAD", [0, 500, 2000, 500]), feature("ROAD", [0, 508, 2000, 508]), feature("ROAD", [0, 900, 2000, 900])]);
@@ -359,7 +360,7 @@ test("roads reach the kerb, paint takes its kind of width and the finish is labe
     const r = q[0];
     return Math.round(Math.hypot(r[2] - r[0], r[3] - r[1]));
   };
-  assert.deepEqual(p.polys.map(width), [15, 5, 5, 5, 5]);
+  assert.deepEqual(p.polys.map(width), [20, 10, 5, 5, 5]); // [ground r4]
   assert.deepEqual(p.paint, [0, 0, 1, 1, 0]);
   assert.ok(p.pads.length === p.polys.length, "asphalt under every line");
   assert.deepEqual(pairedLines([[0, 0, 100, 0], [0, 400, 100, 400]]), [0, 0]);
@@ -408,8 +409,10 @@ test("sidewalks carry across City driveways; mapped crossings get paint and kerb
   const way = tags => ({kind: "line", tags, g: [[0, -300, 0, 300]]});
   assert.ok(crossingPaint([way({crossing: "marked", "crossing:markings": "zebra"})], [], across).polys.length >= 4);
   assert.equal(crossingPaint([way({crossing: "unmarked"})], [], across).polys.length, 0);
-  assert.equal(crossingPaint([way({crossing: "marked"})], [{p: {Type: "CROSSWALK"}, g: [[0, -100, 0, 100]]}], across).polys.length, 0,
-    "the City paint is the record where it exists");
+  // [ground r4] Lead ruling: a marked OSM crossing is painted full width even where the City maps thin
+  // crosswalk lines; those lines inside its footprint give way to it.
+  const bold = crossingPaint([way({crossing: "marked"})], [{p: {Type: "CROSSWALK"}, g: [[0, -100, 0, 100]]}], across);
+  assert.ok(bold.polys.length >= 4 && bold.clears(0, 0) && !bold.clears(300, 0), "full-width crossing; City lines inside give way");
   // A ramp panel lies on the walk side of the kerb where a crossing ends.
   const walk = edgeGrid([[[-500, 150, 500, 150, 500, 250, -500, 250]]]);
   const ramp = rampPanels([[-500, 150, 500, 150]], [[0, 160]], across, walk);
@@ -806,6 +809,33 @@ test("parcel lawn is cut back from the carriageway; lane paint only where OpenSt
   const city = [{kind: "line", p: {Type: "ROAD"}, g: [0, 30, 4000, 30]}];
   assert.equal(lanePaint([main], city, []).polys.length, 0, "the City's own road paint wins");
   const sect = streetSection(rawLayers(), []);
-  assert.match(sect.illustration.lanes, /OpenStreetMap lane tags, not surveyed/);
+  assert.match(sect.illustration.lanes, /OpenStreetMap lane and cycleway tags, not surveyed/ /* [ground r4] */);
   assert.ok(sect.laneMarks > 0 && sect.laneMarks < sect.markings.length);
+});
+
+// [ground r4]
+test("stop bars only at mapped signals; bike lanes only from cycleway tags; driveway flares", () => {
+  // A crossing 10 ft wide across a two-way street running east, a junction 40 ft east of it.
+  const street = {kind: "line", tags: {highway: "tertiary"}, g: [[-1000, 0, 400, 0, 1000, 0]]};
+  const side = {kind: "line", tags: {highway: "residential"}, g: [[400, 0, 400, 600]]};
+  const rect = {x: 0, y: 0, ux: 0, uy: 1, half: 200, wide: 65};
+  assert.equal(stopBars([], [street, side], [rect]).length, 0, "no signal, no stop bar");
+  const bars = stopBars([[400, 0]], [street, side], [rect]);
+  assert.equal(bars.length, 1, "one bar, on the approach toward the junction");
+  const xs = bars[0][0].filter((v, i) => i % 2 === 0), ys = bars[0][0].filter((v, i) => i % 2 === 1);
+  assert.ok(Math.max(...xs) < -50, "before the crossing, away from the junction");
+  assert.ok(Math.min(...ys) < 0 && Math.max(...ys) <= 0, "across the eastbound (right-hand) lanes only");
+  // Oneway westbound: traffic heading east is absent, so no bar.
+  const west = {...street, tags: {highway: "tertiary", oneway: "-1"}};
+  assert.equal(stopBars([[400, 0]], [west, side], [rect]).length, 0);
+  // Bike lane lines from cycleway=lane only.
+  const road = tags => ({kind: "line", tags: {highway: "secondary", width: "16", ...tags}, g: [[0, 0, 3000, 0]]});
+  assert.equal(lanePaint([road({})], [], []).polys.length, 0);
+  assert.ok(lanePaint([road({"cycleway:right": "lane"})], [], []).polys.length > 0);
+  assert.equal(lanePaint([road({cycleway: "shared_lane"})], [], []).polys.length, 0);
+  // A driveway flare: the apron's kerb-side 3 ft slopes, the rest stays level.
+  const walksTwo = [[[0, 100, 500, 100, 500, 250, 0, 250]], [[600, 100, 1100, 100, 1100, 250, 600, 250]]];
+  const a = apronsR4(walksTwo, edgeGrid([[[480, 60, 620, 60, 620, 400, 480, 400]]]), {edge: (x, y) => y - 100});
+  assert.equal(a.slopes.length, 1);
+  assert.ok(Math.min(...a.polys[0][0].filter((v, i) => i % 2 === 1)) >= 129 && Math.max(...a.slopes[0].d) <= 30);
 });
