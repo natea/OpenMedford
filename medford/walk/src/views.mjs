@@ -12,9 +12,11 @@
 
 export const VIEWS = {
   // High Street, west of the square, looking east along the shop fronts into the square. A portrait
-  // screen is narrow and tall, so it turns toward the shop fronts on the right and looks level rather
-  // than 5 degrees up, to fill the frame with the fronts instead of sky.
-  "medford-square": {x: -1720, y: -224, heading: 108, portrait: 142, portraitTilt: 0, street: "High Street"},
+  // screen is narrow and tall, so it looks level rather than 5 degrees up, and turns a little right
+  // (113) [integration r3]: the shop fronts on both sides of High Street and the City's recorded ginkgo
+  // (127 ft, bearing 96) and red maple (202 ft, bearing 100) ahead stay in the frame. Facing the
+  // fronts on the right alone (142) showed no recorded tree.
+  "medford-square": {x: -1720, y: -224, heading: 108, portrait: 113, portraitTilt: 0, street: "High Street"},
   // Mystic Valley Parkway on the east shore, looking west over the Lower Mystic Lake.
   "mystic-lakes": {x: -11303, y: 5322, heading: 265, street: "Mystic Valley Parkway"},
   // College Avenue beside the campus, looking north up the avenue.
