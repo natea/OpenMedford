@@ -81,7 +81,24 @@ function lightMenu(current, choose) {
   return select;
 }
 
-export const TUNE = {offset: [225, 100, 175], strength: 3.1, fill: 1.0, haze: 0xd5e0e9};
+// cool and warm replace the spring mood's near-neutral wall multipliers (viewer/architecture.js
+// setMood): shade leans slate blue and sits clearly below the sunlit side. high and humidity set the
+// street dome's zenith and milkiness.
+export const TUNE = {offset: [225, 100, 175], strength: 3.1, fill: 1.0, haze: 0xd5e0e9,
+  cool: [0.74, 0.84, 1.02], warm: [1.12, 1.04, 0.9], high: 0x4f90cc, humidity: 0.32};
+
+// The street dome's cirrus veil (viewer/river-daylight.mjs) streaks the whole sky. On this page it is
+// kept to the sun's side of the sky, where it reads as glare, and the blue comes back elsewhere.
+const VEIL = "col=mix(col,daylight,veil*air*.32);", GLOW = "float lobe=.24*pow(mu,24.)",
+  FORWARD = "col+=daylight*(.128+.119*humidity)*forward;";
+function sunsideVeil(material) {
+  if (material.userData.sunsideVeil || !material.fragmentShader?.includes(VEIL) || !material.fragmentShader.includes(GLOW) || !material.fragmentShader.includes(FORWARD)) return;
+  // The wide glow round the sun is halved too, so a view toward the sun holds the road and shopfronts.
+  material.fragmentShader = material.fragmentShader.replace(VEIL, "col=mix(col,daylight,veil*air*.32*(.12+.88*pow(mu,6.)));")
+    .replace(GLOW, "float lobe=.11*pow(mu,24.)").replace(FORWARD, "col+=daylight*(.128+.119*humidity)*.45*forward;");
+  material.userData.sunsideVeil = true;
+  material.needsUpdate = true;
+}
 
 export function createLight(ctx) {
   const {THREE, scene, renderer, camera} = ctx;
@@ -165,6 +182,8 @@ export function createLight(ctx) {
         fog.color.setHex(tune.haze);
         lighting.windowSky.towardSun.value.fromArray(tune.offset).normalize();
         art.sun.value.copy(lighting.windowSky.towardSun.value);
+        art.cool.value.setRGB(...tune.cool);
+        art.warm.value.setRGB(...tune.warm);
       }
       if (ctx.phone()) {
         lighting.windowSky.lite.value = true;
@@ -191,6 +210,12 @@ export function createLight(ctx) {
     if (menu) menu.disabled = !illustrated;
     // The street dome with clouds, as on Cambridge streets; Geometry keeps the plain background.
     lighting.corridor(illustrated);
+    const u = dome.material.uniforms;
+    if (illustrated && tune && u?.humidity) {
+      sunsideVeil(dome.material);
+      u.high.value.setHex(tune.high);
+      u.humidity.value = tune.humidity;
+    }
     art.on.value = illustrated ? 1 : 0;
     post = illustrated;
     canvas.classList.toggle("film", illustrated);
