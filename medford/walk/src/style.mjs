@@ -109,7 +109,10 @@ const ILLUSTRATED = {
   },
   illustrations: ["sky and clouds", "sunlight and shadows", "ground colour", "surface colours and textures", "street widths",
     "kerb lines and height", "paint line width", "wall colours", "roof edge band", "window rhythm", "signal posts",
-    "tree canopies"],
+    // --- green.mjs (trees): what of a tree is drawn rather than recorded ---
+    "tree height, branches and leaves (the City records each tree's place, trunk diameter and species)",
+    "tree pits", "shrubs along park edges"],
+    // --- end green.mjs ---
   fog: [700, 2000],
   light: {hemi: 1.9, sun: 2.2},
 };

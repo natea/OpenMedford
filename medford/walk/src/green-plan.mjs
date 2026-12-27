@@ -177,22 +177,113 @@ export function mergeBatches(parts) {
 }
 
 /**
- * Seat each tree on the ground as one rigid piece: every vertex of a tree's faces rises by the ground
- * height at that tree's trunk, so a crown on a slope is not sheared. `base(record)` gives the height.
- * Vertices outside any range (shrubs) rise by the ground under themselves via `under(x, z)`.
+ * The illustrative scale of a tree against viewer/green.js, which draws every trunk under 8 in as a
+ * 4 in trunk with a 7.4 ft crown above 14.5 ft of bare stem. A young street tree is smaller: 2 in draws
+ * at 0.55 (about 16 ft tall), 4 in at 0.7, 8 in and over at full size. Scaling the whole tree keeps the
+ * recorded trunk diameter (a 2 in tree's drawn trunk is then about 2 in across).
  */
-export function seat(batch, base, under) {
+export function youngScale(dbh) {
+  return Math.min(1, Math.max(0.5, 0.4 + 0.075 * dbh));
+}
+
+/**
+ * Seat each tree on the ground as one rigid piece: every vertex of a tree's faces is scaled about the
+ * trunk by `place(record).s` and rises by the ground height at the trunk, `place(record).y`, so a crown
+ * on a slope is not sheared. Vertices outside any range (shrubs, painted shade) rise by the ground under
+ * themselves, `under(x, z)`.
+ */
+export function seat(batch, place, under) {
   if (!batch) return;
-  const done = new Uint8Array(batch.pos.length / 3);
+  const done = new Uint8Array(batch.pos.length / 3), P = batch.pos;
   const r = batch.ranges || [];
   for (let k = 0; k < r.length; k += 3) {
-    const lift = base(r[k + 2]);
+    const {x, z, y, s} = place(r[k + 2]);
     for (let f = r[k] * 3; f < r[k + 1] * 3; f++) {
       const v = batch.ix[f];
       if (done[v]) continue;
       done[v] = 1;
-      batch.pos[3 * v + 1] += lift;
+      P[3 * v] = x + (P[3 * v] - x) * s;
+      P[3 * v + 1] = P[3 * v + 1] * s + y;
+      P[3 * v + 2] = z + (P[3 * v + 2] - z) * s;
     }
   }
-  for (let v = 0; v < done.length; v++) if (!done[v]) batch.pos[3 * v + 1] += under(batch.pos[3 * v], batch.pos[3 * v + 2]);
+  for (let v = 0; v < done.length; v++) if (!done[v]) P[3 * v + 1] += under(P[3 * v], P[3 * v + 2]);
+}
+
+// ---------- tree pits ----------
+
+function inRing(ring, x, y) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const xi = ring[i], yi = ring[i + 1], xj = ring[j], yj = ring[j + 1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Street graph lines (viewer/navigation.mjs paths, tenths) as segments on a grid, for nearestSegment. */
+export function segmentGrid(paths) {
+  const segs = [];
+  let reach = 0;
+  for (const p of paths) {
+    const l = p[1];
+    for (let i = 0; i + 3 < l.length; i += 2) {
+      const ax = l[i] / 10, ay = l[i + 1] / 10, bx = l[i + 2] / 10, by = l[i + 3] / 10;
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 1) continue;
+      reach = Math.max(reach, len / 2);
+      segs.push({x: (ax + bx) / 2, y: (ay + by) / 2, ax, ay, bx, by, len});
+    }
+  }
+  return {grid: gridOf(segs), reach};
+}
+/** The direction [ux, uy] of the street segment nearest (x, y) within r feet, or null. */
+export function nearestSegment(sg, x, y, r) {
+  let best = null, bd = r;
+  for (const s of around(sg.grid, x, y, r + sg.reach)) {
+    const dx = s.bx - s.ax, dy = s.by - s.ay;
+    const u = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / (s.len * s.len)));
+    const d = Math.hypot(s.ax + u * dx - x, s.ay + u * dy - y);
+    if (d < bd) [bd, best] = [d, [dx / s.len, dy / s.len]];
+  }
+  return best;
+}
+
+/**
+ * A planting pit for each tree that stands in a mapped sidewalk: the pit's long side follows the
+ * nearest edge of that sidewalk polygon (in practice the kerb or the property line). `walks` are
+ * polygons in tenths of a foot; `walkGrid` is gridOf over their boxes ({x, y, k} at each box centre,
+ * with `reach` the largest half-diagonal). Returns [x, y, ux, uy, length, width] in feet, where (ux, uy)
+ * is the long direction. Illustration: the City maps the tree, not the pit.
+ */
+export function treePits(trees, walks, walkGrid, reach, streets = null) {
+  const out = [];
+  for (const t of trees) {
+    const X = t.x * 10, Y = t.y * 10;
+    let best = null;
+    for (const c of around(walkGrid, t.x, t.y, reach)) {
+      const ring = Array.isArray(walks[c.k][0]) ? walks[c.k][0] : walks[c.k];
+      if (!inRing(ring, X, Y)) continue;
+      for (let i = 0; i < ring.length; i += 2) {
+        const j = (i + 2) % ring.length;
+        const ax = ring[i], ay = ring[i + 1], dx = ring[j] - ax, dy = ring[j + 1] - ay;
+        const l2 = dx * dx + dy * dy;
+        if (l2 < 150 * 150) continue; // a long edge: the kerb or the property line, not a corner cut
+        const u = Math.max(0, Math.min(1, ((X - ax) * dx + (Y - ay) * dy) / l2));
+        const d = Math.hypot(ax + u * dx - X, ay + u * dy - Y);
+        if (!best || d < best.d) best = {d, ux: dx / Math.sqrt(l2), uy: dy / Math.sqrt(l2)};
+      }
+      break;
+    }
+    if (!best) continue;
+    // The long side follows the street when one runs within 60 ft: sidewalk polygons are often cut at
+    // corners and driveways, the street line is not.
+    const street = streets ? nearestSegment(streets, t.x, t.y, 60) : null;
+    if (street) [best.ux, best.uy] = street;
+    // A pit fits the walk: no wider than twice the distance to the nearest edge, nor under 2.5 ft.
+    const width = Math.max(2.5, Math.min(4, (best.d / 10) * 2 - 0.3));
+    const length = t.dbh > 14 ? 7 : 5.5;
+    out.push([t.x, t.y, best.ux, best.uy, length, width]);
+  }
+  return out;
 }

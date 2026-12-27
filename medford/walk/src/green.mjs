@@ -16,18 +16,19 @@
 import {generateTreeSteps, greenery} from "../../../viewer/green.js";
 import {canopyLight} from "../../../viewer/avenue-verge.mjs";
 import {finishNow} from "../../../viewer/slices.mjs";
-import {BUDGET, STRIDE, chooseShrubs, chooseTrees, gridOf, mergeBatches, seat, treeTable} from "./green-plan.mjs";
+import {BUDGET, STRIDE, chooseShrubs, chooseTrees, gridOf, mergeBatches, seat, segmentGrid, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
 
 export const LABELS = {
   wood: "tree trunks and branches: trunk diameter as recorded, height and branching illustrated",
   leaves: "tree crowns: leaf cards in the recorded species' habit, illustrated",
   shade: "ground shade under trees, illustrated",
   shrubs: "shrubs along park edges, illustrated (no record maps them)",
+  pits: "planting pits where a recorded tree stands in a mapped sidewalk, illustrated",
 };
 
 export function createGreen(ctx) {
   const {THREE, data} = ctx;
-  let table = [], grid = null, boxes = null, block = null, job = null, stats = null, warmed = false;
+  let table = [], grid = null, boxes = null, walkGrid = null, walkReach = 0, streetGrid = null, block = null, job = null, stats = null, warmed = false;
   const budget = () => (ctx.phone() ? BUDGET.phone : BUDGET.desktop);
 
   function index() {
@@ -43,6 +44,81 @@ export function createGreen(ctx) {
       }
       return [l, r, s, n];
     });
+    streetGrid = segmentGrid((data.streets && data.streets.paths) || []);
+    const walks = (data.streets && data.streets.walks) || [];
+    walkReach = 0;
+    walkGrid = gridOf(walks.map((p, k) => {
+      const ring = Array.isArray(p[0]) ? p[0] : p;
+      let l = Infinity, r = -Infinity, s = Infinity, n = -Infinity;
+      for (let j = 0; j < ring.length; j += 2) {
+        l = Math.min(l, ring[j]); r = Math.max(r, ring[j]);
+        s = Math.min(s, ring[j + 1]); n = Math.max(n, ring[j + 1]);
+      }
+      walkReach = Math.max(walkReach, Math.hypot(r - l, n - s) / 20);
+      return {x: (l + r) / 20, y: (s + n) / 20, k};
+    }));
+  }
+
+  // Planting pits: a sheet of mulch inside a granite edging, just above the sidewalk (laid 0.39 ft up).
+  let mulch = null;
+  function mulchSheet() {
+    if (mulch || typeof document === "undefined") return mulch;
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d");
+    g.fillStyle = "#3b2c20";
+    g.fillRect(0, 0, 128, 128);
+    let a = 1234567;
+    const r = () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let i = 0; i < 900; i++) {
+      const l = 30 + r() * 70, w = 1 + r() * 3, h = 1 + r() * 1.5;
+      g.fillStyle = `rgb(${l + 18 | 0},${l * 0.78 | 0},${l * 0.55 | 0})`;
+      g.save();
+      g.translate(r() * 128, r() * 128);
+      g.rotate(r() * Math.PI);
+      g.fillRect(-w / 2, -h / 2, w, h);
+      g.restore();
+    }
+    mulch = new THREE.CanvasTexture(c);
+    mulch.colorSpace = THREE.SRGBColorSpace;
+    mulch.wrapS = mulch.wrapT = THREE.RepeatWrapping;
+    mulch.userData = {shared: true};
+    return mulch;
+  }
+  function pitMesh(pits) {
+    if (!pits.length) return null;
+    const pos = [], col = [], uv = [], ix = [], edge = [];
+    const soil = [1, 1, 1], rim = [3.1, 3.0, 2.85];
+    const quad = (x, y, ux, uy, l, w, h, c) => {
+      const i = pos.length / 3, vx = -uy, vy = ux, z = data.terrain.surface(x, y) + h;
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        pos.push(x + ux * a * l / 2 + vx * b * w / 2, z, -(y + uy * a * l / 2 + vy * b * w / 2));
+        uv.push((a * l) / 6, (b * w) / 6);
+        col.push(...c);
+      }
+      ix.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    };
+    for (const [x, y, ux, uy, l, w] of pits) {
+      quad(x, y, ux, uy, l, w, 0.415, soil);
+    }
+    const soilCount = ix.length;
+    for (const [x, y, ux, uy, l, w] of pits) quad(x, y, ux, uy, l + 0.6, w + 0.6, 0.405, rim);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(ix);
+    g.computeVertexNormals();
+    // Two groups: mulch, then the granite edging drawn untextured.
+    g.addGroup(0, soilCount, 0);
+    g.addGroup(soilCount, ix.length - soilCount, 1);
+    const flat = {side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2};
+    const m = new THREE.Mesh(g, [new THREE.MeshLambertMaterial({map: mulchSheet(), ...flat}),
+      new THREE.MeshLambertMaterial({color: 0x9a968e, ...flat})]);
+    m.name = "Tree pits";
+    m.receiveShadow = true;
+    m.userData.illustration = LABELS.pits;
+    return m;
   }
 
   function release(g) {
@@ -50,7 +126,7 @@ export function createGreen(ctx) {
     ctx.world.remove(g);
     g.traverse(o => {
       if (o.geometry) o.geometry.dispose();
-      if (o.material) o.material.dispose();
+      for (const m of [].concat(o.material || [])) m.dispose();
     });
   }
   function drop() {
@@ -91,7 +167,10 @@ export function createGreen(ctx) {
     const ground = (px, py) => data.terrain.surface(px, py);
     const trees = {wood: mergeBatches(parts.wood), leaves: mergeBatches(parts.leaves), shadows: mergeBatches(parts.shadows)};
     yield;
-    const base = record => ground(table[record].x, table[record].y);
+    const base = record => {
+      const t = table[record];
+      return {x: t.x, z: -t.y, y: ground(t.x, t.y), s: youngScale(t.dbh > 0 ? t.dbh : UNRECORDED_DBH)};
+    };
     seat(trees.wood, base, (px, pz) => ground(px, -pz));
     seat(trees.leaves, base, (px, pz) => ground(px, -pz));
     // Painted shade (no shadow map, as on a phone) lies just above the sidewalk, the highest paving.
@@ -139,9 +218,11 @@ export function createGreen(ctx) {
         g.add(m);
       }
     }
+    const pits = pitMesh(treePits(near.map(p => table[p[5]]), (data.streets && data.streets.walks) || [], walkGrid, walkReach, streetGrid));
+    if (pits) g.add(pits);
     yield;
     for (const m of g.children) if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
-    return {group: g, near: near.length, distant: distant.length, shrubs: shrubs.length, shadows: cast};
+    return {group: g, pits: pits ? pits.geometry.index.count / 12 : 0, near: near.length, distant: distant.length, shrubs: shrubs.length, shadows: cast};
   }
 
   // Leaf cards are alpha tested: a ray through the gaps between leaves goes on to what is behind.
@@ -214,7 +295,7 @@ export function createGreen(ctx) {
       ctx.world.add(r.value.group);
       if (old) release(old.group);
       job.work += performance.now() - t;
-      stats = {x: job.x, y: job.y, near: r.value.near, distant: r.value.distant, shrubs: r.value.shrubs, shadows: r.value.shadows,
+      stats = {x: job.x, y: job.y, pits: r.value.pits, near: r.value.near, distant: r.value.distant, shrubs: r.value.shrubs, shadows: r.value.shadows,
         wallMs: Math.round(performance.now() - job.t0), workMs: Math.round(job.work),
         triangles: r.value.group.children.reduce((a, m) => a + m.geometry.index.count / 3, 0)};
       job = null;
