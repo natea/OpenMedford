@@ -358,3 +358,95 @@ test("the street section's finish pieces hold the shapes the ground reads", () =
   assert.ok(lots.paved.length > 100 && lots.paved.every(id => typeof id === "string"));
   assert.match(lots.illustration, /illustration/);
 });
+// --- green.mjs (trees and greenery): green-plan.mjs, the pure part of the trees ---
+const green = await import("./src/green-plan.mjs");
+
+test("trees: the recorded species picks a crown habit, the record picks the size", () => {
+  assert.equal(green.habit("Maple, Norway"), "rounded");
+  assert.equal(green.habit("Pear, Callery"), "spire");
+  assert.equal(green.habit("Oak, Pin"), "spreading");
+  assert.equal(green.habit("Pine, Eastern White"), "cone");
+  assert.equal(green.habit("Zelkova, Japanese"), "vase");
+  assert.equal(green.habit("Planetree, London"), "plane");
+  assert.equal(green.habit("Honeylocust, Thornless"), "airy");
+  assert.equal(green.habit("Ginkgo"), "fan");
+  assert.equal(green.habit("Plum"), "compact");
+  assert.equal(green.habit("Tree, Unknown"), "");
+  assert.equal(green.habit(""), "");
+  assert.ok(green.youngScale(2) < green.youngScale(4) && green.youngScale(4) < green.youngScale(8));
+  assert.equal(green.youngScale(30), 1);
+  assert.equal(green.youngScale(0.5), 0.5);
+  if (!manifest.city) return;
+  const table = green.treeTable(treeRecords(gz(manifest.city.trees.path)));
+  assert.ok(table.length > 8000 && table.every(t => t.name !== undefined), "live trees only, with their names");
+  const known = table.filter(t => t.form).length / table.length;
+  assert.ok(known > 0.9, "most recorded species map to a habit: " + known.toFixed(3));
+});
+
+test("trees: distance budgets around the walker follow the Cambridge walk", () => {
+  if (!manifest.city) return;
+  const table = green.treeTable(treeRecords(gz(manifest.city.trees.path)));
+  const grid = green.gridOf(table);
+  const [x, y] = [-9106, 2144]; // a dense grove off Grove Street
+  for (const b of [green.BUDGET.desktop, green.BUDGET.phone]) {
+    const {near, distant} = green.chooseTrees(grid, x, y, b);
+    assert.equal(near.length, b.near);
+    assert.ok(distant.length <= b.distant && distant.length > 0);
+    const d = p => Math.hypot(p[0] - x, -p[1] - y);
+    assert.ok(Math.max(...near.map(d)) <= Math.min(...distant.map(d)) + 1e-9, "branched trees are the nearest");
+    assert.ok(Math.max(...distant.map(d)) <= b.reach);
+    for (const p of near) {
+      const t = table[p[5]];
+      assert.deepEqual([p[0], p[1], p[3], p[4]], [t.x, -t.y, false, t.form]);
+      assert.equal(p[2], t.dbh > 0 ? t.dbh : green.UNRECORDED_DBH, "the recorded diameter, or 11 in when none");
+    }
+  }
+});
+
+test("trees: generated a few at a time, merged into one batch and seated whole", {skip: !THREE && "three is not installed"}, async () => {
+  const {generateTreeSteps} = await import("../../viewer/green.js");
+  const {finishNow} = await import("../../viewer/slices.mjs");
+  const pts = [[10, -20, 2, false, "rounded", 0], [40, -20, 18, false, "spire", 1], [70, -20, 9, true, "cone", 2]];
+  const parts = pts.map(p => finishNow(generateTreeSteps(THREE, [p], 0, true)));
+  const all = finishNow(generateTreeSteps(THREE, pts, 0, true));
+  const wood = green.mergeBatches(parts.map(b => b.wood)), leaves = green.mergeBatches(parts.map(b => b.leaves));
+  assert.equal(wood.pos.length, all.wood.pos.length);
+  assert.equal(leaves.ix.length, all.leaves.ix.length);
+  assert.equal(leaves.crownOffset.length, leaves.pos.length);
+  assert.deepEqual([...leaves.ranges].filter((_, i) => i % 3 === 2), [0, 1, 2]);
+  const place = r => ({x: pts[r][0], z: pts[r][1], y: 100 + r, s: green.youngScale(pts[r][2])});
+  const before = Float32Array.from(wood.pos);
+  green.seat(wood, place, () => 0);
+  // The 2 in tree is drawn smaller and every tree stands on its own ground height.
+  const span = (pos, r) => {
+    let lo = Infinity, hi = -Infinity;
+    for (let f = wood.ranges[3 * r] * 3; f < wood.ranges[3 * r + 1] * 3; f++) {
+      const y = pos[3 * wood.ix[f] + 1];
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+    return [lo, hi];
+  };
+  const [lo0, hi0] = span(before, 0), [lo1, hi1] = span(wood.pos, 0);
+  assert.ok(Math.abs((hi1 - lo1) / (hi0 - lo0) - green.youngScale(2)) < 1e-3);
+  assert.ok(Math.abs(span(wood.pos, 1)[0] - (span(before, 1)[0] + 101)) < 1e-3);
+});
+
+test("trees: pits only where a tree stands in a mapped sidewalk; shrubs only on park edges", () => {
+  const walk = [[0, 0, 400, 0, 400, 60, 0, 60]]; // a 40 by 6 ft sidewalk, in tenths
+  const pits = green.treePits([{x: 10, y: 3, dbh: 6}, {x: 10, y: 30, dbh: 6}], walk, green.polygonGrid(walk));
+  assert.equal(pits.length, 1);
+  const [x, y, ux, uy, l, w] = pits[0];
+  assert.deepEqual([x, y, Math.abs(ux), Math.abs(uy)], [10, 3, 1, 0], "the long side follows the walk");
+  assert.ok(w <= 6 && w >= 2.5 && l > w);
+  const park = [[0, 0, 1000, 0, 1000, 1000, 0, 1000]]; // 100 ft square
+  const shrubs = green.chooseShrubs(park, 50, 50, green.BUDGET.desktop);
+  assert.ok(shrubs.length > 4);
+  for (const [, sx, sz] of shrubs) {
+    const sy = -sz;
+    assert.ok(sx > 0 && sx < 100 && sy > 0 && sy < 100, "inside the park");
+    assert.ok(Math.min(sx, sy, 100 - sx, 100 - sy) < 6, "along its edge");
+  }
+  assert.deepEqual(green.chooseShrubs([[0, 0, 100, 0, 100, 100, 0, 100]], 5, 5, green.BUDGET.desktop), [], "not on a 10 ft island");
+});
+// --- end green.mjs ---

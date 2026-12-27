@@ -114,7 +114,10 @@ const ILLUSTRATED = {
     "window bays and rhythm, glass and rooms",
     "doors and stoops", "shopfronts (only on a retail or mixed-use assessor record)",
     "height of a structure with none recorded, drawn from its parcel's assessor storeys", "signal posts",
-    "tree canopies"],
+    // --- green.mjs (trees): what of a tree is drawn rather than recorded ---
+    "tree height, branches and leaves (the City records each tree's place, trunk diameter and species)",
+    "tree pits", "shrubs along park edges"],
+    // --- end green.mjs ---
   fog: [700, 2000],
   light: {hemi: 1.9, sun: 2.2},
 };

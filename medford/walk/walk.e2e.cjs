@@ -59,6 +59,29 @@ async function check(browser, phone) {
   let s = await page.evaluate(() => window.medfordWalk.stats());
   assert.equal(s.mode, "illustrated");
   assert.ok(s.illustrations.length > 0, "illustrated mode labels its illustration");
+  // --- green.mjs (trees): branched trees stand at City records, labelled, and a tap shows the record ---
+  await page.waitForFunction(() => window.medfordWalk.stats().green && window.medfordWalk.stats().green.near > 0, null, {timeout: 60000});
+  s = await page.evaluate(() => window.medfordWalk.stats());
+  for (const want of [/tree trunks/, /tree crowns/])
+    assert.ok(s.illustrations.some(([, label]) => want.test(label)), "trees are labelled as illustration: " + want);
+  const tree = await page.evaluate(() => {
+    const W = window.medfordWalk, T = W.ctx.THREE, v = new T.Vector3();
+    let mesh;
+    W.scene.traverse(o => o.userData.treeRanges && !o.material.alphaTest && (mesh = o));
+    const p = mesh.geometry.attributes.position, r = mesh.geometry.index, el = W.ctx.renderer.domElement.getBoundingClientRect();
+    // The first wood face of the nearest tree whose trunk is in front of the camera and not hidden.
+    for (let k = 0; k < mesh.userData.treeRanges.length; k += 3) {
+      v.fromBufferAttribute(p, r.getX(mesh.userData.treeRanges[k] * 3 + 6)).project(W.camera);
+      if (Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9 && v.z < 1) return [el.left + (v.x + 1) / 2 * el.width, el.top + (1 - v.y) / 2 * el.height];
+    }
+    return null;
+  });
+  if (tree) {
+    await page.evaluate(([x, y]) => window.medfordWalk.ctx.emit("pick", {x, y}), tree);
+    const info = await page.locator("#info").innerText();
+    if (/tree inventory/.test(info)) assert.match(info, /Illustration: the height, branches and leaves are drawn/);
+  }
+  // --- end green.mjs ---
   await shot("illustrated");
 
   await page.goto(base + "?mode=geometry" + VIEW);
