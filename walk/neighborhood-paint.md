@@ -38,7 +38,7 @@ Street work since the survey can leave paint out of step with the current paveme
 
 ## Reproduce
 
-Run these checks from the repository root with the project Python requirements and Node 24. Omit `--check` to rebuild the supplement, then [rebuild Walk](../README.md#rebuild-the-snapshot).
+Run these checks from the repository root with the project Python requirements and Node 24. Omit `--check` to rebuild the supplement, then [rebuild Walk](../README-Cambridge.md#rebuild-the-snapshot).
 
 ```sh
 python3 walk/neighborhood-paint.py --check

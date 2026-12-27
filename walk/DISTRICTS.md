@@ -36,7 +36,7 @@ The source is the [December 23, 2026 snapshot](sites.dat), SHA-256 `0d7957915d24
 
 ## Review and rebuild
 
-Follow the [project setup](../README.md#rebuild-the-snapshot). From the repository root, rebuild the pages and run the offline suite.
+Follow the [project setup](../README-Cambridge.md#rebuild-the-snapshot). From the repository root, rebuild the pages and run the offline suite.
 
 ```sh
 python3 street_build.py

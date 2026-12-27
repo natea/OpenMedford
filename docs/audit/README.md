@@ -135,7 +135,7 @@ Four institutional permits had been presented as ordinary food storefronts. We e
 
 ## Recheck the evidence
 
-Use the [project setup](../../README.md#rebuild-the-snapshot) and [grid dependencies](../../grid/README.md#rebuild-and-verify). Offline checks include the exception ledger, depth graphic, report table, traffic graphic, selected footprint ledger and viewer tests. Run from the repository root.
+Use the [project setup](../../README-Cambridge.md#rebuild-the-snapshot) and [grid dependencies](../../grid/README.md#rebuild-and-verify). Offline checks include the exception ledger, depth graphic, report table, traffic graphic, selected footprint ledger and viewer tests. Run from the repository root.
 
 ```sh
 python3 check_project.py --viewer

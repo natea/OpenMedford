@@ -8,7 +8,7 @@ Cambridge published **321,390 motor vehicle movements and 5,541 bicycle movement
 
 ## Comparing intersections
 
-[Serve the checkout locally](../README.md#try-it-locally) and open [the replay](http://127.0.0.1:8000/central-traffic.html). Select the intersection name to see the map and list. On a phone, use the list. Sort by daily total, bicycles or name. Locations with gaps have an asterisk. A change of location keeps the playback time, speed and camera preset and clears the direction filter. Pause to capture a link to the current view.
+[Serve the checkout locally](../README-Cambridge.md#try-it-locally) and open [the replay](http://127.0.0.1:8000/central-traffic.html). Select the intersection name to see the map and list. On a phone, use the list. Sort by daily total, bicycles or name. Locations with gaps have an asterisk. A change of location keeps the playback time, speed and camera preset and clears the direction filter. Pause to capture a link to the current view.
 
 - [Mass Ave and Alewife Brook Parkway](http://127.0.0.1:8000/central-traffic.html#site=mass-alewife&at=20:30:17&view=aerial&paused=1) has the largest quarter hour, with 796 movements.
 - [Garden and Huron](http://127.0.0.1:8000/central-traffic.html#site=garden-huron&at=08:45&view=plan&paused=1) illustrates a missing interval. No vehicles are drawn in that period.

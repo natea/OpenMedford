@@ -64,7 +64,7 @@ Coordinates use EPSG 2249, Massachusetts Mainland in US survey feet. The map use
 3. Check shape overlap, height differences, multi-lot buildings and date conflicts independently. Keep the old model until a better dated geometry is supported. Include predecessor and successor IDs when a lot splits or merges. Mark unresolved matches for human review.
 4. Keep a proposal in a separate scenario with its own assumptions. Preserve dated baseline records and publish any new snapshot alongside its source manifest. Keep individual illustrations separate from measured heights, zoning calculations and land areas.
 
-Use the repository [rebuild instructions](README.md) first. Run the following commands after changing the sources.
+Use the repository [rebuild instructions](README-Cambridge.md) first. Run the following commands after changing the sources.
 
 ```sh
 python3 street_build.py

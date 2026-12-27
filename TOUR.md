@@ -1,6 +1,6 @@
 # A tour of Open Cambridge
 
-[Back to the project](README.md) · [Open the map](https://burhanazeem.github.io/open-cambridge/)
+[Back to the project](README-Cambridge.md) · [Open the map](https://burhanazeem.github.io/open-cambridge/)
 
 ## Central Square at dusk
 

@@ -59,6 +59,6 @@ For other languages, start with [footprints](data/building-dates.csv), [overlaps
 - **Presentation.** Keep textures, inferred geometry and lighting in the viewer. Verify the underlying record stays the same with illustrations off.
 - **Independent apps.** Start in your own repository. You can [share a project](https://github.com/burhanazeem/open-cambridge/issues/new?template=project.md) without merging your code here. Include a link to one supported place, data version and limitations. For an adapter, include a small input and expected output.
 
-Original project code is MIT licensed. Review [source and reuse terms](README.md#sources-and-reuse) and [municipal mesh credits](walk/MESHES.md) separately before redistributing assets.
+Original project code is MIT licensed. Review [source and reuse terms](README-Cambridge.md#sources-and-reuse) and [municipal mesh credits](walk/MESHES.md) separately before redistributing assets.
 
-Run `python3 check_project.py` before proposing changes. See [contributing](CONTRIBUTING.md) for the full viewer checks and [rebuild instructions](README.md#rebuild-the-snapshot) for regenerating files.
+Run `python3 check_project.py` before proposing changes. See [contributing](CONTRIBUTING.md) for the full viewer checks and [rebuild instructions](README-Cambridge.md#rebuild-the-snapshot) for regenerating files.

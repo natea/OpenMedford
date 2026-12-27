@@ -12,7 +12,7 @@ Each note keeps the original event date, event type, qualification and publisher
 
 ## Reading the picture
 
-[Walk’s model registry](../walk/MESHES.md), [footprints](../README.md#how-the-drawing-works) and [street layers](../STREETS.md) supply the geometry and tree points. The December 23, 2026 snapshot mixes source dates. Many shapes are from 2010 imagery. The postcard levels the ground and draws an orthographic view. An unmatched footprint uses the available height. A failed tile falls back to the same drawing, with an on-screen note. Trees, light, wall colors, windows and signage are stylized. The illustration combines artistic choices with map data from different years.
+[Walk’s model registry](../walk/MESHES.md), [footprints](../README-Cambridge.md#how-the-drawing-works) and [street layers](../STREETS.md) supply the geometry and tree points. The December 23, 2026 snapshot mixes source dates. Many shapes are from 2010 imagery. The postcard levels the ground and draws an orthographic view. An unmatched footprint uses the available height. A failed tile falls back to the same drawing, with an on-screen note. Trees, light, wall colors, windows and signage are stylized. The illustration combines artistic choices with map data from different years.
 
 The search reuses the map’s address matcher. It also checks [tour stops](../viewer/district-stops.mjs), [MIT’s Stata Center](../viewer/places.mjs) and [City Hall](../walk/AVENUE-SOUTH.md). The two sides of the Main Library use the same row and different angles. Suggestions identify nearby or corrected matches. For a numbered address, a row-specific Walk link requires a unique building ID match on the primary parcel. Without one, the starting point is the lot or a door coordinate. The links below the print keep that original selection when you drag. Unnumbered lots can have multiple buildings.
 
@@ -20,7 +20,7 @@ The search reuses the map’s address matcher. It also checks [tour stops](../vi
 
 The page uses the existing compressed files and mesh tiles. It does not require a new city export. Serve the project root over HTTP. Browser support for Canvas 2D and gzip decompression is needed.
 
-After the [viewer setup](../README.md#rebuild-the-snapshot), run the following from the repository root using Node 24.
+After the [viewer setup](../README-Cambridge.md#rebuild-the-snapshot), run the following from the repository root using Node 24.
 
 ```sh
 node postcards/build.mjs --check

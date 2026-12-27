@@ -20,7 +20,7 @@ The campus renderer draws surrounding buildings from nearby city solids. When a 
 
 ## Build and verify
 
-Run these commands from the repository root using Python 3.13 and Node 20. The campus extraction reads the existing street and building snapshot. The city walk rebuild expects the atlas cache described in the [project README](../../README.md).
+Run these commands from the repository root using Python 3.13 and Node 20. The campus extraction reads the existing street and building snapshot. The city walk rebuild expects the atlas cache described in the [project README](../../README-Cambridge.md).
 
 ```sh
 npm ci --prefix viewer --ignore-scripts

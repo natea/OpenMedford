@@ -8,7 +8,7 @@ The first pass covers 600 feet of River including its crossings at Kinnaird, Cot
 
 The lamp centers use rows 329, 331, 332, 3999 and 4700 of the light layer. Three on the south side keep their longitudinal positions but move to the curb strip to clear the proposed bike track. The study uses selected catch basins and hydrants. Some inlet symbols move toward the curb. Omitted or displaced objects and offsets at either end of the design require field checks.
 
-The editable sources in `viewer/` are `river-route.mjs` for cameras and alignment, `river-street.js` for the local ground replacement, `river-hardware.js` for fittings and `river-signs.js` for panel artwork. Rebuild with `python3 street_build.py` after the [normal setup](../../README.md#rebuild-the-snapshot). Run `node --test viewer/river-street.test.mjs viewer/places.test.mjs` and `python3 check_project.py --viewer`.
+The editable sources in `viewer/` are `river-route.mjs` for cameras and alignment, `river-street.js` for the local ground replacement, `river-hardware.js` for fittings and `river-signs.js` for panel artwork. Rebuild with `python3 street_build.py` after the [normal setup](../../README-Cambridge.md#rebuild-the-snapshot). Run `node --test viewer/river-street.test.mjs viewer/places.test.mjs` and `python3 check_project.py --viewer`.
 
 Use the [citywide source guide](sources.html) for the two interactive utility maps, drawing index and 40 GIS downloads. The [machine-readable catalog](sources.json) includes file hashes and coordinate reference information.
 

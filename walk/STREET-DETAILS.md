@@ -21,7 +21,7 @@ All moving traffic is scenery. Vehicles repeat a fixed path with gaps and fade n
 
 ## Reproduce
 
-Use Python 3.13 with the project requirements and Node 24. On a fresh checkout, [rebuild the snapshot](../README.md#rebuild-the-snapshot) first. The street builder needs the intermediate `atlas.b64` produced by that sequence. Run these commands from the checkout root.
+Use Python 3.13 with the project requirements and Node 24. On a fresh checkout, [rebuild the snapshot](../README-Cambridge.md#rebuild-the-snapshot) first. The street builder needs the intermediate `atlas.b64` produced by that sequence. Run these commands from the checkout root.
 
 ```sh
 npm ci --prefix viewer --ignore-scripts --no-audit --no-fund

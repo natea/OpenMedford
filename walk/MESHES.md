@@ -22,7 +22,7 @@ The [exterior evidence notes](FACADES.md) explain the linkage to the City’s as
 
 Use Python 3.13 from the repository root. To check the supplied tiles offline with dependencies already installed, run `python3 buildings.py` followed by `python3 walk/check_meshes.py`. The first command recreates the local footprint file from the bundled 2D archive.
 
-To rebuild the mesh tiles and exterior hints, follow the [atlas setup](../README.md) and run the following commands from the repository root. The project already includes the two parcel tables. If you need to recreate those tables, run the parcel and atlas builds in the README first.
+To rebuild the mesh tiles and exterior hints, follow the [atlas setup](../README-Cambridge.md) and run the following commands from the repository root. The project already includes the two parcel tables. If you need to recreate those tables, run the parcel and atlas builds in the README first.
 
 ```sh
 python3 buildings.py

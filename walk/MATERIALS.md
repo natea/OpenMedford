@@ -37,7 +37,7 @@ Use Rust 1.95 and Cargo for this optional step. From the Open Cambridge reposito
 )
 ```
 
-Use the [snapshot setup](../README.md#rebuild-the-snapshot) on a fresh checkout. After changing the sample or the shared tree painter, rebuild the consumers from source and run the checks.
+Use the [snapshot setup](../README-Cambridge.md#rebuild-the-snapshot) on a fresh checkout. After changing the sample or the shared tree painter, rebuild the consumers from source and run the checks.
 
 ```sh
 python3 street_build.py
