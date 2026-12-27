@@ -665,6 +665,51 @@ test("street life is illustration only: nothing in Geometry mode, every piece la
     life.mode();
     assert.deepEqual(illustrationsIn(world), [], "switching to geometry mode clears every actor");
   });
+
+test("street life: each mapped signal stands at its own junction; lamps line both sides of a main street", () => {
+  const {driveGraph, signalPlan, lampPlanner, polygonIndex, onRoad} = lifeStreets;
+  const layers = lifeLayers();
+  const g = driveGraph(layers["osm:streets"]);
+  const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
+  const points = layers["osm:signals"].filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10]);
+  const signals = signalPlan(g, points, {walks});
+  // Medford Square: the mapped signals around High, Main, Salem, Forest and Riverside are several
+  // junctions, not one.
+  const sq = [-1460, -300], inSquare = signals.filter(s => Math.hypot(s.x - sq[0], s.y - sq[1]) < 160);
+  assert.ok(inSquare.length >= 3, `${inSquare.length} signalised junctions in Medford Square`);
+  assert.ok(inSquare.reduce((n, s) => n + s.approaches.length, 0) >= 6, "posts on the square's approaches");
+  for (const s of signals) for (const a of s.approaches) {
+    assert.ok(Math.hypot(a.post[0] - s.x, a.post[1] - s.y) < 90, "posts stay at the junction");
+    assert.ok(!onRoad(g, a.post[0], a.post[1]) || (walks && walks.hit(a.post[0], a.post[1], 0.5)), "a post stands off the road or on a City sidewalk");
+  }
+  // High Street west of the square (the opening view): a lamp on each side at least every 200 ft.
+  const lamps = lampPlanner(g, {walks}).box(-1800, -340, -1450, -120).filter(l => {
+    const e = g.edges[l.edge];
+    return e.name === "High Street";
+  });
+  for (const side of [1, -1]) {
+    // The opening view looks along High Street to the east-south-east; split the lamps by the side they face.
+    const xs = lamps.filter(l => Math.sign(-l.v * 0.95 + l.u * 0.3) === side).map(l => l.x).sort((a, b) => a - b);
+    assert.ok(xs.length >= 2, `lamps on side ${side}`);
+    for (let k = 1; k < xs.length; k++) assert.ok(xs[k] - xs[k - 1] < 200, `even spacing on side ${side}`);
+  }
+});
+
+test("street life: rail track under the MBTA lines, and every piece of it labelled", {skip: !THREE && "three is not installed"}, async () => {
+  const {trackMeshes, TRACK} = await import("./src/life-props.mjs");
+  const flat = () => 10;
+  const run = Array.from({length: 30}, (_, k) => [k * 8, Math.sin(k / 6) * 20]);
+  const group = trackMeshes(THREE, [run], flat);
+  assert.ok(group, "a run draws track");
+  const names = new Set();
+  group.traverse(o => {
+    if (!o.isMesh) return;
+    names.add(o.name);
+    assert.equal(o.userData.illustration, lifeStreets.LIFE_ILLUSTRATIONS.track);
+  });
+  for (const n of ["track ballast", "rails", "ties"]) assert.ok(names.has(n), n);
+  assert.ok(TRACK.railTop > TRACK.tie && TRACK.tie > TRACK.ballast, "rails on ties on ballast");
+});
 // --- end street life ---
 
 // --- integration r1: one building slice a frame, shared by the ground, the relief and the trees ---

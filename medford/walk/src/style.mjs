@@ -126,6 +126,7 @@ const ILLUSTRATED = {
     "bus stop poles at MBTA stop points", "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
     "hydrants, litter bins and bus stop benches",
     "kerbside bins, benches, bike racks, newspaper boxes, parking meters and sign posts on shop, office and civic frontage",
+    "rail track along the MBTA line shapes (approximate)",
     // --- end street life ---
     // light builder: the distance beyond the walk range (distance.mjs)
     "distant skyline: MassGIS outlines simplified to boxes at City heights", "distant ground colour",
