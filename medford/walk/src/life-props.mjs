@@ -2,11 +2,29 @@
 // utility poles with their wires, street-name blades and bus stop poles. All of it is illustration;
 // every mesh carries userData.illustration. Feet; world x east, y up, z south.
 import {drawFurniture} from "../../../viewer/furniture.js";
-import {mergeGeometries} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {LIFE_ILLUSTRATIONS, bladeName, signalPhase} from "./life-streets.mjs";
 
 const LUMINOUS = [0xff3823, 0xffc50a, 0x12ff98], DIM = [0x451d1b, 0x493617, 0x0d3731];
 const ASPECT = ["red", "yellow", "green"];
+
+/** Concatenate non-indexed geometries that share position, normal and colour attributes. */
+function mergeGeometries(THREE, parts) {
+  const names = Object.keys(parts[0].attributes);
+  const total = parts.reduce((n, g) => n + g.attributes.position.count, 0);
+  const out = new THREE.BufferGeometry();
+  for (const name of names) {
+    const size = parts[0].attributes[name].itemSize, a = new Float32Array(total * size);
+    let o = 0;
+    for (const g of parts) {
+      const src = g.attributes[name];
+      a.set(src.array.subarray(0, src.count * size), o);
+      o += src.count * size;
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(a, size));
+  }
+  for (const g of parts) g.dispose();
+  return out;
+}
 
 function label(o, what) {
   o.traverse(x => {
@@ -63,7 +81,7 @@ export function lampModel(THREE, kind, detail = true) {
     parts.push(blob(THREE, [8.2, 26.35, 0], [1.6, 0.36, 0.72], light, s));
     parts.push(blob(THREE, [8.25, 26.12, 0], [1.25, 0.1, 0.52], 0xfff3d2, s));
     if (detail) for (const h of [0.95, 12, 21]) parts.push(rod(THREE, [0, h, 0], [0, h + 0.18, 0], 0.42, 0.4, light, s));
-    return {geometry: mergeGeometries(parts), head: [8.25, 26, 0], wire: null};
+    return {geometry: mergeGeometries(THREE, parts), head: [8.25, 26, 0], wire: null};
   }
   // Utility pole: weathered wood, crossarm across the street, three insulators, a cobra arm.
   const wood = 0x6e5a46, dark = 0x3c3a36, porcelain = 0xc9cfc8, grey = 0x8e9799;
@@ -80,7 +98,7 @@ export function lampModel(THREE, kind, detail = true) {
   parts.push(blob(THREE, [6.2, 26.25, 0], [1.3, 0.32, 0.6], 0xa9b0b1, s));
   parts.push(blob(THREE, [6.25, 26.05, 0], [1.0, 0.08, 0.44], 0xfff3d2, s));
   if (detail) for (const h of [8, 8.4]) parts.push(rod(THREE, [0, h, 0], [0, h + 0.12, 0], 0.6, 0.6, 0xb7b2a2, s));
-  return {geometry: mergeGeometries(parts), head: [6.25, 26, 0], wire: [30.9, 22.3]};
+  return {geometry: mergeGeometries(THREE, parts), head: [6.25, 26, 0], wire: [30.9, 22.3]};
 }
 
 const lampCache = new Map();
@@ -269,7 +287,7 @@ export function nameMeshes(THREE, names, ground) {
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   const blades = new THREE.Mesh(g, new THREE.MeshLambertMaterial({map: atlas.texture, side: THREE.DoubleSide}));
   blades.name = "street-name blades";
-  const post = new THREE.Mesh(mergeGeometries(posts), vertexLambert(THREE));
+  const post = new THREE.Mesh(mergeGeometries(THREE, posts), vertexLambert(THREE));
   post.name = "street-name posts";
   post.castShadow = true;
   const group = new THREE.Group();
@@ -308,25 +326,26 @@ function stopMaterial(THREE) {
 }
 
 /** Bus stop poles at MBTA stop points (the point is the record; the pole and flag are illustration). */
-export function stopMeshes(THREE, stops, ground, facing) {
+export function stopMeshes(THREE, stops, ground, where) {
   const mat = stopMaterial(THREE);
   if (!stops.length || !mat) return null;
   const posts = [], flags = [];
   for (const s of stops) {
-    const [x, y] = s.point, z = ground(x, y) + 0.35;
-    const [u, v] = facing(x, y);
+    // The pole stands at the kerb nearest the MBTA stop point, the flag toward the street.
+    const {x, y, u, v} = where(s.point[0], s.point[1]), z = ground(x, y) + 0.35;
     posts.push(rod(THREE, [x, z, -y], [x, z + 10.2, -y], 0.1, 0.09, 0x7d8486, 6));
     // The flag stands out from the post toward the street, its faces along the street.
     const g = new THREE.BoxGeometry(0.06, 2.25, 1.5);
     g.rotateY(Math.atan2(v, u));
     g.translate(x + u * 0.85, z + 8.8, -(y + v * 0.85));
-    flags.push(g);
+    flags.push(g.toNonIndexed());
+    g.dispose();
   }
   const group = new THREE.Group();
   group.name = "bus stops";
-  const post = new THREE.Mesh(mergeGeometries(posts), vertexLambert(THREE));
+  const post = new THREE.Mesh(mergeGeometries(THREE, posts), vertexLambert(THREE));
   post.castShadow = true;
-  const flag = new THREE.Mesh(mergeGeometries(flags), mat);
+  const flag = new THREE.Mesh(mergeGeometries(THREE, flags), mat);
   flag.castShadow = true;
   post.name = "bus stop posts";
   flag.name = "bus stop flags";

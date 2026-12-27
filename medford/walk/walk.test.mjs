@@ -260,3 +260,77 @@ test("the walker cannot pass into a structure and slides along its wall", () => 
   const [ix, iy] = step(cx, cy, 3, 0, 1, [rec]);
   assert.deepEqual([ix, iy], [cx + 3, cy], "a walker who starts inside may walk out");
 });
+
+// --- street life and transit (src/life*.mjs; added by the street life builder) ---
+
+const lifeStreets = await import("./src/life-streets.mjs");
+
+function lifeLayers() {
+  const out = rawLayers();
+  return out;
+}
+
+test("street life: signals stand only at mapped OpenStreetMap signals; furniture keeps clear of records", () => {
+  const {driveGraph, signalPlan, furniturePlan, drivewayIndex, signalPhase, LIFE_ILLUSTRATIONS, onRoad} = lifeStreets;
+  const layers = lifeLayers();
+  const g = driveGraph(layers["osm:streets"]);
+  const points = layers["osm:signals"].filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10]);
+  const signals = signalPlan(g, points);
+  assert.ok(signals.length > 20, "intersections from mapped signals");
+  for (const s of signals) {
+    assert.ok(s.points.some(p => Math.hypot(p[0] - s.x, p[1] - s.y) < 130), "an intersection is anchored on a mapped signal");
+    for (const a of s.approaches) assert.ok(Math.hypot(a.post[0] - s.x, a.post[1] - s.y) < 90, "posts stay at the junction");
+  }
+  // Every mapped signal belongs to one drawn intersection or is a lone point with no street within reach.
+  const drawn = new Set(signals.flatMap(s => s.points.map(p => p.join())));
+  assert.ok(drawn.size >= points.length * 0.8, `${drawn.size} of ${points.length} mapped signals drawn`);
+  const drives = layers["city:driveways"] ? drivewayIndex(layers["city:driveways"]) : null;
+  const crossings = layers["osm:crossings"].filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10, 14]);
+  const f = furniturePlan(g, {avoid: crossings, drives, signals});
+  assert.ok(f.lamps.length > 1000 && f.parked.length > 1000 && f.names.length > 100);
+  for (const c of f.parked.slice(0, 3000)) {
+    assert.ok(!crossings.some(([x, y, r]) => Math.hypot(x - c.x, y - c.y) < r), "no car parked on a mapped crossing");
+    if (drives) assert.ok(!drives.hit(c.x, c.y), "no car parked on a City driveway");
+  }
+  for (const l of f.lamps.slice(0, 2000)) assert.ok(!onRoad(g, l.x, l.y), "lamps stand off the carriageway");
+  // The illustrated phases never give both groups green.
+  for (let t = 0; t < 120; t += 0.5) assert.ok(!(signalPhase(0, t) === "green" && signalPhase(1, t) === "green"));
+  for (const label of Object.values(LIFE_ILLUSTRATIONS)) assert.ok(STYLES.illustrated.illustrations.includes(label), label);
+});
+
+test("street life is illustration only: nothing in Geometry mode, every piece labelled in Illustrated mode",
+  {skip: !THREE && "three is not installed"}, async () => {
+    const {createLife} = await import("./src/life.mjs");
+    const layers = lifeLayers();
+    const all = items();
+    const stations = json("data/medford/layers/service-shapes.json").stations;
+    const world = new THREE.Group();
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(square.point[0] / 10, 10, -square.point[1] / 10);
+    const ctx = {THREE, world, camera, state: {mode: "geometry"}, phone: () => false, ready: () => true,
+      on: () => {}, get: () => null, data: {terrain: ground, layers, items: all, stations}};
+    const life = createLife(ctx);
+    life.mode();
+    const t = {i: si, j: sj, key: tileKey(si, sj), items: all.get(tileKey(si, sj)) || [], data: tile};
+    assert.equal(life.tile(t), null, "geometry mode draws no street life");
+    for (let k = 0; k < 10; k++) life.frame(0.1, k * 100);
+    assert.deepEqual(illustrationsIn(world), [], "no actor in geometry mode");
+    ctx.state.mode = "illustrated";
+    life.mode();
+    const group = life.tile(t);
+    assert.ok(group, "the square's tile has furniture");
+    for (let k = 0; k < 10; k++) life.frame(0.1, k * 100);
+    world.add(group);
+    const labels = new Set(illustrationsIn(world).map(x => x[1]));
+    for (const l of ["signals", "lamps", "vehicles", "people"]) assert.ok(labels.has(lifeStreets.LIFE_ILLUSTRATIONS[l]), l);
+    world.traverse(o => {
+      if (!o.isMesh && !o.isLineSegments) return;
+      if (o.userData.source === "MBTA" && o.userData.kind === "station") return; // station markers are records
+      assert.ok(o.userData.illustration, "labelled: " + o.name);
+    });
+    ctx.state.mode = "geometry";
+    world.remove(group); // the shell drops every tile on a mode change
+    life.mode();
+    assert.deepEqual(illustrationsIn(world), [], "switching to geometry mode clears every actor");
+  });
+// --- end street life ---

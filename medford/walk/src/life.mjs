@@ -123,10 +123,21 @@ export function createLife(ctx) {
     const names = nameMeshes(THREE, plan.namesByTile.get(t.key) || [], ground);
     if (names) group.add(names);
     const stops = stopMeshes(THREE, plan.stopsByTile.get(t.key) || [], ground, (x, y) => {
-      const hit = nearestEdge(plan.g, x, y, 80);
-      if (!hit) return [1, 0];
-      const d = Math.hypot(hit.x - x, hit.y - y) || 1;
-      return [(hit.x - x) / d, (hit.y - y) / d];
+      const hit = nearestEdge(plan.g, x, y, 80, e => e.rank >= 0);
+      if (!hit) return {x, y, u: 1, v: 0};
+      let u = hit.x - x, v = hit.y - y;
+      const d = Math.hypot(u, v);
+      if (d < 0.5) {
+        // On the centreline: take the right-hand side of the street.
+        const p = along(hit.e, hit.s);
+        u = -p.dy;
+        v = p.dx;
+      } else {
+        u /= d;
+        v /= d;
+      }
+      const back = hit.e.width / 2 + 2.2;
+      return {x: hit.x - u * back, y: hit.y - v * back, u, v};
     });
     if (stops) group.add(stops);
     return group.children.length ? group : null;
@@ -471,8 +482,9 @@ export function createLife(ctx) {
     const candidates = lines.filter(l => !list.some(o => o.line === l)).map(l => ({l, p: projectOn(l, [x, y])})).filter(c => c.p.d < r);
     if (!candidates.length) return false;
     const {l, p} = candidates[Math.floor(Math.random() * candidates.length)];
-    // Start upstream, out of sight, so it arrives.
-    const s = Math.max(0, p.s - (r * 0.9 + Math.random() * 300));
+    // Start upstream, out of sight, so it arrives; the first one of a visit starts in view.
+    const s = Math.max(0, p.s - (list.started ? r * 0.9 + Math.random() * 300 : 60 + Math.random() * 260));
+    list.started = true;
     if (l.len - s < 600) return false;
     const o = {line: l, s, v: speed, vmax: speed, dwell: 0, served: new Set(), meshes: make(l)};
     for (const m of o.meshes) near.add(m);
@@ -611,12 +623,19 @@ export function createLife(ctx) {
         }
       }
     }
+    const t0 = performance.now();
     driveCars(dt);
+    const t1 = performance.now();
     walkPeople(dt);
+    const t2 = performance.now();
     moveBuses(dt);
     moveTrains(dt);
     updateBlobs();
+    const t3 = performance.now();
+    timing.push([t1 - t0, t2 - t1, t3 - t2]);
+    if (timing.length > 300) timing.splice(0, 100);
   }
+  const timing = [];
 
   function clearDynamic() {
     while (cars.length) drop(cars, 0);
@@ -644,7 +663,8 @@ export function createLife(ctx) {
       clearDynamic();
       near.visible = illustrated();
     },
-    stats: () => ({plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
+    stats: () => ({ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
+      plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0}),
   };
 }
