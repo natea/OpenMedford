@@ -33,6 +33,8 @@ The **City of Medford layers** switch removes every City feature at once: height
 
 `?mode=geometry` opens geometry mode and `?city=0` turns the City set off. The hash keeps position and heading: `#east,north,heading` in feet on the Medford grid (EPSG 2249 minus 763,000 E and 2,978,000 N) and degrees from north. For example [`#-1398.3,-325.6,90`](index.html#-1398.3,-325.6,90) is Medford Square looking east. A place key also works, such as `#west-medford`.
 
+Moving feels like the Cambridge walk: **Walk** follows the mapped street at 10 ft/s and takes the straightest way at a junction unless **Turn** chose another; **Faster** goes 2x and 4x, and Display has a stroll. **−** and **+** step 28 ft, and holding either walks on. **↶** turns round and **◎** looks along the street. W A S D and the up and down arrows walk relative to the view and slide along walls (viewer/roam.mjs `createWalls` on the loaded walk tiles); the left and right arrows, Q and E turn; Shift runs; Space starts and pauses Walk; Escape stops. Drag to look; the wheel or a two-finger pinch steps forward and back; a tap reads a record. A place (the start, the Places menu, the place bar, a search result) stands you on its nearest street, facing along it; a `#east,north,heading` hash puts you exactly there. The search box shows the street you are on and finds streets, places and MassGIS parcel addresses (`data/medford/walk/feel/addresses.json.gz`, built by `python3 -m medford_walk.feel` from `data/medford/parcels.csv`: address, LOC_ID and label point only). The round minimap shows records only: parcels, structures, street centrelines, the town line and the named places; tap it to go to the nearest street there. A cover holds until the first view has built (about 1.5 s here), then fades.
+
 Clicking a structure shows its `STRUCT_ID`, snapshot and row, the imagery it was traced from, and its height with the basis, with a link to the [parcel map](../map/) at `#struct=`. Clicking the ground shows the parcel `LOC_ID` there, with a link at `#lot=`.
 
 ## Modules
@@ -72,9 +74,10 @@ The modules:
 | `buildings.mjs` | buildings and fronts | `near(x, y, r)` structure records for collisions, `count()` |
 | `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()` |
 | `green.mjs` | trees and greenery | |
-| `movement.mjs` | movement and collisions | `goTo(x, y, heading)`, `setWalking(on)`, `walking()`, `inside(x, y)` |
+| `movement.mjs` | movement and collisions: street-following Walk, steps, turns, wall sliding, drag, wheel and pinch | `goTo(x, y, heading)` exactly there; `goPlace`, `goStreet`, `goAddress` onto the nearest street; `setWalking(on)`, `walking()`, `toggleWalk()`, `stepBy(feet)`, `hold(dir)`, `reverse()`, `lookAhead()`, `pace()`, `setPace(p)`, `nextPace()`, `junctions()`, `chooseTurn(item)`, `jumpTurn()`, `clearTurn()`, `turn()`, `street()`, `position()`, `inside(x, y)`, `setCapture(on)`. Emits `walking`, `moved`, `street`, `pace`, `turn`, `notice`, `escape`, `pick` |
 | `life.mjs` | street life and transit | |
-| `ui.mjs` | controls, place menu, minimap, inspector, display switches, Geometry toggle | `wire()`, `credits()`, `legend()`, `pick(x, y)` |
+| `ui.mjs` | the control surface: search, Places, place bar, Illustrated and Geometry, Display, inspector, minimap, walk bar, Turn menu, notices, attribution, load cover | `wire()`, `credits()`, `legend()`, `pick(x, y)`, `notice(text, ms)`, `addSwitch({id, label, title, checked, onChange})` adds a Display switch for any module and returns its input. The inspector reads `rec.storeys` on a structure with no height (Illustrated mode says "height not recorded; drawn from N storeys as illustration"), and any picked object whose `userData` has `record` and `describe()` shows `describe()`'s HTML |
+| `minimap.mjs`, `search.mjs` | the round minimap and the street, place and address search (used by `ui.mjs`) | `createMinimap(ctx, canvas)`, `createSearch(ctx)`, `streetIndex(paths)`, `rank(items, q, n)`, `norm(text)` |
 
 Shared helpers: `geo.mjs` (terrain, tiles, address, collisions), `style.mjs` (the two styles and their illustration labels), `paint.mjs` (the tile painter), `drape.mjs` (geometry mode vector ground), `meshes.mjs` (structure, marker and post meshes).
 
@@ -122,6 +125,7 @@ python3 -m medford_walk.build             # data/medford/walk/; needs requiremen
 python3 -m medford_walk.build --no-city   # the same, naming no City of Medford file
 python3 -m medford_walk.build --check     # rebuild in memory and compare; skips without libraries or sources
 python3 -m medford_walk.check             # standard library: tiles, counts and every referenced file
+python3 -m medford_walk.feel --check      # the search address list matches data/medford/parcels.csv
 npm ci --prefix viewer --ignore-scripts --no-audit --no-fund
 node medford/walk/bundle.mjs              # bundle src/ into app.js with esbuild and three from viewer/
 node medford/walk/bundle.mjs --check
