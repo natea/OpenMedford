@@ -106,11 +106,15 @@ export function createBuildings(ctx) {
     relief.dirty = false;
   }
   // ---------- the picked structure ----------
-  // A tapped structure is ringed at its foot in a bright outline (its MassGIS outline, a
+  // A tapped structure is ringed at its foot in a bright band (its MassGIS outline, a
   // record), until the card closes. Both modes.
   let picked = null, pickedRec = null;
-  const pickMat = new THREE.LineBasicMaterial({color: 0xffb21a});
+  // [gauntlet feel r3] One clean band on the ground round the foot of the walls, hidden where the walls
+  // hide it, in place of three lines drawn through everything at a guessed height.
+  const pickMat = new THREE.MeshBasicMaterial({color: 0xffb21a, transparent: true, opacity: 0.92, side: THREE.DoubleSide,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
   pickMat.userData.shared = true;
+  const BAND = 1.6; // ft out from the outline
   function showPicked() {
     const rec = ctx.W && ctx.W.selected;
     const want = rec && rec.rings && rec.bbox ? rec : null;
@@ -122,32 +126,26 @@ export function createBuildings(ctx) {
     }
     pickedRec = want;
     if (!want) return;
-    // The ring follows the ground under it (a structure on a slope has its foot at several heights), a
-    // hand's width out from the wall so it is not hidden in it, and is depth-tested so the far side stays
-    // behind the building.
-    const pos = [], surf = data.terrain.surface;
+    const pos = [], z = (x, y) => data.terrain.surface(x, y) + 0.6;
     for (const poly of want.rings)
       for (const r of poly.slice(0, 1)) {
-        let a = 0;
-        for (let k = 0; k + 3 < r.length; k += 2) a += r[k] * r[k + 3] - r[k + 2] * r[k + 1];
-        const out = a > 0 ? 1 : -1;
-        for (let k = 0; k + 3 < r.length; k += 2) {
-          const x0 = r[k] / 10, y0 = r[k + 1] / 10, x1 = r[k + 2] / 10, y1 = r[k + 3] / 10;
-          const len = Math.hypot(x1 - x0, y1 - y0);
-          if (len < 0.01) continue;
-          const nx = out * (y1 - y0) / len * 0.35, ny = -out * (x1 - x0) / len * 0.35;
-          const steps = Math.max(1, Math.ceil(len / 5));
-          for (let j = 0; j < steps; j++) {
-            const ax = x0 + (x1 - x0) * j / steps + nx, ay = y0 + (y1 - y0) * j / steps + ny;
-            const bx = x0 + (x1 - x0) * (j + 1) / steps + nx, by = y0 + (y1 - y0) * (j + 1) / steps + ny;
-            const ga = Math.max(want.base, surf(ax, ay)), gb = Math.max(want.base, surf(bx, by));
-            for (const dz of [0.35, 0.85, 1.35]) pos.push(ax, ga + dz, -ay, bx, gb + dz, -by);
-          }
-        }
+        const pts = [];
+        for (let k = 0; k + 1 < r.length; k += 2) pts.push([r[k] / 10, r[k + 1] / 10]);
+        if (pts.length > 2 && Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]) < 0.01) pts.pop();
+        let area = 0;
+        pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; });
+        const out = area > 0 ? 1 : -1; // counter-clockwise rings face out to the right of each edge
+        pts.forEach((a, i) => {
+          const b = pts[(i + 1) % pts.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L < 0.05) return;
+          const nx = out * (b[1] - a[1]) / L * BAND, ny = -out * (b[0] - a[0]) / L * BAND;
+          const A = [a[0], a[1]], B = [b[0], b[1]], C = [b[0] + nx, b[1] + ny], D = [a[0] + nx, a[1] + ny];
+          for (const [x, y] of [A, B, C, A, C, D]) pos.push(x, z(x, y), -y);
+        });
       }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    picked = new THREE.LineSegments(g, pickMat);
+    picked = new THREE.Mesh(g, pickMat);
     picked.name = "picked structure";
     picked.userData = {marker: "the structure whose card is open (its MassGIS outline)"};
     picked.raycast = () => {};

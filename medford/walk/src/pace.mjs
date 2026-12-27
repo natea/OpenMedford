@@ -32,8 +32,9 @@ export function createPace(ctx) {
   }
 
   // [gauntlet feel] While the opening cover hides the scene (ui.mjs sets W.covered), nothing on screen can
-  // hitch, so the first blocks build in larger slices and the cover lifts sooner.
-  const budget = () => (W.covered ? 40 : Math.min(5, Math.max(1.5, target() - spent)));
+  // hitch, so the first blocks build in larger slices and the cover lifts sooner. [r3] 100 ms: fewer, longer
+  // frames spend less of the cover on each frame's fixed work. The held frame of a mode switch counts too.
+  const budget = () => (W.covered ? 100 : Math.min(5, Math.max(1.5, target() - spent)));
 
   function run(it) {
     const t0 = performance.now(), until = (deadline = t0 + Math.max(0, left));

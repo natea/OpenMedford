@@ -3,8 +3,10 @@
 // The walker is either on a street (a position on the street graph, viewer/navigation.mjs on
 // data.nav) or off it on foot. Walk follows the street at 10 ft/s (Faster: 2x, 4x; Stroll in Display),
 // takes the straightest way at each junction unless a turn was chosen, and eases the view round
-// corners. Held keys (W A S D, the up and down arrows) move relative to the view and slide along
-// structure walls (viewer/roam.mjs createWalls, fed from the loaded walk tiles); the left and right
+// corners. The walked point trails the centreline by a few feet (a smoothed line that rounds the
+// mapped polyline's kinks) and the view steers toward the route AHEAD feet on, the chosen turn
+// included, so it holds the street ahead. Held keys (W A S D, the up and down arrows) move relative
+// to the view and slide along structure walls (viewer/roam.mjs createWalls, fed from the loaded walk tiles); the left and right
 // arrows, Q and E turn; Shift runs; Space starts and pauses Walk; Escape stops. Pressing Walk after
 // roaming first walks back to the street, around nothing: a wall in the way stops it with a notice.
 // Drag looks (grab the world), the wheel and a two-finger pinch step forward and back, a click or tap
@@ -26,6 +28,9 @@ const TILT = 5 * RAD;            // Cambridge looks 5 degrees up along a street
 const FARTHEST = 700;            // ft a walker may roam from any mapped street
 const STEP = 28;                 // ft for the − and + buttons, as in Cambridge
 const SNAP = 260;                // ft: a place or start further than this from a street is not moved to it
+const TRAIL = 9;                 // ft: the walked point trails the centreline, rounding kinks and corners
+const AHEAD = 38;                // ft: Walk looks at the route this far on
+const GAP = 6;                   // ft: held keys stop this far from a wall (mid-sidewalk; nearer, a shop window fills the view)
 const KEYS = {KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
   ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", KeyQ: "q", KeyE: "e"};
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -55,6 +60,7 @@ export function createMovement(ctx) {
   const held = new Set();
   let yaw = 0, tilt = 0, shownYaw = 0, shownTilt = 0, ease = 0;
   let pos = null, foot = [0, 0], auto = false, pendingTurn = null, snapWanted = null;
+  let line = null, lineHeading = null; // the smoothed walked point on a street, and the heading Walk steers by
   let pace = readPace(), lastStreet = null, captureOn = false, holding = 0;
 
   function readPace() {
@@ -101,9 +107,31 @@ export function createMovement(ctx) {
     const n = nav();
     if (pos && n) {
       const s = n.sample(pos);
-      if (Number.isFinite(s.x)) return foot ? {...s, x: foot[0], y: foot[1]} : s;
+      if (Number.isFinite(s.x)) return foot ? {...s, x: foot[0], y: foot[1]} : line ? {...s, x: line[0], y: line[1]} : s;
     }
-    return {x: foot[0], y: foot[1], dx: 0, dy: 0, name: ""};
+    return {x: foot ? foot[0] : state.x, y: foot ? foot[1] : state.y, dx: 0, dy: 0, name: ""};
+  }
+  // A point on the route this many feet on: the chosen turn's street past its junction, otherwise
+  // the straightest way, as Walk would go.
+  function routeAt(feet) {
+    const n = nav();
+    const p = pendingTurn && feet >= pendingTurn.distance ? n.advance(pendingTurn.pos, feet - pendingTurn.distance)
+      : n.advance(pos, feet);
+    return n.sample(p);
+  }
+  // The way Walk faces: from the walked point toward the route AHEAD feet on.
+  function pathHeading() {
+    const s = at();
+    const own = s.dx || s.dy ? ang(s.dx, s.dy) : yaw;
+    if (!pos || foot || !nav()) return own;
+    const a = routeAt(AHEAD);
+    const dx = a.x - s.x, dy = a.y - s.y;
+    return Math.hypot(dx, dy) > 4 ? ang(dx, dy) : own;
+  }
+  // Back on the centreline (after a jump or a step of the buttons).
+  function onLine() {
+    line = null;
+    lineHeading = null;
   }
   const heading = () => ({dx: Math.sin(yaw), dy: Math.cos(yaw)});
   function rail(x, y) {
@@ -111,8 +139,8 @@ export function createMovement(ctx) {
     return n ? n.nearest(x, y, heading()) : null;
   }
   function turnToPath() {
-    const s = at();
-    if (s.dx || s.dy) yaw = ang(s.dx, s.dy);
+    yaw = pathHeading();
+    lineHeading = foot ? null : yaw;
     tilt = TILT;
     ease = 0.45;
   }
@@ -142,14 +170,20 @@ export function createMovement(ctx) {
     setWalking(false);
     // A named place with a chosen opening view (views.mjs) stands there, on its street, facing its way.
     const v = state.place ? placeView(x, y, state.place) : null;
+    const tall = v && v.portrait !== undefined && innerHeight > innerWidth;
     if (v) {
       state.place = null;
-      [x, y, h] = [v.x, v.y, v.portrait !== undefined && innerHeight > innerWidth ? v.portrait : v.heading];
+      [x, y, h] = [v.x, v.y, tall ? v.portrait : v.heading];
     }
     foot = [x, y];
     pos = rail(x, y);
-    if (v && pos && pos.dist < 3) foot = null;
-    look(h, TILT);
+    onLine();
+    // On a street (a view, or a link copied while walking): stand exactly here, on the walked line.
+    if (pos && pos.dist < (v ? 3 : 6)) {
+      foot = null;
+      line = [x, y];
+    }
+    look(h, tall && v.portraitTilt !== undefined ? v.portraitTilt * RAD : TILT);
     snapWanted = null;
     // A place given by name (the default start, #medford-square) stands on its nearest street.
     if (state.place) snapWanted = {x, y, h};
@@ -171,6 +205,7 @@ export function createMovement(ctx) {
     if (!road || road.dist > SNAP) return;
     pos = road;
     foot = null;
+    onLine();
     turnToPath();
     shownYaw = yaw;
     shownTilt = tilt;
@@ -179,7 +214,14 @@ export function createMovement(ctx) {
   }
   ctx.on("layers", () => {
     if (snapWanted) snap();
-    else if (foot) pos = rail(...foot);
+    else if (foot) {
+      pos = rail(...foot);
+      // The opening view, set before the streets were in: on its street, it stands on the walked line.
+      if (pos && pos.dist < 6) {
+        line = foot;
+        foot = null;
+      }
+    } else if (pos) pos = rail(...(line || [state.x, state.y]));
     wallsKey = "";
     lastStreet = null;
     place();
@@ -199,6 +241,7 @@ export function createMovement(ctx) {
     if (!road) return goTo(x, y, yaw / RAD);
     pos = road;
     foot = null;
+    onLine();
     turnToPath();
     place();
     ctx.emit("moved");
@@ -212,6 +255,7 @@ export function createMovement(ctx) {
     if (!road || road.dist > SNAP) return goTo(x, y, yaw / RAD);
     pos = road;
     foot = null;
+    onLine();
     const s = at();
     yaw = shownYaw = ang(x - s.x, y - s.y);
     tilt = shownTilt = TILT;
@@ -248,12 +292,14 @@ export function createMovement(ctx) {
   }
 
   // Along the street by feet (negative goes back). Walks back to the street first after roaming.
-  function step(feet) {
+  // smooth: the walked point follows the centreline TRAIL feet behind (Walk, held − and +);
+  // otherwise it lands on it (a step of the buttons).
+  function step(feet, smooth = true) {
     const n = nav();
     if (!n) return;
-    if (!pos) pos = rail(...foot);
+    if (!pos) pos = rail(...(foot || [state.x, state.y]));
     if (!pos) return;
-    const prev = at();
+    const prev = at(), was = n.sample(pos);
     if (foot) {
       const r = rejoin(wallsAt(...foot), foot, n.sample(pos), feet);
       if (r.blocked) {
@@ -270,25 +316,59 @@ export function createMovement(ctx) {
       pendingTurn = r.turn;
       if (!pendingTurn) ctx.emit("turn", null);
     } else if (feet) pos = n.advance(pos, feet);
+    const now = n.sample(pos);
+    const moved = Math.hypot(now.x - was.x, now.y - was.y);
+    if (!foot) {
+      if (!smooth) line = null;
+      else {
+        const from = line || [prev.x, prev.y];
+        const k = 1 - Math.exp(-moved / TRAIL);
+        line = [from[0] + (now.x - from[0]) * k, from[1] + (now.y - from[1]) * k];
+      }
+    }
     const next = at();
-    if (Math.hypot(next.x - prev.x, next.y - prev.y) < 1e-4) {
+    if (moved < 1e-4 && Math.hypot(next.x - prev.x, next.y - prev.y) < 1e-4) {
       setWalking(false);
       if (!held.size) notice("End of this street. Turn round, or tap the map to choose another street.");
       return;
     }
-    if (!foot && (next.dx !== prev.dx || next.dy !== prev.dy) && (prev.dx || prev.dy)) {
-      yaw += wrap(ang(next.dx, next.dy) - ang(prev.dx, prev.dy));
-      ease = Math.max(ease, 0.35);
+    if (!foot) {
+      // Keep any look the walker has turned to, relative to the way the route goes.
+      const h = pathHeading();
+      if (lineHeading !== null) {
+        const d = wrap(h - lineHeading);
+        yaw += d;
+        if (Math.abs(d) > 0.002) ease = Math.max(ease, 0.2);
+      }
+      lineHeading = h;
     }
     place();
     ctx.emit("moved");
   }
 
-  // Free movement relative to the view, sliding along walls.
+  // How crowded a point is: of 12 points GAP feet round it, how many fall inside a structure.
+  function crowd(walls, x, y) {
+    let c = 0;
+    for (let k = 0; k < 12; k++) if (walls.inside(x + GAP * Math.sin(k * Math.PI / 6), y + GAP * Math.cos(k * Math.PI / 6))) c++;
+    return c;
+  }
+  // Free movement relative to the view, sliding along walls. viewer/roam.mjs keeps the eye 2 ft off a
+  // footprint, flush with a shop sign; here a move that would bring a wall nearer than GAP feet bends
+  // along it (up to 80 degrees off) or stops, so the walker halts with the façade in view.
   function roam(dir, feet) {
     const from = foot || [at().x, at().y];
-    const next = wallsAt(...from).move(...from, dir[0] * feet, dir[1] * feet);
-    if (Math.hypot(next[0] - from[0], next[1] - from[1]) < 1e-4) return;
+    const w = wallsAt(...from), c0 = crowd(w, ...from);
+    let next = null;
+    for (const t of [0, 0.5, -0.5, 1, -1, 1.4, -1.4]) {
+      const c = Math.cos(t), s = Math.sin(t);
+      const p = w.move(...from, (dir[0] * c + dir[1] * s) * feet * c, (dir[1] * c - dir[0] * s) * feet * c);
+      if (Math.hypot(p[0] - from[0], p[1] - from[1]) < 1e-4) continue;
+      if (crowd(w, ...p) <= c0) {
+        next = p;
+        break;
+      }
+    }
+    if (!next) return;
     const n = nav();
     if (n) {
       const road = n.nearest(next[0], next[1], heading());
@@ -297,6 +377,7 @@ export function createMovement(ctx) {
     }
     clearTurn();
     foot = next;
+    onLine();
     place();
     ctx.emit("moved");
   }
@@ -313,7 +394,7 @@ export function createMovement(ctx) {
     },
     stepBy(feet) {
       setWalking(false);
-      step(feet);
+      step(feet, false);
     },
     // Hold − or +: walk along the street at the Walk rate until released (0).
     hold(dir) {
@@ -325,6 +406,7 @@ export function createMovement(ctx) {
       if (!pos) pos = rail(...(foot || [state.x, state.y]));
       if (!pos) return;
       pos = {...pos, dir: -pos.dir};
+      onLine();
       turnToPath();
     },
     lookAhead: turnToPath,
@@ -345,6 +427,7 @@ export function createMovement(ctx) {
       if (!pendingTurn) return;
       pos = pendingTurn.pos;
       foot = null;
+      onLine();
       clearTurn();
       turnToPath();
       shownYaw = yaw;

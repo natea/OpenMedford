@@ -66,6 +66,7 @@ export function createUI(ctx) {
       const b = document.createElement("button");
       b.type = "button";
       b.innerHTML = `${esc(p.name)} <span aria-hidden="true">→</span>`;
+      b.dataset.key = p.key;
       b.addEventListener("click", () => go(p.key));
       return b;
     }));
@@ -257,7 +258,7 @@ export function createUI(ctx) {
       $("#turnPlan").hidden = !item;
       if (item) {
         closeTurns();
-        $("#direction").textContent = turnLabel(item) + " · " + Math.max(0, Math.ceil(item.distance)) + " ft";
+        $("#direction").textContent = (item.label || turnLabel(item)) + " · " + Math.max(0, Math.ceil(item.distance)) + " ft";
       }
     });
     ctx.on("escape", () => {
@@ -266,6 +267,18 @@ export function createUI(ctx) {
       hideInfo();
     });
     ctx.on("notice", t => notice(t));
+  }
+  // Turn labels (viewer/walking.mjs), told apart where a street forks into two branches of one name:
+  // the branch bears left or right, and says the street it leads to.
+  function turnLabels(options) {
+    const plain = options.map(turnLabel);
+    return options.map((o, k) => {
+      if (plain.filter(l => l === plain[k]).length < 2) return plain[k];
+      const side = o.angle < 0 ? "↖ Bear left" : "↗ Bear right";
+      const next = ctx.data.nav ? ctx.data.nav.junctions(o.pos, {maxAhead: 1500, limit: 1})[0] || [] : [];
+      const to = next.filter(n => n.name && n.name !== o.name).sort((a, b) => Math.abs(a.angle) - Math.abs(b.angle))[0];
+      return side + " · " + (o.name || "Unnamed road") + (to ? " toward " + to.name : "");
+    });
   }
   function closeTurns() {
     $("#turns").hidden = true;
@@ -289,7 +302,8 @@ export function createUI(ctx) {
       holder.append(b);
       return b;
     };
-    for (const item of options || []) button(turnLabel(item), () => mv().chooseTurn(item));
+    const labels = turnLabels(options || []);
+    (options || []).forEach((item, k) => button(labels[k], () => mv().chooseTurn({...item, label: labels[k]})));
     if (junctions.length > 1) {
       const browse = document.createElement("div");
       browse.className = "browse";
@@ -352,6 +366,9 @@ export function createUI(ctx) {
     if (key === near) return;
     near = key;
     showStreet();
+    // The Places menu marks the place you are in.
+    for (const b of document.querySelectorAll("#placeList button"))
+      b.setAttribute("aria-current", d < NEAR_PLACE && b.dataset.key === best.key ? "location" : "false");
     $("#vicinity").textContent = d < NEAR_PLACE ? best.name : "";
     $("#nextPlace").innerHTML = esc(next.name) + " <span aria-hidden=\"true\">→</span>";
     $("#nextPlace").title = "Go to " + next.name;
@@ -363,14 +380,55 @@ export function createUI(ctx) {
     $("#placeBar").hidden = false;
   }
 
+  // Back to Illustrated: the scene is rebuilt with its walls, windows and trees, which takes a moment. Hold
+  // the Geometry frame over the view until the illustrated drawing is in, then swap in one frame. (Going to
+  // Geometry swaps at once: an illustrated frame is never shown once Geometry is chosen.)
+  let holding = null;
+  function switchMode(mode) {
+    if (ctx.state.mode === mode) return;
+    const canvas = ctx.renderer.domElement;
+    if (holding) holding.remove();
+    let hold = null;
+    if (mode === "illustrated") try {
+      hold = document.createElement("canvas");
+      hold.id = "hold";
+      hold.setAttribute("aria-hidden", "true");
+      [hold.width, hold.height] = [canvas.width, canvas.height];
+      ctx.get("light").render();
+      hold.getContext("2d").drawImage(canvas, 0, 0);
+      canvas.after(hold);
+    } catch {
+      hold = null;
+    }
+    holding = hold;
+    // While the frame is held, the builders take the larger slice they take under the cover (pace.mjs).
+    if (hold) ctx.W.covered = performance.now();
+    ctx.setMode(mode);
+    const t0 = performance.now();
+    let readyAt = 0;
+    const wait = () => {
+      if (ctx.state.mode !== mode) return;
+      const relief = ctx.get("buildings").stats().relief;
+      const ready = ctx.W.stats().settled && (mode !== "illustrated" || relief);
+      if (ready && !readyAt) readyAt = performance.now();
+      if (!(ready && ctx.W.compiledFrom >= readyAt) && performance.now() - t0 < 2500) return requestAnimationFrame(wait);
+      requestAnimationFrame(() => {
+        if (hold) hold.remove();
+        if (hold && coverDone) ctx.W.covered = 0;
+        holding = null;
+      });
+    };
+    requestAnimationFrame(wait);
+  }
+
   function wire() {
     wirePlaces();
     wireSearch();
     wireDisplay();
     wireNav();
     wireMap();
-    $("#art").addEventListener("click", () => ctx.setMode("illustrated"));
-    $("#mode").addEventListener("click", () => ctx.setMode("geometry"));
+    $("#art").addEventListener("click", () => switchMode("illustrated"));
+    $("#mode").addEventListener("click", () => switchMode("geometry"));
     $("#info").addEventListener("click", e => {
       if (e.target.closest(".close")) hideInfo();
     });
@@ -379,7 +437,18 @@ export function createUI(ctx) {
       if (!$("#info").hidden && ctx.W.selected && !ctx.W.selected.keep) hideInfo();
     });
     const place = data.manifest.places.find(p => Math.hypot(p.point[0] / 10 - state.x, p.point[1] / 10 - state.y) < 400);
-    $("#coverPlace").textContent = place ? "Opening " + place.name + "…" : "";
+    coverName = place ? place.name : "";
+  }
+  // The cover says what it is doing, on a phone too: the place (or street) and the drawing under way.
+  let coverName = "", coverTextAt = 0;
+  function coverText(now) {
+    if (now - coverTextAt < 150) return;
+    coverTextAt = now;
+    const name = coverName || (mv() && mv().street()) || "";
+    const W = ctx.W, built = W.tiles ? W.tiles.size : 0, left = Math.max(0, W.loading);
+    const doing = !W.ready ? "Loading the map…" : left ? `Drawing the streets and buildings · ${Math.round(100 * built / (built + left))}%`
+      : "Finishing the view…";
+    $("#coverPlace").textContent = (name ? "Opening " + name + " · " : "") + doing;
   }
 
   function mode() {
@@ -439,25 +508,35 @@ export function createUI(ctx) {
   }
 
   let statusAt = 0;
+  const DEBUG = typeof location !== "undefined" && new URLSearchParams(location.search).has("debug");
   function status(now) {
     if (now - statusAt < 500 || !$("#display").open) return;
     statusAt = now;
+    const loading = ctx.W.loading;
+    // Plain words for walkers; the counts and frame time only with ?debug in the address.
+    if (!DEBUG) {
+      $("#status").textContent = loading > 0 ? "Drawing the streets ahead…" : "";
+      return;
+    }
     const n = ctx.get("buildings").count();
     const fs = frameStats(ctx.W.frameTimes.slice(-240));
-    const loading = ctx.W.loading;
     $("#status").textContent = `${n.toLocaleString()} of ${data.manifest.counts.buildings.toLocaleString()} structures in view range` +
       (loading > 0 ? ` · loading ${loading} tiles` : "") + (fs.median ? ` · ${fs.median} ms a frame` : "");
   }
 
   // ---------- the cover: hold until the first view is built ----------
 
-  let coverAt = 0, coverDone = false, turnAt = 0, vicinityAt = 0;
+  let coverAt = 0, coverDone = false, settledAt = 0, turnAt = 0, vicinityAt = 0;
   function cover(now) {
     if (coverDone) return;
     const W = ctx.W;
     if (!coverAt) coverAt = W.covered = now;
+    coverText(now);
     const settled = W.ready && W.stats && W.stats().settled;
-    if (!settled && now - coverAt < 15000) return;
+    // Lift once the view is built and a compile of its materials begun after that has finished (app.mjs),
+    // so the first drawn frame does not stall on shaders.
+    if (settled && !settledAt) settledAt = now;
+    if (!(settled && W.compiledFrom >= settledAt) && now - coverAt < 15000) return;
     coverDone = true;
     W.covered = 0;
     const c = $("#cover");
@@ -466,7 +545,7 @@ export function createUI(ctx) {
     // Two frames on the finished view, then fade.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       c.classList.add("gone");
-      setTimeout(() => (c.hidden = true), 500);
+      setTimeout(() => (c.hidden = true), 300);
     }));
   }
 
@@ -492,24 +571,48 @@ export function createUI(ctx) {
     const parts = tile && tile.data ? parcelsAt({p: tile.data.p || []}, cx * 10, cy * 10) : [];
     return parts.length ? parts[0][0] : null;
   }
+  // Assessor wording, read aloud: "16 HIGH ST" -> "16 High St", "Mixed Use Comm" -> "Mixed use commercial",
+  // "IMPUTED - Small Retail ..." -> "Small retail ... (imputed by the assessor)". The raw text stays in Record details.
+  const titleCase = t => String(t).toLowerCase().replace(/(^|[\s/-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  const WORDS = {comm: "commercial", res: "residential", resid: "residential", conv: "conventional", apt: "apartment",
+    apts: "apartments", mfg: "manufacturing", bldg: "building", bldgs: "buildings", sf: "single-family", ind: "industrial"};
+  const plain = t => {
+    const s = String(t).toLowerCase().replace(/\b[a-z]+\b/g, w => WORDS[w] || w);
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  function useOf(use) {
+    const m = /^\s*imputed\s*-\s*(.*)$/i.exec(use || "");
+    return m ? plain(m[1]) + " (imputed by the assessor)" : plain(use || "");
+  }
+  // Footprint area of a record's outline (rings in tenths of a foot): outer ring less its holes.
+  function areaOf(rings) {
+    let a = 0;
+    for (const poly of rings || [])
+      poly.forEach((r, k) => {
+        let s2 = 0;
+        for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) s2 += r[j] * r[i + 1] - r[i] * r[j + 1];
+        a += (k ? -1 : 1) * Math.abs(s2) / 200;
+      });
+    return a;
+  }
   function showBuilding(rec) {
     const m = data.manifest;
     // Recorded height, or (Illustrated, buildings piece) the assessor storeys it is drawn from as illustration.
     const storeys = rec.drawnFrom || rec.storeys;
     let h;
     if (rec.height !== null && rec.height !== undefined)
-      h = `${rec.height.toFixed(1)} ft<br><small>Basis: ${esc(m.city.heights.basis)}. Unit not stated by the City; read as feet.</small>`;
+      h = `${rec.height.toFixed(1)} ft<small>Basis: ${esc(m.city.heights.basis)}. Unit not stated by the City; read as feet.</small>`;
     else if (storeys && ctx.style().name === "illustrated")
       h = `<span class="illus">Height not recorded; drawn from ${storeys} storeys as illustration.</span>` +
-        `<small>Storeys: MassGIS assessor record${rec.front ? ", parcel " + esc(rec.front.loc) : rec.storeysSource ? " " + esc(rec.storeysSource) : ""}. In Geometry it stays a low marker.</small>`;
+        `<small>Storeys: MassGIS assessor record. In Geometry it stays a low marker.</small>`;
     // [gauntlet buildings] a small outbuilding with no height and no storeys, drawn as a shed or garage
     else if (rec.drawnAs && ctx.style().name === "illustrated")
       h = `<span class="illus">Height not recorded and no assessor storeys; drawn as ${esc(rec.drawnAs)} as illustration.</span>` +
         `<small>In Geometry it stays a low marker.</small>`;
     else h = "Height not recorded. Drawn as a low marker. No height is invented.";
     const f = rec.front;
-    const what = f ? [f.style || "", f.stories ? f.stories + (f.stories == 1 ? " storey" : " storeys") : "", f.year ? "built " + f.year : ""].filter(Boolean).join(", ") +
-      (f.use ? `<br>${esc(f.use)}` : "") : "";
+    const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
+    const area = areaOf(rec.rings);
     // [gauntlet buildings] Illustrated fronts: what is drawn from the assessor record, and what is illustration.
     const assessor = f ? `<dt>Assessor (rank 1 parcel ${esc(f.loc)})</dt><dd>${esc(f.style || "no style")}` +
       `${f.stories ? ", " + f.stories + " storeys" : ""}${f.year ? ", built " + f.year : ""}` +
@@ -517,25 +620,32 @@ export function createUI(ctx) {
     const illustrated = rec.illustration ? `<dt>Illustration</dt><dd>${esc(rec.illustration)}</dd>` : "";
     const loc = parcelOf(rec);
     // [gauntlet buildings] The rank 1 parcel's assessor site address titles the card when there is one;
-    // otherwise the feel piece's parcel title, renamed once the address list is in.
-    const title = rec.address ? esc(rec.address) + `<small> · structure ${esc(rec.struct)}</small>`
-      : loc ? "Structure on parcel " + esc(loc) : "Structure " + esc(rec.struct);
+    // otherwise the parcel, renamed once the address list is in. [gauntlet feel r3] IDs sit in Record details.
+    const title = rec.address ? esc(titleCase(rec.address)) : loc ? "Structure on parcel " + esc(loc) : "Structure";
     showInfo(`<h2 id="infoTitle">${title}</h2>` +
-      (what ? `<p class="what">${what}</p>` : "") +
-      `<dl><dt>Height</dt><dd>${h}</dd></dl>
-      <p class="links"><a href="${MAP}#struct=${encodeURIComponent(rec.struct)}">Open in the parcel map</a></p>
+      `<p class="sub">${f && !f.main ? "One of several structures on its parcel" : "Structure"} · MassGIS records</p>` +
+      `<p class="act"><a class="primary" href="${MAP}#struct=${encodeURIComponent(rec.struct)}">Open in the parcel map</a></p>` +
+      `<dl class="facts">` +
+      row("Use", f && f.use ? esc(useOf(f.use)) : "") +
+      row("Style", f && f.style ? esc(plain(f.style)) : "") +
+      row("Storeys", f && f.stories ? esc(String(f.stories)) : "") +
+      row("Built", f && f.year ? esc(String(f.year)) : "") +
+      row("Footprint", area > 1 ? Math.round(area).toLocaleString("en-US") + " ft²" : "") +
+      `</dl><dl class="height"><dt>Height</dt><dd>${h}</dd></dl>
       <details class="fold"><summary>Record details</summary><dl>
+      ${rec.address ? `<dt>Site address (as recorded)</dt><dd>${esc(rec.address)}</dd>` : ""}
       <dt>Structure</dt><dd>${esc(rec.struct)}</dd>
       <dt>Snapshot and row</dt><dd>${esc(m.snapshot)}, row ${rec.row}</dd>
       ${loc ? `<dt>Parcel LOC_ID</dt><dd>${esc(loc)}</dd>` : ""}
       <dt>Outline</dt><dd>${esc(rec.type)}, traced from ${esc(rec.imagery || "imagery not stated")} (${esc(rec.imageryDate || "no year")})</dd>
       ${assessor}${illustrated}</dl>
       <p class="small">Outline: MassGIS Building Structures. The imagery year is when the picture was taken, not when the building was built.
-      The address is the MassGIS site address of the parcel the structure stands on.</p></details>`);
+      The address is the MassGIS site address of the parcel the structure stands on. Use, style, storeys and year are the
+      MassGIS assessor record of that parcel; the footprint is the outline's area.</p></details>`);
     // The heading becomes the parcel's site address once the address list is in (it loads on first use).
     if (!rec.address && loc && search) search.addressOf(loc).then(name => {
       const t = $("#infoTitle");
-      if (name && t && ctx.W.selected === rec) t.textContent = name;
+      if (name && t && ctx.W.selected === rec) t.textContent = titleCase(name);
     });
   }
 
@@ -669,7 +779,7 @@ export function createUI(ctx) {
       const turn = mv().turn();
       if (turn && now - turnAt > 250) {
         turnAt = now;
-        $("#direction").textContent = turnLabel(turn) + " · " + Math.max(0, Math.ceil(turn.distance)) + " ft";
+        $("#direction").textContent = (turn.label || turnLabel(turn)) + " · " + Math.max(0, Math.ceil(turn.distance)) + " ft";
       }
       if (minimap) minimap.draw();
       if (now - vicinityAt > 400) {
