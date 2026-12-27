@@ -45,6 +45,14 @@ class Grid:
 
 
 @dataclass(frozen=True)
+class Publisher:
+    """Who publishes a group of layers, when the snapshot fetched them and under what license."""
+    name: str
+    retrieved: str
+    license: str
+
+
+@dataclass(frozen=True)
 class Parcels:
     """Inputs and outputs of build.py, the parcel and zoning inventory."""
     publisher: str
@@ -63,6 +71,7 @@ class Profile:
     parcels: Parcels
     footprints: Layer          # building footprints read by buildings.py and atlas.py
     streets: dict[str, Layer]  # role -> layer, in the order the street manifest lists them
+    street_publisher: Publisher
     atlas: str                 # self-contained atlas page written by atlas.py at the repository root
 
 
