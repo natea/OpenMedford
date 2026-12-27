@@ -342,6 +342,20 @@ export function signalPlan(g, points, {clear = () => true, walks = null} = {}) {
         head: [post[0] - r[0] * reach, post[1] - r[1] * reach],
         stop: crossHalf(l.group) + 4,
       });
+      // On a main street a second head stands on a post at the near corner, before the crosswalk, facing
+      // the same traffic (and anyone walking up that street): a post head only, no arm.
+      if (l.e.rank < 2) continue;
+      near: for (const back of [0, 6, -6, 12]) {
+        for (const out of [4, 5.5, 7, 9, 0, -4, -8, -12]) {
+          const p = [C.x - t[0] * (ahead + back) + r[0] * (half + out), C.y - t[1] * (ahead + back) + r[1] * (half + out)];
+          if (Math.hypot(p[0] - C.x, p[1] - C.y) > 85 || onRoad(g, p[0], p[1], -1) || !clear(p[0], p[1])) continue;
+          if (walks && (out <= 0 || back !== 0) && !walks.hit(p[0], p[1], 0.5)) continue;
+          if (approaches.some(a => Math.hypot(a.post[0] - p[0], a.post[1] - p[1]) < 14)) continue;
+          approaches.push({d: l.d, half, name: l.e.name, cross: cross ? cross.e.name : "", group: l.group,
+            post: p, head: [p[0], p[1]], stop: crossHalf(l.group) + 4, nearSide: true});
+          break near;
+        }
+      }
     }
     if (approaches.length) out.push({x: C.x, y: C.y, node: centre ? centre.i : -1, points: pts, approaches});
   }
