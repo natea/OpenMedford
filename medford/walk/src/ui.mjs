@@ -502,6 +502,10 @@ export function createUI(ctx) {
     else if (storeys && ctx.style().name === "illustrated")
       h = `<span class="illus">Height not recorded; drawn from ${storeys} storeys as illustration.</span>` +
         `<small>Storeys: MassGIS assessor record${rec.front ? ", parcel " + esc(rec.front.loc) : rec.storeysSource ? " " + esc(rec.storeysSource) : ""}. In Geometry it stays a low marker.</small>`;
+    // [gauntlet buildings] a small outbuilding with no height and no storeys, drawn as a shed or garage
+    else if (rec.drawnAs && ctx.style().name === "illustrated")
+      h = `<span class="illus">Height not recorded and no assessor storeys; drawn as ${esc(rec.drawnAs)} as illustration.</span>` +
+        `<small>In Geometry it stays a low marker.</small>`;
     else h = "Height not recorded. Drawn as a low marker. No height is invented.";
     const f = rec.front;
     const what = f ? [f.style || "", f.stories ? f.stories + (f.stories == 1 ? " storey" : " storeys") : "", f.year ? "built " + f.year : ""].filter(Boolean).join(", ") +

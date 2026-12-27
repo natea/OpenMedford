@@ -41,6 +41,7 @@ def main():
     # --- end gauntlet pieces
     # [gauntlet buildings] The assessor fields each structure's front is drawn from equal a rebuild.
     run(python, "-m", "medford_walk.fronts", "--check")
+    run(python, "-m", "medford_walk.signs", "--check")  # [gauntlet buildings] OSM business names for sign boards
     # Medford Walk ground (gauntlet ground builder): the paved-lot list matches the assessor table.
     run(python, "-m", "medford_walk.ground", "--check")
     run(python, "-m", "medford_walk.skyline", "--check")  # light builder: the distant skyline file

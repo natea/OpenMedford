@@ -10,7 +10,8 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 import {parseHeights, terrain, tileKey, tileOf} from "./src/geo.mjs";
 import {boxOf, buildingMeshes, illustrationsIn} from "./src/meshes.mjs";
 import {STYLES} from "./src/style.mjs";
-import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing, levelZ, storeyH, COMMERCIAL} from "./src/fronts.mjs";
+import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing, levelZ, storeyH, COMMERCIAL,
+  frontSegments, segBays, SEG_INSET, matchSigns, signRoom, streetWalls} from "./src/fronts.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const json = p => JSON.parse(readFileSync(resolve(root, p), "utf8"));
@@ -115,18 +116,26 @@ test("a curved run of short walls carries one window rhythm round the curve", ()
 });
 
 test("with no recorded height only a parcel's largest structure is raised, from its assessor storeys", () => {
-  let raised = 0;
+  let raised = 0, sheds = 0;
   for (const b of all) {
     const box = boxOf(b, null, ground.height);
     assert.equal(box.height, null);
     const info = fronts.get(b[0]);
     const p = plan(b, box, info, ground.height);
     if (!p) continue;
+    if (p.shed) {
+      // A small outbuilding with no storeys: one low storey under a roof, labelled as illustration.
+      sheds++;
+      assert.ok(!(info && info.main && info.stories > 0) && p.cls === "outbuilding" && p.area <= 900);
+      assert.equal(p.levels, 1);
+      assert.ok(p.top - p.floor <= 14 && p.walls.every(w => !w.body));
+      continue;
+    }
     raised++;
     assert.ok(info.main && info.stories > 0);
     assert.equal(p.drawnFrom, info.stories);
   }
-  assert.ok(raised > 0);
+  assert.ok(raised > 0 && sheds > 0);
 });
 
 test("a front door or shopfront goes on a wall that faces a mapped street", () => {
@@ -137,8 +146,60 @@ test("a front door or shopfront goes on a wall that faces a mapped street", () =
   assert.ok(k >= 0);
   assert.ok(p.walls[k].ny < -0.99, "the south wall faces the street to the south");
   assert.ok(facing(index, p.walls[k]).d < 25);
-  const {n, slot} = bays(p.walls[k]);
-  assert.ok(n >= 4 && Math.abs(n * slot - p.walls[k].len) < 1e-9);
+  const {n, slot, inset} = bays(p.walls[k]);
+  assert.ok(n >= 4 && Math.abs(n * slot + 2 * inset - p.walls[k].len) < 1e-9);
+});
+
+test("a short wall gets no window sliver: whole bays with an end margin, or none", () => {
+  for (const len of [3, 4, 5, 5.5, 6, 9, 12, 13, 40]) {
+    const {n, slot, inset} = bays({len});
+    assert.ok(Math.abs(n * slot + 2 * inset - len) < 1e-9 || (n === 0 && slot === len));
+    if (n) assert.ok(slot >= 4.4 / 1.5 && inset >= 0.5, "len " + len);
+  }
+  assert.equal(bays({len: 4}).n, 0);
+});
+
+test("a shop street wall is a row of storefront buildings that covers it end to end", () => {
+  let rows = 0, varied = 0;
+  for (const b of all) {
+    const box = boxOf(b, heights, ground.height);
+    const p = plan(b, box, fronts.get(b[0]), ground.height);
+    if (!p || !COMMERCIAL.has(p.cls)) continue;
+    p.walls.forEach((w, wi) => {
+      if (!w.body || w.len < 34) return;
+      const segs = frontSegments(p, w, wi);
+      assert.equal(segs[0].u0, 0);
+      assert.ok(Math.abs(segs.at(-1).u1 - w.len) < 1e-9);
+      for (let i = 1; i < segs.length; i++) assert.equal(segs[i].u0, segs[i - 1].u1);
+      for (const sg of segs) {
+        assert.ok(sg.u1 - sg.u0 > 12, "segments are storefront wide");
+        const {n, slot} = segBays(sg);
+        assert.ok(Math.abs(n * slot + 2 * SEG_INSET - (sg.u1 - sg.u0)) < 1e-9);
+      }
+      rows++;
+      if (new Set(segs.map(sg => sg.wall + sg.accent + sg.cornice)).size > 1) varied++;
+    });
+  }
+  assert.ok(rows > 5 && varied / rows > 0.6, `${varied} of ${rows} rows vary`);
+});
+
+test("a sign board shows only a name recorded in OpenStreetMap, on the nearest shop front", () => {
+  const doc = gz("data/medford/walk/fronts/signs.json.gz");
+  assert.match(doc.attribution, /OpenStreetMap contributors/);
+  const index = streetIndex([["Test St", [0, -200, 2000, -200], 0, 1, 2]]);
+  const b = [1, "x", "", "", "", [[[0, 0, 900, 0, 900, 400, 0, 400, 0, 0]]]];
+  const p = plan(b, {base: 0, top: 30, height: 30}, {main: true, stories: 2, front: "shop", style: "Store"}, () => 0);
+  p.shopWalls = streetWalls(p, index);
+  assert.ok(p.shopWalls.length);
+  const far = [[450, 9000, "Far Away", "shop=bakery", "node/2"]];
+  const near = [[150, -100, "Corner Cafe", "amenity=cafe", "node/1"], [200, -150, "Second", "shop=florist", "node/3"]];
+  assert.equal(matchSigns([p], far), 0);
+  assert.equal(p.signs.size, 0);
+  assert.equal(matchSigns([p], near), 1, "one name per segment, the nearest");
+  assert.equal([...p.signs.values()][0].name, "Corner Cafe");
+  assert.equal(signRoom("amenity=cafe"), 0);
+  assert.equal(signRoom("amenity=bank"), 2);
+  assert.equal(signRoom("shop=florist"), 1);
 });
 
 test("the shell labels every mesh and picks back to its records", {skip: !THREE && "three is not installed"}, async () => {
