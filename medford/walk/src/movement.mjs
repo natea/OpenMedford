@@ -518,6 +518,9 @@ export function createMovement(ctx) {
   // ---------- keys ----------
 
   const typing = e => e.target.closest && e.target.closest("input, select, textarea, [contenteditable]");
+  // While a ride runs (ride-panel.mjs) the camera follows the vehicle: the walking keys do not move the
+  // walker, and drag, wheel and pinch turn and zoom the ride's view instead. Escape still ends it.
+  const ride = () => (ctx.W.ride && ctx.W.ride.on ? ctx.W.ride : null);
   addEventListener("keydown", e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === "Escape") {
@@ -526,7 +529,7 @@ export function createMovement(ctx) {
       ctx.emit("escape");
       return;
     }
-    if (typing(e)) return;
+    if (typing(e) || ride()) return;
     if (e.code === "ShiftLeft" || e.code === "ShiftRight") held.add("Shift");
     const k = KEYS[e.code];
     if (k) {
@@ -568,10 +571,10 @@ export function createMovement(ctx) {
       setWalking(false);
       return;
     }
-    if (captureOn && !roof && e.pointerType === "mouse" && e.button === 0 && el.requestPointerLock) {
+    if (captureOn && !roof && !ride() && e.pointerType === "mouse" && e.button === 0 && el.requestPointerLock) {
       el.requestPointerLock();
     }
-    drag = {x: e.clientX, y: e.clientY, yaw, tilt, angle, moved: false};
+    drag = {x: e.clientX, y: e.clientY, yaw, tilt, angle, moved: false, lx: e.clientX, ly: e.clientY};
   });
   el.addEventListener("pointermove", e => {
     if (document.pointerLockElement === el) {
@@ -587,7 +590,8 @@ export function createMovement(ctx) {
       const [a, b] = [...touches.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
       const feet = Math.max(-12, Math.min(12, (d - pinch) * 0.12));
-      if (roof) zoom(d / pinch);
+      if (ride()) ride().zoom(d / pinch);
+      else if (roof) zoom(d / pinch);
       else if (feet) roam(bearing(new Set(["w"]), yaw), feet);
       pinch = d;
       return;
@@ -595,6 +599,12 @@ export function createMovement(ctx) {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 5) drag.moved = true;
+    if (ride()) {
+      ride().look(e.clientX - drag.lx, e.clientY - drag.ly);
+      drag.lx = e.clientX;
+      drag.ly = e.clientY;
+      return;
+    }
     yaw = shownYaw = drag.yaw - dx * 0.005;
     // From the rooftops, dragging down looks more steeply down, as in Cambridge.
     if (roof) angle = Math.min(ROOF.high, Math.max(ROOF.low, drag.angle + dy * 0.004));
@@ -614,6 +624,7 @@ export function createMovement(ctx) {
   el.addEventListener("pointercancel", up);
   el.addEventListener("wheel", e => {
     e.preventDefault();
+    if (ride()) return void ride().zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.004));
     setWalking(false);
     const feet = Math.max(-24, Math.min(24, -e.deltaY * 0.065));
     if (roof) zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.004));

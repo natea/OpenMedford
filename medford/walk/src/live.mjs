@@ -22,6 +22,10 @@ const $ = id => document.getElementById(id);
 export function createLive({routes, shapes, area, budget, life, position, phone, fetcher = (url, init) => fetch(url, init)}) {
   const box = $("live"), line = $("live-status"), chip = $("liveChip");
   let on = false, timer = 0, controller = null, checked = 0, failure = "", counts = {inArea: 0, off: 0, shown: 0, capped: false};
+  // What became of each report of the last successful answer, for ride along (ride.mjs rideEnd):
+  // id -> "placed" (snapped; drawn unless the phone cap left it out), "off" (off the mapped route) or
+  // "outside" (outside the Walk's tiles). Kept only in memory, replaced by each answer.
+  let where = new Map();
   const url = vehicleUrl(routes);
 
   function publish() {
@@ -37,8 +41,10 @@ export function createLive({routes, shapes, area, budget, life, position, phone,
     const [x, y] = position();
     const inside = rows.filter(r => area.has(tileKey(...tileOf(r.x, r.y))));
     const placed = [];
+    where = new Map(rows.map(r => [r.id, "outside"]));
     for (const row of inside) {
       const hit = snap(row, shapes);
+      where.set(row.id, hit.on ? "placed" : "off");
       if (hit.on) placed.push({row, shape: hit.shape, s: hit.s});
     }
     const {kept, capped} = phone() ? nearestCap(placed, x, y) : {kept: placed, capped: false};
@@ -95,6 +101,7 @@ export function createLive({routes, shapes, area, budget, life, position, phone,
     checked = 0;
     failure = "";
     counts = {inArea: 0, off: 0, shown: 0, capped: false};
+    where = new Map();
     life.setLive(on);
     publish();
     if (on) request();
@@ -114,6 +121,12 @@ export function createLive({routes, shapes, area, budget, life, position, phone,
     set,
     get on() {
       return on;
+    },
+    /** What became of a vehicle's report in the last successful answer ("placed", "off", "outside"), or undefined. */
+    where: id => where.get(id),
+    /** When the last successful answer came, epoch ms (0 before the first). */
+    get checked() {
+      return checked;
     },
     /** For tests: ask now (still within the budget and only while on and visible). */
     poll: () => request(),

@@ -113,10 +113,11 @@ const text = v => (typeof v === "string" && v.trim() ? v.trim() : "");
 const finite = v => typeof v === "number" && Number.isFinite(v);
 
 /**
- * Plain rows from a /vehicles response: {id, route, direction, x, y, bearing, status, updated, headsign}.
+ * Plain rows from a /vehicles response: {id, route, direction, x, y, bearing, status, updated, headsign, trip}.
  * x and y are local feet; updated is epoch ms; direction is 0, 1 or null; bearing degrees or null;
  * status one of STATUSES or null; headsign plain text, "" when the trip gives none (the sign then
- * shows the route alone). Text is never interpreted: a headsign holding "<b>" stays those characters.
+ * shows the route alone); trip the trip id of the `trip` relationship, "" when absent or invalid (a ride
+ * follows one trip, ride.mjs). Text is never interpreted: a headsign holding "<b>" stays those characters.
  * Dropped: a bad vehicle or route id, no position, a route outside `routes`, an updated_at that is
  * missing or older than MAX_AGE_MS before `now`. Throws on a response that is not a vehicle list.
  */
@@ -133,10 +134,10 @@ export function readVehicles(raw, {routes, now = Date.now(), maxAge = MAX_AGE_MS
     if (!Number.isFinite(updated) || now - updated > maxAge) continue;
     seen.add(v.id);
     const [x, y] = project(a.longitude, a.latitude);
-    const trip = trips.get(relation(v, "trip"));
+    const tripId = relation(v, "trip"), trip = trips.get(tripId);
     rows.push({id: v.id, route, direction: a.direction_id === 0 || a.direction_id === 1 ? a.direction_id : null, x, y,
       bearing: finite(a.bearing) ? a.bearing : null, status: STATUSES.includes(a.current_status) ? a.current_status : null,
-      updated, headsign: text(trip?.attributes?.headsign)});
+      updated, headsign: text(trip?.attributes?.headsign), trip: validId(tripId) ? tripId : ""});
   }
   return rows;
 }
@@ -148,14 +149,15 @@ export function readVehicles(raw, {routes, now = Date.now(), maxAge = MAX_AGE_MS
  * data.transit.bus is bus-routes.json): [{route, direction, pts, cum, len}], with `route` the MBTA
  * route id the feed uses, `direction` the GTFS direction_id, and pts/cum/len a line measured by
  * life-streets.mjs `measure` (pts a flat [x0, y0, x1, y1, ...] in local feet). Bus patterns are the
- * typical ones only, the ones the Walk draws buses on, unless `allBusPatterns` is set.
+ * typical ones only, the ones the Walk draws buses on, unless `allBusPatterns` is set. A bus shape
+ * also carries `stops`, the pattern's stop ids in route order (inside the City only), for ride.mjs.
  */
 export function routeShapes(rail, bus, {allBusPatterns = false} = {}) {
   const flat = line => Float64Array.from(line.flat());
   const out = [];
   for (const s of rail?.shapes || []) out.push({route: s.route, direction: s.direction, ...measure(flat(s.line))});
   for (const r of bus?.routes || []) for (const p of r.patterns) {
-    if (allBusPatterns || p.typicality === "typical") out.push({route: r.id, direction: p.direction, toward: p.toward, ...measure(flat(p.line))});
+    if (allBusPatterns || p.typicality === "typical") out.push({route: r.id, direction: p.direction, toward: p.toward, stops: p.stops || [], ...measure(flat(p.line))});
   }
   return out.filter(m => m.len > 0);
 }

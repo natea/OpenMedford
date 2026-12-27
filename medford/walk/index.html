@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=351f9cd033b3"></script>
+<script defer src="app.js?v=9855f7809a54"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -76,6 +76,19 @@
     <ol id="board-list" class="board-list"></ol>
     <p class="board-foot">Live predictions from the <a href="https://api-v3.mbta.com/" target="_blank" rel="noopener">MBTA V3 API ↗</a>, asked by your browser only while this board is open. A prediction is an estimate, not a record. <span id="board-clock"></span></p>
   </div>
+</section>
+<section id="ride" class="ride" hidden aria-label="Riding along with a live MBTA vehicle">
+  <div class="ride-head">
+    <span class="ride-kicker">Riding along · live MBTA position</span>
+    <strong id="ride-title" class="ride-title"></strong>
+    <small id="ride-meta" class="ride-meta" role="status"></small>
+  </div>
+  <ol id="ride-stops" class="ride-stops" aria-label="Next mapped stops"></ol>
+  <div class="ride-tools">
+    <button id="ride-view" type="button">Seat view</button>
+    <button id="ride-off" type="button" class="pine">Get off <kbd>Esc</kbd></button>
+  </div>
+  <p class="ride-note">Next stops from the MBTA schedule feed in the layers, measured from the latest report; no times. Illustration: the vehicle body and the easing between reports.</p>
 </section>
 <div id="liveChip" class="card" role="status" hidden></div>
 <div id="map" class="card" title="Tap the map to go to the nearest street there">
