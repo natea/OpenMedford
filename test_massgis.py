@@ -256,5 +256,38 @@ class HostedGeometry(unittest.TestCase):
         self.assertLess(worst, 0.001, f"{worst} m")
 
 
+
+class Overlaps(unittest.TestCase):
+    @needs_libs
+    def test_a_structure_crossing_two_parcels_lists_both(self):
+        from shapely.geometry import box
+        from massgis.overlaps import table
+        parcels = [dict(source_row=1, loc_id="F_A"), dict(source_row=2, loc_id="F_B"), dict(source_row=3, loc_id="F_C")]
+        pgeoms = [box(0, 0, 50, 100), box(50, 0, 100, 100), box(200, 0, 300, 100)]
+        footprints = [dict(source_row=7, struct_id="S7"), dict(source_row=8, struct_id="S8")]
+        fgeoms = [box(30, 10, 60, 40), box(400, 0, 410, 10)]  # 2/3 on F_A, 1/3 on F_B; the second on nothing
+        rows, _ = table(footprints, fgeoms, parcels, pgeoms, "test-snap")
+        self.assertEqual([(r["struct_id"], r["loc_id"], r["rank"]) for r in rows], [("S7", "F_A", 1), ("S7", "F_B", 2)])
+        self.assertEqual([float(r["intersection_sqft"]) for r in rows], [600.0, 300.0])
+        self.assertAlmostEqual(sum(float(r["footprint_share_pct"]) for r in rows), 100.0, places=3)
+        self.assertTrue(all(r["parcels_touched"] == 2 for r in rows))
+
+    def test_shipped_table_keeps_every_parcel_a_structure_crosses(self):
+        import csv
+        from collections import defaultdict
+        with (ROOT / "data" / "medford" / "building-parcel-overlaps.csv").open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        by = defaultdict(list)
+        for r in rows:
+            by[r["source_row"]].append(r)
+        split = [v for v in by.values() if len(v) >= 2 and float(v[1]["footprint_share_pct"]) >= 20]
+        self.assertTrue(split)
+        for v in split:
+            self.assertEqual([int(r["rank"]) for r in v], list(range(1, len(v) + 1)))
+            self.assertEqual({int(r["parcels_touched"]) for r in v}, {len(v)})
+            self.assertEqual(len({r["loc_id"] for r in v}), len(v))
+            self.assertLessEqual(sum(float(r["footprint_share_pct"]) for r in v), 100.01)
+
+
 if __name__ == "__main__":
     unittest.main()
