@@ -1,10 +1,12 @@
 // The Medford Walk viewer. Bundled into medford/walk/app.js by medford/walk/bundle.mjs.
 import * as THREE from "three";
-import {EYE_FT, TILE_FT, bucket, frameStats, parcelsAt, parseHeights, readState, terrain, tileKey, tileOf,
+import {EYE_FT, TILE_FT, blocked, bucket, frameStats, parcelsAt, parseHeights, readState, step, terrain, tileKey, tileOf,
   tilesNear, treeRecords, writeState} from "./geo.mjs";
+import {drapeTile} from "./drape.mjs";
 import {STYLES, SOURCES} from "./style.mjs";
 import {paintTile} from "./paint.mjs";
-import {buildingMeshes, groundMesh, illustrationsIn, skyDome, stationMarkers, treeMarkers} from "./meshes.mjs";
+import {buildingMeshes, groundMesh, illustrationsIn, overlayMeshes, signalPosts, skyDome, stationMarkers,
+  treeMarkers} from "./meshes.mjs";
 
 const ROOT = "../../";
 // The parcel map, relative to medford/walk/ where the bundle runs.
@@ -25,7 +27,7 @@ async function getText(path) {
   return res.text();
 }
 
-const W = {state: null, workTimes: [], manifest: null, ground: null, frameTimes: [], tiles: new Map(), queue: [], walkTiles: new Map(),
+const W = {state: null, workTimes: [], buildTimes: [], manifest: null, ground: null, frameTimes: [], tiles: new Map(), queue: [], walkTiles: new Map(),
   items: new Map(), heights: null, trees: [], stations: [], ready: false, loading: 0};
 window.medfordWalk = W;
 
@@ -60,7 +62,8 @@ const windowTexture = (() => {
 })();
 const materials = {
   buildings: new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}),
-  windows: new THREE.MeshBasicMaterial({map: windowTexture, transparent: false, alphaTest: 0.5,
+  edges: new THREE.LineBasicMaterial({color: 0x4b4336}),
+  windows: new THREE.MeshBasicMaterial({map: windowTexture, transparent: false, alphaTest: 0.5, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}),
 };
 
@@ -78,6 +81,7 @@ async function loadLayers() {
   W.items = new Map();
   const tasks = m.osm.layers.map(async ref => {
     const d = await getJSON(ref.path);
+    if (ref.key === "boundary") return void (W.boundary = d.features.flatMap(f => f.g));
     const lines = d.features.filter(f => f.kind === "line" && (ref.key === "water" || ref.key === "crossings"));
     const rest = d.features.filter(f => !lines.includes(f));
     bucket(rest, W.items, "osm:" + ref.key);
@@ -120,7 +124,7 @@ async function walkTile(key) {
 function dispose(o) {
   o.traverse(x => {
     if (x.geometry) x.geometry.dispose();
-    if (x.material && x.material !== materials.buildings && x.material !== materials.windows) {
+    if (x.material && ![materials.buildings, materials.windows, materials.edges].includes(x.material)) {
       if (x.material.map && x.material.map !== windowTexture) x.material.map.dispose();
       x.material.dispose();
     }
@@ -144,11 +148,21 @@ function inTerrain(i, j) {
   return (i + 1) * TILE_FT > b.west && i * TILE_FT < b.east && (j + 1) * TILE_FT > b.south && j * TILE_FT < b.north;
 }
 
-function wantRes(d) {
-  if (d > 900) return phone() ? 128 : 256;
-  if (d > 0) return phone() ? 512 : 1024;
-  return phone() ? 1024 : 2048;
+// Detail of a tile by its distance from the camera: 3 is vector ground, 2 a fine raster, 1 a coarse one.
+function wantLevel(d) {
+  return d <= (phone() ? 200 : 320) ? 3 : d <= 900 ? 2 : 1;
 }
+const RES = {1: [256, 128], 2: [1024, 512], 3: [256, 128]};
+
+const toRGBA = (() => {
+  const c = new THREE.Color();
+  return hex => {
+    c.set(hex.slice(0, 7));
+    return [c.r, c.g, c.b, hex.length > 7 ? parseInt(hex.slice(7, 9), 16) / 255 : 1];
+  };
+})();
+const v2 = r => r.map(p => new THREE.Vector2(p.x, p.y));
+const triangulate = (contour, holes) => THREE.ShapeUtils.triangulateShape(v2(contour), holes.map(v2));
 
 async function buildTile(want) {
   const {i, j, key} = want;
@@ -156,10 +170,14 @@ async function buildTile(want) {
   const data = await walkTile(key);
   if (W.state.mode !== st.name) return;
   const old = W.tiles.get(key);
-  const res = wantRes(want.d);
+  const level = wantLevel(want.d);
+  const res = RES[level][phone() ? 1 : 0];
+  const t0 = performance.now();
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = res;
-  const drawn = paintTile(canvas.getContext("2d"), res, i, j, W.items.get(key), data.p, st);
+  // Vector tiles paint only the bare ground; their lines and areas are drawn as geometry.
+  const paintStyle = level === 3 ? {...st, passes: []} : st;
+  const drawn = paintTile(canvas.getContext("2d"), res, i, j, W.items.get(key), data.p, paintStyle);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAniso;
@@ -171,28 +189,38 @@ async function buildTile(want) {
   ground.userData.painted = drawn;
   ground.userData.parcels = data.p;
   group.add(ground);
+  if (level === 3) {
+    const d = drapeTile(i, j, W.items.get(key), data.p, st, W.ground, triangulate, toRGBA);
+    for (const m of overlayMeshes(THREE, d, st, [i, j])) group.add(m);
+    ground.userData.painted = d.passes;
+  }
   if (old) {
-    // Only the ground resolution changed: keep the structures and markers.
-    const keep = [old.buildings?.mesh, old.buildings?.windows, old.trees].filter(Boolean);
+    // Only the ground detail changed: keep the structures and markers.
+    const keep = [old.buildings?.mesh, old.buildings?.windows, old.buildings?.outlines, old.trees, old.posts].filter(Boolean);
     if (keep.length) group.add(...keep);
     world.remove(old.group);
     dispose(old.group);
   }
-  const t = {group, res, ground, buildings: old ? old.buildings : null, trees: old ? old.trees : null};
+  const t = {group, level, ground, data, buildings: old ? old.buildings : null, trees: old ? old.trees : null,
+    posts: old ? old.posts : null};
   if (!t.buildings && data.b.length) {
-    t.buildings = buildingMeshes(THREE, data, W.heights, W.ground.height, st,
-      {material: materials.buildings, windowMaterial: materials.windows});
-    group.add(t.buildings.mesh);
-    if (t.buildings.windows) group.add(t.buildings.windows);
+    t.buildings = buildingMeshes(THREE, data, W.heights, W.ground.surface, st,
+      {material: materials.buildings, windowMaterial: materials.windows, edgeMaterial: materials.edges});
+    group.add(...[t.buildings.mesh, t.buildings.windows, t.buildings.outlines].filter(Boolean));
   }
-  if (!t.trees && st.name === "illustrated") {
-    const items = (W.items.get(key) || []).filter(x => x.layer === "city:trees").map(x => x.f.tree)
-      .filter(tr => tileKey(...tileOf(tr.x, tr.y)) === key);
-    t.trees = treeMarkers(THREE, items, W.ground.height);
+  if (!old && st.name === "illustrated") {
+    const mine = layer => (W.items.get(key) || []).filter(x => x.layer === layer);
+    const trees = mine("city:trees").map(x => x.f.tree).filter(tr => tileKey(...tileOf(tr.x, tr.y)) === key);
+    t.trees = treeMarkers(THREE, trees, W.ground.surface);
     if (t.trees) group.add(t.trees);
+    const signals = mine("osm:signals").map(x => [x.f.g[0] / 10, x.f.g[1] / 10])
+      .filter(([x, y]) => tileKey(...tileOf(x, y)) === key);
+    t.posts = signalPosts(THREE, signals, W.ground.surface);
+    if (t.posts) group.add(t.posts);
   }
   W.tiles.set(key, t);
   world.add(group);
+  W.buildTimes.push({key, level, ms: +(performance.now() - t0).toFixed(1)});
 }
 
 let building = false;
@@ -206,7 +234,7 @@ async function pump() {
     const far = Math.hypot((i + 0.5) * TILE_FT - x, (j + 0.5) * TILE_FT - y) > radius() + 900;
     if (!keys.has(key) && far) dropTile(key);
   }
-  const next = wanted.find(w => !W.tiles.has(w.key) || W.tiles.get(w.key).res < wantRes(w.d));
+  const next = wanted.find(w => !W.tiles.has(w.key) || W.tiles.get(w.key).level < wantLevel(w.d));
   W.loading = wanted.filter(w => !W.tiles.has(w.key)).length;
   if (!next) return status();
   building = true;
@@ -263,7 +291,7 @@ async function setCity(on) {
 }
 
 function goTo(x, y, heading) {
-  camera.position.set(x, W.ground.height(x, y) + EYE_FT, -y);
+  camera.position.set(x, W.ground.surface(x, y) + EYE_FT, -y);
   camera.rotation.y = (-heading * Math.PI) / 180;
   pitch = 0;
   camera.rotation.x = 0;
@@ -302,8 +330,12 @@ function legend() {
     if (!seen.has(k)) seen.set(k, []);
     seen.get(k).push(`<i style="background:${p.color}"></i>${p.layer.split(":")[1]}${p.illustration ? " *" : ""}`);
   }
-  const rows = [`<li><b>${SOURCES.MassGIS}</b><span><i style="background:${st.building.wall || st.building.walls[0]}"></i>structure with a City height` +
-    `<i style="background:${st.building.slab}"></i>height not mapped: drawn as a 1.5 ft slab</span></li>`];
+  const rows = [`<li><b>${SOURCES.MassGIS}</b><span><i style="background:${st.building.wall || st.building.walls[0]}"></i>structure: a box to its City height` +
+    `<i style="background:${st.building.slab};border:2px solid ${st.building.slabEdge}"></i>structure with no height mapped: ` +
+    `a pale 1.5 ft marker with a dark outline. It is not a low building; its height is unknown.</span></li>`];
+  if (W.state.city && W.manifest.city)
+    rows.push(`<li><b>Bridges</b><span><i style="background:${st.name === "geometry" ? "#0d4f6b88" : "#8d8a84"};border:2px solid #0d4f6b"></i>` +
+      `City bridge outline, drawn on the ground with a dark blue edge. The deck height is not mapped.</span></li>`);
   for (const [k, v] of seen) rows.push(`<li><b>${SOURCES[k]}</b><span>${v.join("")}</span></li>`);
   $("#legend-list").innerHTML = rows.join("") +
     (st.name === "illustrated" ? `<li class="note">* illustration: ${st.illustrations.join(", ")}.</li>` : "");
@@ -337,10 +369,67 @@ function showGround(x, y, ground) {
   const lots = parts.map(p => `<li><b>${esc(p[0])}</b>${p[1] ? " · " + esc(p[1]) : ""}${p[2] ? " · " + esc(p[2]) : ""}` +
     ` <a href="${MAP}#lot=${encodeURIComponent(p[0])}">Open in the parcel map</a></li>`);
   $("#info").innerHTML = `<h2>Ground</h2><dl><dt>Point</dt><dd>${x.toFixed(1)} ft east, ${y.toFixed(1)} ft north of the Medford origin;
-    ground ${W.ground.height(x, y).toFixed(1)} ft NAVD88 (USGS 3DEP)</dd>
+    ground ${W.ground.surface(x, y).toFixed(1)} ft NAVD88 (USGS 3DEP)</dd>
     <dt>Parcel LOC_ID</dt><dd>${lots.length ? `<ul>${lots.join("")}</ul>` : "No MassGIS parcel here (street, water or outside the town)."}</dd></dl>
     <p class="small">Parcel lines are for planning, not legal or surveyed boundaries.</p>`;
   $("#info").hidden = false;
+}
+
+// ---------- overview map ----------
+
+let overviewAt = "";
+function overview() {
+  const c = $("#overview");
+  if (!c || !W.boundary || c.offsetWidth === 0) return;
+  const x = camera.position.x, y = -camera.position.z;
+  const key = Math.round(x / 4) + "," + Math.round(y / 4) + "," + Math.round(W.state.heading / 3) + "," + c.offsetWidth;
+  if (key === overviewAt) return;
+  overviewAt = key;
+  const px = c.offsetWidth * Math.min(devicePixelRatio, 2);
+  if (c.width !== px) c.width = c.height = px;
+  const g = c.getContext("2d");
+  if (!W.boundaryBox) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of W.boundary)
+      for (let k = 0; k < r.length; k += 2) {
+        x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]);
+      }
+    W.boundaryBox = [x0 / 10, y0 / 10, x1 / 10, y1 / 10];
+  }
+  const [bx0, by0, bx1, by1] = W.boundaryBox;
+  const pad = px * 0.06, sc = (px - 2 * pad) / Math.max(bx1 - bx0, by1 - by0);
+  const ox = pad + ((px - 2 * pad) - (bx1 - bx0) * sc) / 2, oy = pad + ((px - 2 * pad) - (by1 - by0) * sc) / 2;
+  const P = (ex, ny) => [ox + (ex - bx0) * sc, px - oy - (ny - by0) * sc];
+  g.clearRect(0, 0, px, px);
+  g.beginPath();
+  for (const r of W.boundary) {
+    for (let k = 0; k < r.length; k += 2) g[k ? "lineTo" : "moveTo"](...P(r[k] / 10, r[k + 1] / 10));
+    g.closePath();
+  }
+  g.fillStyle = "#f3efe3";
+  g.fill("evenodd");
+  g.lineWidth = px / 120;
+  g.strokeStyle = "#c8571a";
+  g.stroke();
+  g.fillStyle = "#263752";
+  for (const p of W.manifest.places) {
+    const [qx, qy] = P(p.point[0] / 10, p.point[1] / 10);
+    g.fillRect(qx - px / 140, qy - px / 140, px / 70, px / 70);
+  }
+  const [cx, cy] = P(x, y), h = (W.state.heading * Math.PI) / 180, r = px / 9;
+  g.beginPath();
+  g.moveTo(cx, cy);
+  g.arc(cx, cy, r, h - Math.PI / 2 - 0.5, h - Math.PI / 2 + 0.5);
+  g.closePath();
+  g.fillStyle = "#176e7b66";
+  g.fill();
+  g.beginPath();
+  g.arc(cx, cy, px / 40, 0, Math.PI * 2);
+  g.fillStyle = "#176e7b";
+  g.fill();
+  g.lineWidth = px / 100;
+  g.strokeStyle = "#fff";
+  g.stroke();
 }
 
 // ---------- input ----------
@@ -416,6 +505,16 @@ for (const b of document.querySelectorAll("[data-pad]")) {
   b.addEventListener("pointercancel", off);
 }
 
+/** Structure records of the loaded tiles within 60 ft of a point, for collisions. */
+function nearbyStructures(x, y) {
+  const out = [];
+  for (const w of tilesNear(x, y, 60)) {
+    const t = W.tiles.get(w.key);
+    if (t && t.buildings) out.push(...t.buildings.records);
+  }
+  return out;
+}
+
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -434,19 +533,24 @@ function frame(now) {
   if ((f || s) && W.ground) {
     const speed = 7 * run * dt, yaw = camera.rotation.y;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    camera.position.x += (fx * f - fz * s) * speed;
-    camera.position.z += (fz * f + fx * s) * speed;
+    const dx = (fx * f - fz * s) * speed, dy = -(fz * f + fx * s) * speed;
+    // Collisions: the walker (1 ft radius) slides along structure walls instead of entering them.
+    const near = nearbyStructures(camera.position.x, -camera.position.z);
+    const [nx, ny] = step(camera.position.x, -camera.position.z, dx, dy, 1, near);
+    camera.position.x = nx;
+    camera.position.z = -ny;
     W.state.x = camera.position.x;
     W.state.y = -camera.position.z;
     saveState();
   }
-  if (W.ground) camera.position.y = W.ground.height(camera.position.x, -camera.position.z) + EYE_FT;
+  if (W.ground) camera.position.y = W.ground.surface(camera.position.x, -camera.position.z) + EYE_FT;
   if (sky) sky.position.copy(camera.position);
   if (W.ready && !stations && W.stations.length) {
-    stations = stationMarkers(THREE, W.stations, W.ground.height);
+    stations = stationMarkers(THREE, W.stations, W.ground.surface);
     world.add(stations);
   }
   pump();
+  overview();
   renderer.render(scene, camera);
   if (W.ready) W.workTimes.push(performance.now() - now);
   if (W.workTimes.length > 2000) W.workTimes.splice(0, 1000);
@@ -475,6 +579,9 @@ W.setCity = setCity;
 W.goTo = goTo;
 W.pick = pick;
 W.camera = camera;
+W.scene = scene;
+W.inside = (x, y) => !!blocked(x, y, 0, nearbyStructures(x, y));
+W.nearbyStructures = nearbyStructures;
 
 async function start() {
   resize();

@@ -35,7 +35,9 @@ Clicking a structure shows its `STRUCT_ID`, snapshot and row, the imagery it was
 
 ## Loading and frame time
 
-The view loads 1,000 ft tiles nearest first, within 2,000 ft of the camera on desktop and 1,400 ft at phone size, and drops tiles more than 900 ft beyond that. The ground tile under the camera is painted at 2,048 pixels (1,024 at phone size), nearby tiles at 1,024 (512), farther tiles at 256 (128). One tile is built a frame.
+The view loads 1,000 ft tiles nearest first, within 2,000 ft of the camera on desktop and 1,400 ft at phone size, and drops tiles more than 900 ft beyond that. Within 320 ft of the camera (200 ft at phone size) the streets, sidewalks, crossings, paint, driveways, parks and water are drawn as vector shapes draped on the terrain, so they stay sharp underfoot. Nearby tiles are painted at 1,024 pixels (512 at phone size) and farther tiles at 256 (128). One tile is built a frame; a vector tile takes about 40 to 50 ms to build. A small overview map in the corner shows the town line from OpenStreetMap with your position and heading.
+
+Structures with no City height draw as a pale 1.5 ft marker with a dark outline: the height is unknown, not low. City bridges draw as a dark blue outline over a tinted fill. Illustrated mode adds kerb height on City sidewalks, a darker roof edge band and window rows (one per 10.5 ft of recorded height) on mapped structures, and signal posts at OSM signals; each carries its label and geometry mode drops it.
 
 Measured on 2026-12-27 in headless Chrome on an Apple M5 Mac (ANGLE Metal renderer), with `node medford/walk/walk.e2e.cjs` (walking 4 s at Medford Square) and a second run walking 8 s at running speed, about 224 ft, while new tiles were built:
 
@@ -80,5 +82,5 @@ node medford/walk/walk.e2e.cjs http://127.0.0.1:8000/medford/walk/ /tmp/shots   
 - Outlines are traced from imagery of different years, mostly 2011. A newer building may be missing.
 - 4,484 structures have no City height and draw as slabs.
 - Structures outside the town line that the MassGIS extract counts in a neighbouring town are not drawn ([footprints-excluded.csv](../../data/medford/footprints-excluded.csv)).
-- No collisions: you can walk through a structure.
+- Collisions are against footprint outlines with a 1 ft walker radius. A walker that starts inside a structure can walk out.
 - Shared materials from [walk/MATERIALS.md](../../walk/MATERIALS.md) are not used; the window rhythm is a small canvas pattern made in the browser. No Cambridge mesh, texture or place text is used.

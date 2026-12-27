@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=0c307f0bd4b6"></script>
+<script defer src="app.js?v=d84c1f1ef08e"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look, W A S D or the arrow keys to walk, click a structure or the ground to read its record."></canvas>
@@ -25,6 +25,7 @@
   <ul id="legend-list"></ul>
   <p class="small">Structures are boxes from MassGIS outlines. A height comes from the City of Medford GIS <code>HEIGHT</code> field and is shown only where the City set is on. A street or path that is not drawn is not mapped, which says nothing about the ground. Tree markers are City inventory records, not proof a tree stands. Transit lines and stations are approximate. <a href="README.md">How this view is built</a>.</p>
 </details>
+<figure class="overview"><canvas id="overview" role="img" aria-label="Overview map: your position and heading over the Medford town line"></canvas><figcaption>Town line: OpenStreetMap</figcaption></figure>
 <div class="pad" aria-label="Walk controls">
   <button type="button" data-pad="t:1" aria-label="Turn left">⟲</button>
   <button type="button" data-pad="f:1" aria-label="Walk forward">▲</button>

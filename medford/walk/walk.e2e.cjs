@@ -30,7 +30,7 @@ async function measure(page, ms) {
     await new Promise(r => setTimeout(r, ms));
     dispatchEvent(new KeyboardEvent("keyup", {code: "KeyW"}));
     const st = W.stats();
-    return {frame: st.frame, work: st.work};
+    return {frame: st.frame, work: st.work, build: W.buildTimes.slice()};
   }, ms);
 }
 
@@ -95,14 +95,51 @@ async function check(browser, phone) {
   await page.selectOption("#place", "west-medford");
   await settle(page);
   assert.match(page.url(), /#-7627\.1,829\.6,0$/);
+  await shot("west-medford");
+  await page.goto(base + "?mode=geometry#-7627.1,829.6,0");
+  await settle(page);
+  await shot("west-medford-geometry");
+  await page.goto(base + VIEW);
+  await settle(page);
   await page.selectOption("#place", "medford-square");
   await settle(page);
 
-  const {frame, work} = await measure(page, 4000);
+  // Collisions: walk straight at the nearest structure for six seconds; the walker never ends inside it.
+  const hit = await page.evaluate(async () => {
+    const W = window.medfordWalk, x0 = W.state.x, y0 = W.state.y;
+    const rec = W.nearbyStructures(x0, y0).map(r => ({r, cx: (r.bbox[0] + r.bbox[2]) / 2, cy: (r.bbox[1] + r.bbox[3]) / 2}))
+      .filter(o => W.inside(o.cx, o.cy)).sort((a, b) => Math.hypot(a.cx - x0, a.cy - y0) - Math.hypot(b.cx - x0, b.cy - y0))[0];
+    const half = Math.max(rec.r.bbox[2] - rec.r.bbox[0], rec.r.bbox[3] - rec.r.bbox[1]) / 2;
+    let sx = 0, sy = 0;
+    for (const a of [0, 90, 180, 270, 45, 135, 225, 315]) {
+      sx = rec.cx + Math.sin(a * Math.PI / 180) * (half + 25);
+      sy = rec.cy + Math.cos(a * Math.PI / 180) * (half + 25);
+      if (!W.inside(sx, sy)) break;
+    }
+    const heading = (Math.atan2(rec.cx - sx, rec.cy - sy) * 180 / Math.PI + 360) % 360;
+    W.goTo(sx, sy, heading);
+    dispatchEvent(new KeyboardEvent("keydown", {code: "KeyW"}));
+    await new Promise(r => setTimeout(r, 6000));
+    dispatchEvent(new KeyboardEvent("keyup", {code: "KeyW"}));
+    const x = W.state.x, y = W.state.y;
+    return {inside: W.inside(x, y), moved: Math.hypot(x - sx, y - sy), toCentre: Math.hypot(x - rec.cx, y - rec.cy),
+      start: Math.hypot(sx - rec.cx, sy - rec.cy), ground: Math.abs(W.camera.position.y - 5.5 - W.ground.surface(x, y))};
+  });
+  assert.equal(hit.inside, false, "the walker does not pass into a structure");
+  assert.ok(hit.moved > 1 && hit.toCentre < hit.start, "the walker moved toward the wall");
+  assert.ok(hit.ground < 0.01, "the walker stays on the terrain");
+  assert.ok(await page.locator("#overview").isVisible(), "the overview map shows");
+  await page.selectOption("#place", "medford-square");
+  await settle(page);
+
+  const {frame, work, build} = await measure(page, 4000);
   assert.deepEqual(outside, [], "no request leaves the server");
   assert.deepEqual(errors, []);
+  const all = await page.evaluate(() => window.medfordWalk.buildTimes);
+  const near = all.filter(b => b.level === 3).map(b => b.ms).sort((a, b) => a - b);
+  const q = p => near.length ? near[Math.min(near.length - 1, Math.floor(p * near.length))] : 0;
   await ctx.close();
-  return {name, frame, work, structures: s.structures, tiles: s.tiles};
+  return {name, frame, work, structures: s.structures, tiles: s.tiles, nearTiles: near.length, nearMedian: q(0.5), nearMax: near[near.length - 1] || 0};
 }
 
 (async () => {
@@ -111,7 +148,7 @@ async function check(browser, phone) {
   const out = [];
   for (const phone of [false, true]) out.push(await check(browser, phone));
   await browser.close();
-  for (const r of out) console.log(`${r.name}: ${r.structures} structures in ${r.tiles} tiles; frame interval median ${r.frame.median} ms (95th percentile ${r.frame.p95}) over ${r.frame.frames} frames; main-thread work a frame median ${r.work.median} ms (95th percentile ${r.work.p95})`);
+  for (const r of out) console.log(`${r.name}: ${r.structures} structures in ${r.tiles} tiles; frame interval median ${r.frame.median} ms (95th percentile ${r.frame.p95}) over ${r.frame.frames} frames; main-thread work a frame median ${r.work.median} ms (95th percentile ${r.work.p95}); near-field vector tile build median ${r.nearMedian} ms, longest ${r.nearMax} ms over ${r.nearTiles} builds`);
   console.log("Medford Walk browser checks passed.");
 })().catch(e => {
   console.error(e);

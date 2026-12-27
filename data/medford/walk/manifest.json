@@ -197,6 +197,14 @@
     "key": "water",
     "count": 52,
     "label": "Water areas and waterways, for context"
+   },
+   {
+    "path": "data/medford/osm/boundary.json.gz",
+    "sha256": "a3e21cb65837f49e0a30bf5927cc2eebcdbd360638b6cd88789fbf9ef8d01ad6",
+    "bytes": 2425,
+    "key": "boundary",
+    "count": 1,
+    "label": "Medford boundary as mapped in OpenStreetMap"
    }
   ]
  },

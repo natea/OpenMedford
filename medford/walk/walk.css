@@ -32,6 +32,9 @@ h1,h2,p{margin:0}
 .foot{position:fixed;left:0;right:0;bottom:0;padding:6px 12px calc(6px + env(safe-area-inset-bottom));background:#fffdf6e8;border-top:1px solid var(--line);z-index:2}
 #credits{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:12px}
 #credits .notice{color:var(--rust);font-weight:650}
+.overview{position:fixed;right:12px;bottom:calc(var(--foot,72px) + 8px);margin:0;width:168px;background:#fffdf6e8;border:1px solid var(--line);border-radius:10px;padding:4px;z-index:1}
+.overview canvas{display:block;width:100%;aspect-ratio:1}
+.overview figcaption{font-size:10px;color:var(--quiet);text-align:center}
 @media (pointer:coarse),(max-width:640px){
   .pad{display:grid;grid-template-columns:repeat(3,44px)}
   .pad button{width:44px;height:40px}
@@ -41,7 +44,8 @@ h1,h2,p{margin:0}
   #place{flex:1 1 100%;order:3}
   .bar select,.bar button{padding:6px 8px;font-size:13px}
   .switch{font-size:13px}
-  .illustration{font-size:11px;padding:4px 8px}
+  .illustration{font-size:11px;padding:4px 8px;max-width:calc(100% - 136px)}
+  .overview{top:calc(var(--bar,56px) + 6px);bottom:auto;right:8px;width:112px}
   .card{top:auto;bottom:calc(var(--foot,72px) + 112px);max-height:45%}
   .legend{max-width:calc(100% - 180px);font-size:12px}
   .foot{padding:4px 8px calc(4px + env(safe-area-inset-bottom))}
