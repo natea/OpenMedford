@@ -19,8 +19,30 @@ const RAIL = "#2f3134";
 // Sign boards: a dark painted board with a light letter colour, or the reverse.
 const BOARDS = [["#1f2a24", "#e8d9a8"], ["#2a1e1c", "#efe6d2"], ["#1c2433", "#e9e1cc"], ["#2b2b2b", "#d9b65c"],
   ["#3a2a1a", "#f0e2bc"], ["#efe6d2", "#2a2420"], ["#6b1f24", "#f3ead6"], ["#24403a", "#f1e7c9"]];
+// A board with no recorded name: a painted signboard in a mid or light colour with a raised panel, a
+// lighter pinstripe and a moulded cap, never a dark void.
+const PAINTED = [["#5f6e52", "#8b9a78"], ["#8a3b2e", "#a9584a"], ["#35596a", "#5a7e8e"], ["#c4ae84", "#ddcaa2"],
+  ["#7c6a57", "#9b8872"], ["#41634b", "#66886c"], ["#a35a33", "#c07c55"], ["#d9d0bb", "#eee6d4"], ["#6a4d63", "#8a6c82"]];
+// Shop doors: a painted leaf with a glazed upper half.
+const DOORS = ["#2f4a3a", "#6b1f24", "#22385c", "#3d3a36", "#7a5a2a", "#1f4b4b", "#5a2d4a"];
 const STRIPES = [["#2f5d3a", "#efe8d8"], ["#7a2430", "#efe8d8"], ["#22385c", "#e9e1cc"], ["#3d3a36", "#c9b27a"],
   ["#8a5a1f", "#efe8d8"]];
+
+// The room behind a shop's windows and its window display (walls.mjs MEDFORD_GLASS): steered by the
+// OpenStreetMap tag of the name on its board where there is one, otherwise by the segment's seed. Returns
+// [room kind, display]: display 0 shelves only, 1 flowers or produce, 2 a clothes rail, 3 a cafe
+// curtain, 4 blinds, 5 posters on the glass. Illustration.
+export function shopDisplay(sign, seed, cls) {
+  const tag = sign ? sign.tag : "";
+  if (sign && signRoom(tag) === 2) return [OFFICE, 0];
+  if (/florist|greengrocer|supermarket|convenience|deli|food|garden|bakery|pastry/.test(tag)) return [SHOP, 1];
+  if (/clothes|shoes|boutique|tailor|fashion|department_store|second_hand|dry_cleaning/.test(tag)) return [SHOP, 2];
+  if (/restaurant|cafe|fast_food|bar|pub|ice_cream/.test(tag)) return [SHOP, 3];
+  if (/hairdresser|beauty|massage|tattoo|optician|dentist|clinic/.test(tag)) return [SHOP, 4];
+  if (sign) return [SHOP, [0, 5, 1, 2][(seed >>> 9) % 4]];
+  if (cls === "office" || (seed >>> 3) % 6 === 0) return [OFFICE, 0];
+  return [SHOP, (seed >>> 9) % 6];
+}
 
 export function* reliefSteps(THREE, plans, opts) {
   const {eye, fine, mats, ground, mobile} = opts;
@@ -35,6 +57,24 @@ export function* reliefSteps(THREE, plans, opts) {
     const named = p.signs || new Map();
     const kind = p.cls === "shop" ? SHOP : p.cls === "house" || p.cls === "threedecker" || p.cls === "apartment" ? HOME : OFFICE;
     const shopWalls = new Set(p.shopWalls || []);
+    // A side entry on some wood houses: the longest body wall square to the front, on the bay nearest it.
+    let side = -1, sideBay = -1;
+    if ((p.cls === "house" || p.cls === "threedecker") && L.kind === "wood" && p.front >= 0 && L.seed % 5 < 3) {
+      const f = p.walls[p.front];
+      p.walls.forEach((w, wi) => {
+        if (wi === p.front || !w.body || w.facet || w.len < 24 || bays(w).n < 3) return;
+        if (Math.abs(w.nx * f.nx + w.ny * f.ny) > 0.3) return;
+        if (side < 0 || w.len > p.walls[side].len) side = wi;
+      });
+      if (side >= 0) {
+        const w = p.walls[side], {n, slot, inset} = bays(w);
+        const fm = [(f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2];
+        const ex = (w.x1 - w.x0) / w.len, ey = (w.y1 - w.y0) / w.len;
+        const along = (fm[0] - w.x0) * ex + (fm[1] - w.y0) * ey;
+        sideBay = along > w.len / 2 ? n - 2 : 1;
+        if (sideBay < 0 || sideBay >= n || inset + slot * (sideBay + 0.5) < 6) side = -1;
+      }
+    }
     p.walls.forEach((w, wi) => {
       // A facet of a curved run keeps its painted windows (shell.mjs); no relief bays there.
       if (!w.body || w.facet) return;
@@ -61,18 +101,29 @@ export function* reliefSteps(THREE, plans, opts) {
       const near = dist < fine;
       const front = p.front === wi;
       const wood = L.kind === "wood";
-      const style = {kind: L.kind === "stucco" ? "stucco" : L.kind, style: L.style, year: L.year,
+      const style = {kind: L.kind === "stucco" ? "stucco" : L.kind, style: L.bayStyle || L.style, year: L.year,
         trim: L.trim, accent: L.accent, front, levels: p.levels};
       // Water table and corner boards on wood; a stone base course on masonry.
       cu = w.len / 2;
       bz = p.floor;
       box(0, 0.08, 0.06, w.len + (wood ? 0.3 : 0), 0.18, wood ? 0.16 : 0.12, wood ? L.trim : "#c9c0b0");
+      // The foundation, standing a little proud of the wall from below the ground to just over the first
+      // floor: poured concrete, brick or fieldstone under a house, a granite course under masonry.
+      {
+        const g = Math.min(ground(w.x0 + w.nx, w.y0 + w.ny), ground(w.x1 + w.nx, w.y1 + w.ny), ground(mx + w.nx, my + w.ny));
+        const drop = p.floor - g;
+        if (drop > -0.5 && drop < 12) {
+          const fc = wood ? ["#9a958c", "#8a4a3a", "#7f786d", "#a29c91"][L.seed % 4] : "#aaa294";
+          box(0, (0.35 - drop - 0.8) / 2, 0.1, w.len + (wood ? 0.36 : 0.2), drop + 0.35 + 0.8, 0.2, fc);
+          if (!wood && p.levels >= 2 && near) box(0, 1.1, 0.12, w.len + 0.2, 1.4, 0.16, "#b8b0a2");
+        }
+      }
       const bodyH = levelZ(p, p.levels);
       if (wood && near)
         for (const s of [-1, 1]) box(s * (w.len / 2 - 0.2), bodyH / 2, 0.06, 0.42, bodyH, 0.12, L.trim);
       const porch = front ? porchLevels(p) : 0;
       const door = front && (p.cls === "house" || p.cls === "threedecker" || p.cls === "apartment" ||
-        p.cls === "civic" || (p.cls === "office" && !shopWalls.has(wi))) ? doorBay(p, w) : -1;
+        p.cls === "civic" || (p.cls === "office" && !shopWalls.has(wi))) ? doorBay(p, w) : wi === side ? sideBay : -1;
       // A two-storey box bay window on some wood houses: the front bay farthest from the door.
       const bayAt = front && wood && !porch && p.cls === "house" && p.levels >= 2 && n >= 3 && L.seed % 3 === 1 ?
         (door <= n / 2 ? n - 1 : 0) : -1;
@@ -107,7 +158,8 @@ export function* reliefSteps(THREE, plans, opts) {
             continue;
           }
           const seed = (L.seed + level * 109 + i * 31) >>> 0;
-          room = [Math.max(slot - 0.3, width), sh, (seed % 9973) * 0.37, kind];
+          room = [Math.max(slot - 0.3, width), sh, (seed % 9973) * 0.37,
+            kind === OFFICE && seed % 3 === 0 ? HOME : kind === SHOP ? 1 + 0.08 * ((L.seed >>> 9) % 6) : kind];
           const q = {...style, width, height: Math.min(14, Math.max(6, sh)), story: level, seed, quality: near ? 1 : 0};
           const deep = near && dist < lim.bayFt ? deepBay(box, pane, lim) : null;
           detailBay(q, deep ? deep.box : box, deep ? deep.pane : pane);
@@ -129,37 +181,45 @@ export function* reliefSteps(THREE, plans, opts) {
           const sign = named.get(wi + ":" + si);
           bz = p.floor;
           room = null;
-          const m = Math.max(1, Math.round((len - 1.4) / 13)), s = (len - 1.4) / m;
+          // A shop door in its own entry bay at one end of the segment where there is room, with the
+          // display windows across the rest; a narrow shop keeps the storefront's own recessed door.
+          const DW = 4.8, entry = len - 1.4 - DW >= 7.4, atLeft = (sg.seed >>> 13) % 2 === 0;
+          let a0 = sg.u0 + 0.7, a1 = sg.u1 - 0.7, eu = 0;
+          if (entry) {
+            if (atLeft) { eu = a0 + DW / 2; a0 += DW; } else { eu = a1 - DW / 2; a1 -= DW; }
+          }
+          const m = Math.max(1, Math.round((a1 - a0) / 13)), s = (a1 - a0) / m;
+          const fasH = Math.min(1.8, Math.max(1.1, H * 0.13)), fy = H - 0.5 - fasH / 2;
           if (s >= 7.2) {
-            const roomKind = sign ? [HOME, SHOP, OFFICE][signRoom(sign.tag)] :
-              p.cls === "office" ? OFFICE : (sg.seed >>> 3) % 5 === 0 ? OFFICE : SHOP;
+            const [roomKind, show] = shopDisplay(sign, sg.seed, p.cls);
+            const shopRoom = roomKind === SHOP ? 1 + 0.08 * show : roomKind;
             for (let j = 0; j < m; j++) {
-              cu = sg.u0 + 0.7 + s * (j + 0.5);
-              room = [s - 0.1, H, (sg.seed % 997) + j * 7.3, roomKind];
+              cu = a0 + s * (j + 0.5);
+              room = [s - 0.1, H, (sg.seed % 997) + j * 7.3, shopRoom];
               storefront({width: s - 0.04, height: H, year: L.year || 1925, kind: skind, accent: sg.accent,
-                seed: sg.seed + j * 71, door: m < 3 ? j === Math.floor(m / 2) : j % 2 === 0, quality: near ? 1 : 0,
-                fittedAwning: true}, box, pane);
+                seed: sg.seed + j * 71, door: entry ? false : m < 3 ? j === Math.floor(m / 2) : j % 2 === 0,
+                quality: near ? 1 : 0, fittedAwning: true}, box, pane);
               room = null;
               if (sg.awning) {
                 const [c0, c1] = STRIPES[(sg.seed >>> 7) % STRIPES.length];
                 awning(s, H, (sg.seed >>> 25) % 2 ? [c0, c1] : [c0, c0], near);
               }
             }
-            // The sign board across the segment's shopfronts: a moulded frame round a painted board.
-            const fasH = Math.min(1.8, Math.max(1.1, H * 0.13)), fy = H - 0.5 - fasH / 2;
-            // A board with no recorded name stays a plain dark board, or is left off (the storefront's own
-            // fascia shows).
-            const [bg, fg] = BOARDS[sign ? (sg.seed >>> 11) % BOARDS.length : (sg.seed >>> 11) % 5];
+            if (entry) {
+              cu = eu;
+              room = [DW + 3, H, (sg.seed % 991) * 0.7, roomKind === SHOP ? 1 : roomKind];
+              shopDoor(DW, H, fy - fasH / 2, sg, near, atLeft ? 1 : -1);
+              room = null;
+            }
+            // The sign board across the segment: a moulded frame round a painted board. A board is
+            // lettered only with a name OpenStreetMap records nearest it; otherwise it is a painted
+            // signboard with a raised panel, a pinstripe and a cap.
             const bw = len - 2.6;
             cu = mid;
-            const board = sign || (sg.seed >>> 27) % 4 !== 0;
-            if (board) box(0, fy, 0.47, bw + 0.5, fasH + 0.34, 0.1, sg.trim);
-            if (board) box(0, fy, 0.53, bw, fasH - 0.06, 0.08, bg);
-            if (board && near) {
-              box(0, fy + fasH / 2 + 0.05, 0.6, bw + 0.7, 0.14, 0.2, sg.trim);
-              box(0, fy - fasH / 2 - 0.05, 0.6, bw + 0.7, 0.12, 0.18, sg.trim);
-            }
             if (sign) {
+              const [bg, fg] = BOARDS[(sg.seed >>> 11) % BOARDS.length];
+              box(0, fy, 0.47, bw + 0.5, fasH + 0.34, 0.1, sg.trim);
+              box(0, fy, 0.53, bw, fasH - 0.06, 0.08, bg);
               const u = mid, X = w.x0 + ex * u + w.nx * 0.6, Y = w.y0 + ey * u + w.ny * 0.6;
               labels.push({X, Y, H: bz + fy, nx: w.nx, ny: w.ny, w: bw - 0.4, h: fasH - 0.3, text: sign.name, fg,
                 face: (sg.seed >>> 15) % 4});
@@ -169,7 +229,34 @@ export function* reliefSteps(THREE, plans, opts) {
                 box(0, H - 3.4, 1.15, 0.14, 1.9, 1.9, sg.trim);
                 box(0, H - 3.4, 1.2, 0.2, 1.5, 1.5, bg);
                 box(0, H - 2.3, 0.55, 0.08, 0.08, 0.9, RAIL);
+                cu = mid;
               }
+            } else {
+              const [bg, panel] = PAINTED[(sg.seed >>> 11) % PAINTED.length];
+              box(0, fy, 0.47, bw + 0.5, fasH + 0.34, 0.1, sg.trim);
+              box(0, fy, 0.53, bw, fasH - 0.06, 0.08, bg);
+              if (near) {
+                box(0, fy, 0.58, bw - 1.2, fasH - 0.55, 0.06, panel);
+                box(0, fy + (fasH - 0.55) / 2 + 0.08, 0.6, bw - 1.0, 0.06, 0.05, sg.trim);
+                box(0, fy - (fasH - 0.55) / 2 - 0.08, 0.6, bw - 1.0, 0.06, 0.05, sg.trim);
+                for (const sx of [-1, 1]) box(sx * (bw / 2 - 0.35), fy, 0.6, 0.3, fasH - 0.2, 0.1, sg.trim);
+              }
+            }
+            if (near) {
+              box(0, fy + fasH / 2 + 0.1, 0.62, bw + 0.8, 0.2, 0.26, sg.trim);
+              box(0, fy + fasH / 2 + 0.25, 0.7, bw + 1.0, 0.1, 0.4, sg.trim);
+              box(0, fy - fasH / 2 - 0.05, 0.6, bw + 0.7, 0.12, 0.18, sg.trim);
+              // Gooseneck lamps over the board.
+              const lamps = Math.max(2, Math.round(bw / 9));
+              for (let k = 0; k < lamps; k++) {
+                cu = mid + (k - (lamps - 1) / 2) * (bw / lamps);
+                const y0 = fy + fasH / 2 + 0.3;
+                box(0, y0 + 0.45, 0.62, 0.09, 0.9, 0.09, RAIL);
+                slope(0, -0.55, 0, y0 + 0.72, 1.05, 0.08, 0.08, 0.9, RAIL);
+                box(0, y0 + 0.4, 1.5, 0.55, 0.26, 0.55, RAIL);
+                box(0, y0 + 0.25, 1.5, 0.35, 0.06, 0.35, "#f1dfae");
+              }
+              cu = mid;
             }
           }
           // Upper storeys: the segment's own windows, trim and accent, where shell.mjs paints them.
@@ -216,6 +303,32 @@ export function* reliefSteps(THREE, plans, opts) {
           box(x, top - drop - 0.32, D, sw + 0.01, 0.64, 0.06, c);
         }
         for (const sx of [-1, 1]) box(sx * aw / 2, top - drop * 0.55, D / 2, 0.06, drop * 0.9, D, c0);
+      }
+      // A shop entry bay `dw` wide: deep return jambs that set the door back from the display windows, a
+      // painted door with a glazed upper half and a kick plate, a transom up to the sign board, a step
+      // and a lantern. `side` points away from the display windows.
+      function shopDoor(dw, H, head, sg, near, side) {
+        const dc = DOORS[(sg.seed >>> 17) % DOORS.length], jamb = sg.trim, dh = 7.3, lw = 3.2;
+        for (const sx of [-1, 1]) box(sx * (dw / 2 - 0.28), head / 2, 0.45, 0.56, head, 0.9, jamb);
+        box(0, head - 0.2, 0.5, dw, 0.4, 0.8, jamb);
+        box(0, 0.16, 0.55, dw - 0.5, 0.32, 1.1, "#a39d92");
+        box(0, dh / 2, 0.05, lw + 0.5, dh + 0.25, 0.1, jamb);
+        box(0, dh / 2, 0.09, lw, dh, 0.1, dc);
+        pane(0, dh * 0.64, 0.15, lw - 0.8, dh * 0.5, "#2a3640");
+        if (near) {
+          box(0, 0.55, 0.16, lw - 0.3, 0.7, 0.04, "#b9a46a");
+          box(0, dh * 0.38, 0.15, lw - 0.6, 0.18, 0.05, dc);
+          box(side * (lw / 2 - 0.45), 3.4, 0.22, 0.1, 1.1, 0.12, "#c9b27a");
+        }
+        if (head - dh > 1.0) {
+          box(0, dh + 0.14, 0.12, lw + 0.5, 0.28, 0.18, jamb);
+          pane(0, (dh + 0.28 + head - 0.4) / 2, 0.08, lw, head - 0.4 - dh - 0.28, "#2a3640");
+        }
+        if (near) {
+          box(side * (dw / 2 - 0.28), Math.min(head - 1.2, dh + 0.6), 0.95, 0.12, 0.12, 0.5, RAIL);
+          box(side * (dw / 2 - 0.28), Math.min(head - 1.2, dh + 0.6) - 0.45, 1.2, 0.42, 0.7, 0.42, RAIL);
+          box(side * (dw / 2 - 0.28), Math.min(head - 1.2, dh + 0.6) - 0.45, 1.2, 0.3, 0.5, 0.44, "#f1dfae");
+        }
       }
       // The front door: a casing, a panelled door with a lit transom, a hood on brackets and a stoop down
       // to the ground in front of it.
@@ -318,9 +431,17 @@ export function* reliefSteps(THREE, plans, opts) {
           }
         room = null;
         // The house number from the assessor site address (a record), on the head board over the door.
-        const num = near && /^(\d+[A-Z]?)\b/.exec((p.info && p.info.address) || "");
+        const num = near && front && /^(\d+[A-Z]?)\b/.exec((p.info && p.info.address) || "");
         if (num) labels.push({X: w.x0 + ex * cu + w.nx * 0.3, Y: w.y0 + ey * cu + w.ny * 0.3, H: bz + dh + 0.75,
           nx: w.nx, ny: w.ny, w: 1.6, h: 0.42, text: num[1], fg: L.kind === "wood" ? "#2b2b2b" : "#e8d9a8", face: 1});
+        // A wall lantern beside the door.
+        if (near && !(p.levels >= 4 && !wood)) {
+          const lx = (L.seed % 2 ? 1 : -1) * (dw / 2 + (width >= 7.4 && L.seed % 3 !== 2 ? 2.05 : 0.95));
+          box(lx, dh * 0.8, 0.2, 0.14, 0.3, 0.4, RAIL);
+          box(lx, dh * 0.8 - 0.1, 0.55, 0.48, 0.75, 0.48, RAIL);
+          box(lx, dh * 0.8 - 0.1, 0.55, 0.36, 0.55, 0.5, "#efd9a0");
+          box(lx, dh * 0.8 + 0.34, 0.55, 0.6, 0.12, 0.6, RAIL);
+        }
         if (porch) return;
         const portico = wood && L.seed % 2 === 0;
         if (p.levels >= 4 && !wood) {
