@@ -87,6 +87,13 @@ async function check(browser, phone) {
   assert.ok(s.illustrations.some(([, l]) => /^distant ground/.test(l)), "the distant ground is labelled");
   if (await page.evaluate(() => !!window.medfordWalk.ctx.data.heights))
     await page.waitForFunction(() => window.medfordWalk.modules.distance.stats().skyline > 0, null, {timeout: 20000});
+  // The Display menu's light looks change sun, sky and haze and stay in the link.
+  assert.equal(await page.locator("#lightLook option").count(), 7, "seven illustrated light looks");
+  await page.evaluate(() => { const l = document.getElementById("lightLook"); l.value = "golden"; l.dispatchEvent(new Event("change")); });
+  await page.waitForFunction(() => /light=golden/.test(location.search));
+  assert.equal(await page.evaluate(() => window.medfordWalk.modules.light.stats().look), "golden");
+  await page.evaluate(() => { const l = document.getElementById("lightLook"); l.value = "springAfterRain"; l.dispatchEvent(new Event("change")); });
+  await page.waitForFunction(() => !/light=/.test(location.search));
   // --- end light builder ---
   await shot("illustrated");
 
@@ -96,6 +103,7 @@ async function check(browser, phone) {
   assert.equal(s.mode, "geometry");
   assert.deepEqual(s.illustrations, [], "geometry mode holds no illustrative object");
   assert.ok(!s.light.post && !s.light.film, "geometry mode has no post pass or film curve"); // light builder
+  assert.ok(await page.locator("#lightLook").isDisabled(), "geometry mode has no light looks"); // light builder
   assert.equal(await page.locator("#illustration").isVisible(), false);
   await shot("geometry");
 

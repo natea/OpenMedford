@@ -76,6 +76,9 @@ export function writeState(s) {
   const q = new URLSearchParams();
   if (s.mode !== "illustrated") q.set("mode", s.mode);
   if (!s.city) q.set("city", "0");
+  // --- light.mjs: keep a chosen light look in the link ---
+  if (s.light && s.light !== "springAfterRain") q.set("light", s.light);
+  // --- end light.mjs ---
   const qs = q.toString();
   const h = ((Math.round(s.heading) % 360) + 360) % 360;
   return (qs ? "?" + qs : "") + "#" + s.x.toFixed(1) + "," + s.y.toFixed(1) + "," + h;
