@@ -3,6 +3,8 @@
 // and userData.illustration is set on anything drawn as illustration. Geometry mode builds none.
 import {SLAB_FT, TILE_FT} from "./geo.mjs";
 
+const PAD_FT = 0.35; // integration r3: an Illustrated no-height marker stands this far above the ground at each corner
+
 function hash(n) {
   n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
   n ^= n >>> 13;
@@ -69,15 +71,22 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
     const bs = style.building;
     const wall = !mapped ? bs.slab : illustrated ? bs.walls[hash(b[0]) % bs.walls.length] : bs.wall;
     const roof = !mapped ? bs.slabRoof : bs.roof;
+    // --- integration r3: Illustrated seats a structure with no height on the ground ---
+    // Its marker follows the terrain at each corner (PAD_FT up, a neutral tone from style.mjs) instead
+    // of a flat white slab 1.5 ft above the highest corner. No height is invented; Geometry is unchanged.
+    const seat = illustrated && !mapped;
+    const topAt = (x, y) => (seat ? ground(x, y) + PAD_FT : box.top);
+    const baseAt = (x, y) => (seat ? ground(x, y) - 0.3 : box.base);
+    // --- end integration r3 ---
     for (const poly of b[5]) {
       for (const r of poly) {
         // Illustrated: a darker band at the top of each wall marks the roof edge. It adds no height.
         const band = illustrated && mapped && box.top - box.base > 4 ? EDGE_FT : 0;
         for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
           const x0 = r[j] / 10, y0 = r[j + 1] / 10, x1 = r[i] / 10, y1 = r[i + 1] / 10;
-          const mid = box.top - band;
-          push(x0, box.base, y0); push(x1, box.base, y1); push(x1, mid, y1);
-          push(x0, box.base, y0); push(x1, mid, y1); push(x0, mid, y0);
+          const mid = box.top - band, t0 = topAt(x0, y0) - band, t1 = topAt(x1, y1) - band, b0 = baseAt(x0, y0), b1 = baseAt(x1, y1);
+          push(x0, b0, y0); push(x1, b1, y1); push(x1, t1, y1);
+          push(x0, b0, y0); push(x1, t1, y1); push(x0, t0, y0);
           color(wall, 6);
           tris += 2;
           if (band) {
@@ -86,7 +95,7 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
             color(bs.edge, 6);
             tris += 2;
           }
-          if (!mapped) edges.push(x0, box.top + 0.05, -y0, x1, box.top + 0.05, -y1);
+          if (!mapped) edges.push(x0, topAt(x0, y0) + 0.05, -y0, x1, topAt(x1, y1) + 0.05, -y1);
         }
       }
       const outer = [], holes = [];
@@ -97,7 +106,7 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
       });
       const all = outer.concat(...holes);
       for (const t of THREE.ShapeUtils.triangulateShape(outer, holes)) {
-        for (const v of t) push(all[v].x, box.top, all[v].y);
+        for (const v of t) push(all[v].x, topAt(all[v].x, all[v].y), all[v].y);
         color(roof, 3);
         tris++;
       }
@@ -129,7 +138,8 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
   const mesh = new THREE.Mesh(g, opts.material || new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}));
   mesh.name = "structures " + tile.tile.join("_");
   mesh.userData = {source: "MassGIS", heights: heights ? "City" : null, kind: "structures", starts, records};
-  if (illustrated) mesh.userData.illustration = "wall colours and roof edge band";
+  if (illustrated) mesh.userData.illustration = "wall colours and roof edge band" +
+    (edges.length ? "; a structure with no recorded height drawn as a low neutral pad on the ground (no height invented)" : "");
   // Structures with no height: a dark outline on the low marker, so they read as outlines, not buildings.
   let outlines = null;
   if (edges.length) {

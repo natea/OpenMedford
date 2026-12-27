@@ -105,7 +105,8 @@ const ILLUSTRATED = {
   ],
   building: {
     walls: ["#d9ccb6", "#cbb79c", "#bba78f", "#e2d8c6", "#aaa59b", "#c08a68", "#d3c2a3", "#b9b2a4"],
-    roof: "#77706a", edge: "#5e5750", slab: "#efebe0", slabRoof: "#f4f1e8", slabEdge: "#4b4336",
+    // integration r3: a no-height marker in Illustrated is a neutral, ground-seated pad, not a bright slab
+    roof: "#77706a", edge: "#5e5750", slab: "#8f8a80", slabRoof: "#a19b90", slabEdge: "#4b4336",
   },
   illustrations: ["sky and clouds", "sunlight and shadows", "ground colour", "surface colours and textures", "street widths",
     "kerb lines and height", "paint line width",
