@@ -2,7 +2,9 @@
 
 A profile holds everything one city's build needs: the map origin, each source layer with its URL, date, expected rows and checksum, the output names and a few labels. The shared build scripts read these values through `cities.load()`. They hold no city's values themselves.
 
-Cambridge is the only profile today, in [cambridge.py](cambridge.py). It is the default, so every command that worked before profiles still works and writes the same bytes.
+Two profiles exist: [cambridge.py](cambridge.py) and [medford.py](medford.py). Cambridge is the default, so every command that worked before profiles still works and writes the same bytes.
+
+Medford is built from MassGIS statewide layers, not from City downloads like Cambridge's. Its profile has a `town` section and leaves out the Cambridge-shaped sections (`parcels`, `footprints`, `streets`, `street_publisher`, `atlas`). A command that reads a section a profile leaves out stops and names the section, before it writes anything. The Medford builders live in [massgis/](../massgis/).
 
 ## Run a build for a city
 
@@ -17,8 +19,10 @@ python3 check_project.py --city cambridge
 A city with no profile stops before anything is written and lists the cities that exist:
 
 ```sh
+python3 build.py --city somewhere
+# Unknown city 'somewhere'. Available cities: cambridge, medford.
 python3 build.py --city medford
-# Unknown city 'medford'. Available cities: cambridge.
+# City 'medford' has no 'parcels' section in its profile, which this command needs.
 ```
 
 Some commands still hold Cambridge's own values, for example zoning rules or the Walk files under `walk/`. They accept `--city cambridge` only and stop for any other city. `check_project.py` is one of them until another city has outputs to check.
@@ -38,6 +42,9 @@ The types live in [`__init__.py`](__init__.py). Each is a frozen dataclass.
 | `Terrain` | lidar project, flight dates and raster bounds | `layers/terrain.py` |
 | `Transit` | GTFS municipality, rail routes and the boundary file | `layers/shapes.py`, `bus.py`, `history.py`, `underground.py`, `mbta.py`, `storefronts.py` |
 | `Meshes` | 3D model tile URL template, OBJ origin and tile ids | `walk/make_meshes.py` |
+| `Town` | MassGIS town id, snapshot id, output folder, the parcel, structure and boundary archives with their member layers, credits | `massgis/` |
+| `Archive` | one zip file served whole: URL, SHA-256 of the file, local path, retrieval and publisher dates | `massgis/` |
+| `CityStructures` | a city's own structure outlines with a height field, kept apart from the state layers | `massgis/` |
 
 A `Layer` names its own coordinate system, so a city whose sources are MassGIS layers in EPSG 26986 can list them with `crs="EPSG:26986"` while its output grid stays in EPSG 2249 with its own origin. A shapefile's `.prj` is checked against `PRJ_MARKERS` in `__init__.py`. Only EPSG 2249 has an entry. Add another system only after reading a real `.prj` from that publisher.
 

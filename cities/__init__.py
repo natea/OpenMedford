@@ -133,15 +133,94 @@ class Meshes:
 
 
 @dataclass(frozen=True)
+class Archive:
+    """A zip file a publisher serves whole. A build checks the digest of the file itself."""
+    url: str
+    sha256: str          # SHA-256 of the archive file as downloaded
+    path: str            # local copy, relative to the repository root, kept out of git
+    retrieved: str       # UTC time of the checked download
+    modified: str        # publisher's Last-Modified for this edition
+    title: str
+
+
+@dataclass(frozen=True)
+class CityStructures:
+    """A city's own structure outlines with a height field, kept apart from the state layers."""
+    path: str            # local GeoJSON snapshot, relative to the repository root
+    sha256: str          # SHA-256 of that file
+    rows: int            # features in the snapshot
+    url: str             # feature layer the snapshot was taken from
+    retrieved: str       # UTC time the snapshot finished
+    crs: str             # coordinate system of the GeoJSON
+    id_field: str        # publisher object id
+    type_field: str
+    building_type: str   # value of type_field for buildings
+    height_field: str
+    fields: tuple[str, ...]  # attributes copied to the join table
+    basis: str           # text written to height_basis for every joined height
+    credit: str
+    terms: str
+    out: str             # output folder for every file built from this snapshot
+    min_share: float     # least overlap share of both outlines for a match
+
+
+@dataclass(frozen=True)
+class Town:
+    """A Massachusetts town built from MassGIS statewide layers: Level 3 parcels and Building Structures."""
+    town_id: int                 # MassGIS town id
+    snapshot: str                # snapshot id every output row names
+    out: str                     # output folder, relative to the repository root
+    page: str                    # self-contained atlas page, relative to the repository root
+    parcel_archive: Archive
+    parcels: Layer               # tax parcel polygons in parcel_archive; sha256 of the .shp member
+    assessor: Layer              # assessor table in parcel_archive; sha256 of the .dbf member
+    use_codes: Layer             # use code lookup table in parcel_archive; sha256 of the .dbf member
+    fiscal_year: int
+    structure_archive: Archive
+    structures: Layer            # structure polygons; sha256 of the .shp member; rows in the whole extract
+    town_rows: int               # extract rows whose TOWN_ID is town_id
+    hosted: str                  # the publisher's feature layer for the structures, used by the reprojection test
+    boundary_archive: Archive
+    boundary: Layer              # municipal polygons; sha256 of the .shp member
+    parcel_credit: str
+    structure_credit: str
+    boundary_credit: str
+    city_structures: CityStructures | None = None
+
+
+class Absent:
+    """Stands in for a section a profile does not have. Using it stops the command with a message."""
+    def __init__(self, city, section):
+        self._what = (city, section)
+
+    def _stop(self, *_):
+        city, section = self._what
+        raise SystemExit(f"City {city!r} has no {section!r} section in its profile, which this command needs.")
+
+    def __getattr__(self, name):
+        if name.startswith("__"):  # let copy, pickle and introspection probe without stopping
+            raise AttributeError(name)
+        self._stop()
+
+    __getitem__ = __iter__ = __fspath__ = __str__ = _stop
+
+    def __bool__(self):
+        return False
+
+
+ABSENT = object()
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     title: str
     grid: Grid
-    parcels: Parcels
-    footprints: Layer          # building footprints read by buildings.py and atlas.py
-    streets: dict[str, Layer]  # role -> layer, in the order the street manifest lists them
-    street_publisher: Publisher
-    atlas: str                 # self-contained atlas page written by atlas.py at the repository root
+    parcels: Parcels = ABSENT
+    footprints: Layer = ABSENT  # building footprints read by buildings.py and atlas.py
+    streets: dict[str, Layer] = ABSENT  # role -> layer, in the order the street manifest lists them
+    street_publisher: Publisher = ABSENT
+    atlas: str = ABSENT        # self-contained atlas page written by atlas.py at the repository root
     addresses: Addresses | None = None
     register: Register | None = None
     scene_lot: str | None = None         # parcel loc_id that layers.scene exports by default
@@ -151,6 +230,13 @@ class Profile:
     meshes: Meshes | None = None
     walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
     traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
+    town: Town | None = None             # MassGIS town layers, for a city built from statewide data
+
+    def __post_init__(self):
+        # A section left out stops any command that reads it, with the city and section named.
+        for name in ("parcels", "footprints", "streets", "street_publisher", "atlas"):
+            if getattr(self, name) is ABSENT:
+                object.__setattr__(self, name, Absent(self.name, name))
 
 
 def available():
