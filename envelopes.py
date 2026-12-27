@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 from urllib.request import urlopen
 
+import cities
+
 ROOT = Path(__file__).resolve().parent
 TABLE = ROOT / "data/zoning-rules.csv"
 PARCELS = ROOT / "data/cambridge-parcels-fy2027.csv"
@@ -525,7 +527,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fetch", action="store_true", help="Read data/zoning-rules.csv from the City's ordinances first")
     parser.add_argument("--check", action="store_true", help="Compare the viewer files with the rules table. Write nothing")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    cities.load(args.city, only=("cambridge",))  # zoning rules are Cambridge's
     if args.fetch and args.check:
         parser.error("Choose --fetch or --check")
     if args.fetch:

@@ -82,6 +82,10 @@ def validate(catalog, root=ROOT):
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    cities.add_argument(parser)
+    CITY = cities.load(parser.parse_args().city)
     index = load()
     validate(index)
     print(f"Validated {len(index['layers'])} layers")

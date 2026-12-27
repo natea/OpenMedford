@@ -157,11 +157,16 @@ def available():
     return sorted(p.stem for p in HERE.glob("*.py") if p.stem != "__init__" and not p.stem.startswith("_"))
 
 
-def load(name=DEFAULT):
-    """Return the named city's Profile. Stop with the list of cities when there is none."""
+def load(name=DEFAULT, only=None):
+    """Return the named city's Profile. Stop with the list of cities when there is none.
+
+    only names the cities a script has values for. A script that still holds one city's
+    values passes only=("cambridge",) so another city stops before anything is written."""
     names = available()
     if name not in names:
         raise SystemExit(f"Unknown city {name!r}. Available cities: {', '.join(names)}.")
+    if only is not None and name not in only:
+        raise SystemExit(f"This command has values for {', '.join(only)} only, not {name!r}.")
     profile = importlib.import_module(f"cities.{name}").PROFILE
     if not isinstance(profile, Profile) or profile.name != name:
         raise SystemExit(f"cities/{name}.py must define PROFILE = Profile(name={name!r}, ...)")

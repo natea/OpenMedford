@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import cities
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -15,16 +17,19 @@ def run(*argv):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--viewer", action="store_true", help="Also check the Node viewers and coverage CSVs")
+    cities.add_argument(parser)
     args = parser.parse_args()
     if not __debug__:
         parser.error("Use Python without -O so validation assertions are enabled.")
+    # The list below is Cambridge's. Another city's checks are added with its outputs.
+    city = cities.load(args.city, only=("cambridge",)).name
     python = sys.executable
     for folder in (".", "layers", "examples/amendment-bridge", "evidence", "lots", "housing", "parking"):
         run(python, "-m", "unittest", "discover", "-s", folder, "-q")
     run(python, "evidence/check.py")
-    run(python, "layers/check.py")
-    run(python, "baseline.py", "--check")
-    run(python, "envelopes.py", "--check")
+    run(python, "layers/check.py", "--city", city)
+    run(python, "baseline.py", "--check", "--city", city)
+    run(python, "envelopes.py", "--check", "--city", city)
     run(python, "site_checks.py", "--check")
     run(python, "capacity/build_capacity.py", "--check")
     run(python, "verify/build.py", "--check")
