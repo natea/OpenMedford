@@ -717,7 +717,7 @@ export function streetSection(layers, trees = []) {
   const painted = () => {
     if (paint) return paint;
     const own = paintMarkings(get("city:asphalt-paint"), index), osm = crossingPaint(crossings, cityCrosswalks, index);
-    const lane = lanePaint(get("osm:streets"), get("city:asphalt-paint"), get("osm:crossings")); // [ground r3]
+    const lane = out.lanes; // [ground r3]
     return (paint = {polys: [...own.polys, ...osm.polys, ...lane.polys], paint: [...own.paint, ...osm.polys.map(() => 0), ...lane.paint],
       pads: [...own.pads, ...osm.pads], lanes: lane.polys.length});
   };
@@ -772,6 +772,7 @@ export function streetSection(layers, trees = []) {
   lazy(out, "markings", () => painted().polys);
   lazy(out, "markingPaint", () => painted().paint);
   lazy(out, "paintPads", () => painted().pads);
+  lazy(out, "lanes", () => lanePaint(get("osm:streets"), get("city:asphalt-paint"), get("osm:crossings")));
   lazy(out, "laneMarks", () => painted().lanes); // the last laneMarks markings are OpenStreetMap lane paint
   lazy(out, "wells", pits);
   let kerbOwners = [];
@@ -879,12 +880,13 @@ export function offRoad(polys, cutters, cell = 500) {
   return r.value;
 }
 
-/** offRoad a few polygons at a time: yields between them, returns the pieces. */
-export function* offRoadSteps(polys, cutters, cell = 500, cap = 400) {
+/** The convex cutters of offRoad in a grid of `cell` tenths; yields every 2,000 cutters. */
+export function* cutterIndex(cutters, cell = 500) {
   const grid = new Map(), boxes = [];
-  cutters.forEach((c, i) => {
-    const r = c[0];
-    if (!r || r.length < 6 || !convex(r)) return;
+  for (let i = 0; i < cutters.length; i++) {
+    if (i % 2000 === 1999) yield;
+    const r = cutters[i][0];
+    if (!r || r.length < 6 || !convex(r)) continue;
     const b = bounds(r);
     boxes[i] = b;
     for (let gi = Math.floor(b[0] / cell); gi <= Math.floor(b[2] / cell); gi++)
@@ -894,7 +896,20 @@ export function* offRoadSteps(polys, cutters, cell = 500, cap = 400) {
         if (!list) grid.set(key, (list = []));
         list.push(i);
       }
-  });
+  }
+  return {grid, boxes, cutters, cell};
+}
+
+/**
+ * offRoad a few polygons at a time: yields between them, returns the pieces. `cutters` is a list
+ * of polygons or an index from cutterIndex (shared by several calls); `split` optionally breaks a
+ * concave ring into convex rings (triangles) before it is cut.
+ */
+export function* offRoadSteps(polys, cutters, cell = 500, cap = 400, split = null) {
+  const index = Array.isArray(cutters) ? yield* cutterIndex(cutters, cell) : cutters;
+  const {grid, boxes} = index;
+  cell = index.cell;
+  cutters = index.cutters;
   const out = [];
   let work = 0;
   for (let from = 0; from < polys.length; from++) {
@@ -910,7 +925,9 @@ export function* offRoadSteps(polys, cutters, cell = 500, cap = 400) {
           const c = boxes[i];
           if (c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]) seen.add(i);
         }
-    let pieces = [[poly[0], b]];
+    // Clipping a concave outline leaves zero-width bridges that are slow to triangulate; given
+    // `split` (ring -> convex rings), a concave outline a cutter reaches is cut as its triangles.
+    let pieces = split && seen.size && !convex(poly[0]) ? split(poly[0]).map(r => [r, bounds(r)]) : [[poly[0], b]];
     for (const i of seen) {
       const c = cutters[i][0], cb = boxes[i], next = [];
       for (const piece of pieces) {
@@ -922,9 +939,13 @@ export function* offRoadSteps(polys, cutters, cell = 500, cap = 400) {
       pieces = next;
       work += pieces.length;
       if (pieces.length > cap) break; // a runaway outline: keep what is cut so far
+      if (work > 1500) {
+        work = 0;
+        yield;
+      }
     }
     for (const [p] of pieces) out.push({poly: [p], from});
-    if (work > 4000) {
+    if (work > 1500) {
       work = 0;
       yield;
     }
@@ -1046,13 +1067,13 @@ export function lanePaint(streets, cityPaint, crossings) {
     }
     if (!offsets.length) continue;
     for (const l of lines(f.g)) {
-      // Samples every 2.5 ft along the way, each with its normal and distance along.
+      // Samples every 5 ft along the way, each with its normal and distance along.
       const pts = [];
       let along = 0;
       for (let k = 2; k < l.length; k += 2) {
         const dx = l[k] - l[k - 2], dy = l[k + 1] - l[k - 1], len = Math.hypot(dx, dy);
         if (len < 1) continue;
-        const n = Math.max(1, Math.ceil(len / 25));
+        const n = Math.max(1, Math.ceil(len / 50));
         for (let s = pts.length ? 1 : 0; s <= n; s++)
           pts.push({x: l[k - 2] + (dx * s) / n, y: l[k - 1] + (dy * s) / n, nx: -dy / len, ny: dx / len, d: along + (len * s) / n});
         along += len;

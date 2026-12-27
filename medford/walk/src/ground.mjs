@@ -17,7 +17,7 @@ import {drapeTile} from "./drape.mjs";
 import {paintTile} from "./paint.mjs";
 import {groundMesh, overlayMeshes} from "./meshes.mjs";
 import {tileKey, tilesNear} from "./geo.mjs";
-import {edgeGrid, offRoadSteps, ringArea} from "./streets.mjs";
+import {cutterIndex, edgeGrid, offRoadSteps, ringArea} from "./streets.mjs";
 
 const STRIDE = 155; // ft the walker may move before the block is rebuilt, as in viewer/walk-visibility.mjs
 // ft the water lies below the surrounding ground behind its stone bank (illustration). The lidar
@@ -205,7 +205,7 @@ export function createGround(ctx) {
   function* build(x, y) {
     const s = data.streets, sf = surfaces(), m = sf.mats, r = blockRadius();
     // The street section works out its finish the first time a block asks; one piece a frame.
-    for (const k of ["walkKinds", "curbs", "bands", "markings", "ramps"]) {
+    for (const k of ["walkKinds", "curbs", "bands", "lanes", "markings", "ramps"]) {
       void s[k];
       yield;
     }
@@ -249,8 +249,9 @@ export function createGround(ctx) {
     }
     yield;
     const roads = s.fitRoads ? s.fitRoads(x, y, r) : s.roads;
-    const pads = nearOf(s.paintPads || []), cutters = [...roads, ...pads, ...wetTris];
+    const pads = nearOf(s.paintPads || []);
     yield;
+    const cutters = yield* cutterIndex([...roads, ...pads, ...wetTris]);
     // A slightly lower continuous lawn closes the gaps between the mapped pieces and the yards. It is
     // laid in 100 ft squares cut back from the carriageway and the water: the terrain drape samples
     // the lawn and the road at different points, and over a crowned or sloping street the lawn would
@@ -262,7 +263,10 @@ export function createGround(ctx) {
     yield;
     const waterways = function* () {
       const shore = wet.length ? edgeGrid(wet) : null;
-      for (const tri of wetTris) waters.plane(tri, -WATER_FT, white);
+      for (const tri of wetTris) {
+        waters.plane(tri, -WATER_FT, white);
+        if (++n % 300 === 0 || ctx.get("pace").due()) yield; // light builder
+      }
       yield;
       for (const poly of wet)
         for (const ring of poly) {
@@ -270,7 +274,10 @@ export function createGround(ctx) {
           for (let k = 0; k < ring.length; k += 2) {
             const ax = ring[k], ay = ring[k + 1], bx = ring[(k + 2) % ring.length], by = ring[(k + 3) % ring.length];
             const len = Math.hypot(bx - ax, by - ay);
+            if (++n % 100 === 0 || ctx.get("pace").due()) yield; // light builder
             if (len < 3) continue;
+            // Shore beyond the block is left to the next block.
+            if (Math.abs(ax / 10 - x) > a || Math.abs(ay / 10 - y) > a) continue;
             // Outward (land side) normal; an edge with water on both sides is a seam between outlines.
             const nx = ((ccw ? 1 : -1) * (by - ay)) / len, ny = ((ccw ? -1 : 1) * (bx - ax)) / len;
             if (shore.within((ax + bx) / 2 + nx * 15, (ay + by) / 2 + ny * 15) >= 0) continue;
@@ -278,7 +285,6 @@ export function createGround(ctx) {
             solid.quad([a0, b0, -WATER_FT - 0.4], [c0, d0, -WATER_FT - 0.4], [c0, d0, 0.05], [a0, b0, 0.05], bank);
             curb(solid, [ax, ay, bx, by]);
           }
-          if (++n % 200 === 0 || ctx.get("pace").due()) yield; // light builder
         }
     };
     // Parcels: commercial and industrial lots paved, other private parcels (yards) a lawn level with the
@@ -291,10 +297,15 @@ export function createGround(ctx) {
       }
     // Parcel and park outlines that overrun the fitted carriageway are cut back to it, so no lawn
     // sits on a travel lane (the outlines are records; the cut follows the illustrated road edge).
+    const toTriangles = ring => {
+      const pts = [];
+      for (let k = 0; k < ring.length; k += 2) pts.push({x: ring[k], y: ring[k + 1]});
+      return triangulate(pts, []).map(([i, j, k]) => [pts[i].x, pts[i].y, pts[j].x, pts[j].y, pts[k].x, pts[k].y]);
+    };
     const trim = function* (items) {
       const src = nearOf(items);
       yield;
-      return {src, cut: yield* offRoadSteps(src, cutters)};
+      return {src, cut: yield* offRoadSteps(src, cutters, 500, 4000, toTriangles)};
     };
     const yardCut = yield* trim(yards), lotCut = yield* trim(lots), lawnCut = yield* trim(s.lawns);
     // Each yard a slightly different green (mowing, shade, care), so lot lines read on the lawn.
