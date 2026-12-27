@@ -63,6 +63,7 @@ class Profile:
     parcels: Parcels
     footprints: Layer          # building footprints read by buildings.py and atlas.py
     streets: dict[str, Layer]  # role -> layer, in the order the street manifest lists them
+    atlas: str                 # self-contained atlas page written by atlas.py at the repository root
 
 
 def available():

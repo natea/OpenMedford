@@ -72,4 +72,5 @@ PROFILE = Profile(
                                date="2025-08-25", rows=95791,
                                slim_sha256="627807fa50286c3b33a87d20b9f063fc399605a48f8cc94969ae7b8cab37a9cb"),
     },
+    atlas="Cambridge.html",
 )
