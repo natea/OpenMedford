@@ -41,6 +41,8 @@ def main():
     # --- end gauntlet pieces
     # [gauntlet buildings] The assessor fields each structure's front is drawn from equal a rebuild.
     run(python, "-m", "medford_walk.fronts", "--check")
+    # Medford Walk ground (gauntlet ground builder): the paved-lot list matches the assessor table.
+    run(python, "-m", "medford_walk.ground", "--check")
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")

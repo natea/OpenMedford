@@ -12,16 +12,18 @@
 // Interface: createGround(ctx) -> {tile(t), frame(dt), mode(), streets(), stats()}
 import {Batch, curb} from "../../../viewer/ground.js";
 import {drapeGroundSteps} from "../../../viewer/terrain.js";
-import {materials as finishMaterials} from "../../../viewer/finishes.js";
+import {createSurfaces, KIND} from "./surfaces.mjs";
 import {drapeTile} from "./drape.mjs";
 import {paintTile} from "./paint.mjs";
 import {groundMesh, overlayMeshes} from "./meshes.mjs";
+import {tileKey, tilesNear} from "./geo.mjs";
 
 const STRIDE = 155; // ft the walker may move before the block is rebuilt, as in viewer/walk-visibility.mjs
 const SINK = 0.6;   // ft the far raster ground sits below the street section, so the block always covers it
 
 const boxes = new WeakMap();
 function near(items, x, y, r, draw) {
+  if (!items.length) return;
   let b = boxes.get(items);
   if (!b) {
     b = new Float32Array(4 * items.length);
@@ -39,7 +41,7 @@ function near(items, x, y, r, draw) {
   const a = x * 10, c = y * 10, r2 = r * r * 100;
   for (let i = 0; i < items.length; i++) {
     const j = 4 * i, dx = Math.max(0, b[j] - a, a - b[j + 1]), dy = Math.max(0, b[j + 2] - c, c - b[j + 3]);
-    if (dx * dx + dy * dy <= r2) draw(items[i]);
+    if (dx * dx + dy * dy <= r2) draw(items[i], i);
   }
 }
 
@@ -59,13 +61,27 @@ export function createGround(ctx) {
   const triangulate = (contour, holes) => THREE.ShapeUtils.triangulateShape(v2(contour), holes.map(v2));
   const RES = {1: [256, 128], 2: [1024, 512], 3: [256, 128]};
 
+  // Beyond the street section block the painted ground takes the block's own average tones (turf,
+  // asphalt, concrete), and leaves out the parcel lines the block does not draw, so the ground does not
+  // change colour where the block ends.
+  const FAR = {"osm:parks": "#668748", "city:parks-rec": "#668748", "city:open-space": "#62834a", "city:cemeteries": "#6b8a4e",
+    "city:recreation": "#6f8d50", "osm:streets": "#5b5d61", "city:driveways": "#5b5d61", "city:sidewalks": "#b7b1a4",
+    "osm:sidewalks": "#b7b1a4", "osm:paths": "#8f8a80", "osm:crossings-line": "#dcd8cc"};
+  let far = null;
+  const farStyle = st => {
+    if (far && far.from === st) return far.style;
+    const style = {...st, ground: "#6a8a4c", passes: st.passes.filter(p => p.kind !== "lot").map(p => (FAR[p.layer] ? {...p, color: FAR[p.layer]} : p))};
+    far = {from: st, style};
+    return style;
+  };
+
   /** The ground of one tile: painted terrain, and in geometry mode near the camera the vector shapes. */
   function tile(t) {
     const st = ctx.style(), illustrated = st.name === "illustrated";
     const res = RES[t.level][ctx.phone() ? 1 : 0];
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = res;
-    const paintStyle = t.level === 3 ? {...st, passes: []} : st;
+    const paintStyle = t.level === 3 ? {...st, passes: []} : illustrated ? farStyle(st) : st;
     const drawn = paintTile(canvas.getContext("2d"), res, t.i, t.j, t.items, t.data.p, paintStyle);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -78,6 +94,21 @@ export function createGround(ctx) {
     ground.userData.parcels = t.data.p;
     ground.receiveShadow = true;
     group.add(ground);
+    footprints.set(t.key, t.data.b.map(b => {
+      const rings = b[5].flat(1);
+      let l = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+      for (const ring of rings)
+        for (let k = 0; k < ring.length; k += 2) {
+          l = Math.min(l, ring[k] / 10); e = Math.max(e, ring[k] / 10);
+          s = Math.min(s, ring[k + 1] / 10); n = Math.max(n, ring[k + 1] / 10);
+        }
+      return [[l, s, e, n], rings];
+    }));
+    parcels.set(t.key, t.data.p);
+    group.userData.dispose = () => {
+      footprints.delete(t.key);
+      parcels.delete(t.key);
+    };
     if (t.level === 3) {
       const d = drapeTile(t.i, t.j, t.items, t.data.p, st, data.terrain, triangulate, toRGBA);
       for (const m of overlayMeshes(THREE, d, st, [t.i, t.j])) group.add(m);
@@ -88,36 +119,103 @@ export function createGround(ctx) {
 
   // ---------- the street section block (illustrated mode) ----------
 
-  function materials() {
+  // Footprint rings of loaded tiles, for the contact shade along walls, and the parts of parcels whose
+  // assessed use is commercial or industrial (data/medford/walk/ground/parcel-ground.json), paved as lots.
+  const footprints = new Map(), parcels = new Map();
+  let pavedLots = new Set();
+  fetch("../../data/medford/walk/ground/parcel-ground.json").then(r => (r.ok ? r.json() : {paved: []}))
+    .then(d => (pavedLots = new Set(d.paved))).catch(() => {}).finally(() => (lotsLoaded = true));
+  function walls(x, y, r) {
+    const out = [];
+    for (const list of footprints.values())
+      for (const [box, rings] of list)
+        if (box[0] < x + r && box[2] > x - r && box[1] < y + r && box[3] > y - r) out.push(...rings);
+    return out;
+  }
+
+  let waitSince = null, lotsLoaded = false;
+  const blockRadius = () => (ctx.phone() ? 420 : 640);
+  function missing(x, y) {
+    if (!known) known = new Set(data.manifest.tiles.map(t => tileKey(...t.tile)));
+    return tilesNear(x, y, blockRadius()).filter(w => known.has(w.key) && !footprints.has(w.key));
+  }
+  let known = null;
+  ctx.on("tile", key => {
+    if (!block || !block.partial || block.stale) return;
+    if (tilesNear(block.x, block.y, blockRadius()).some(w => w.key === key)) block.stale = true;
+  });
+
+  function surfaces() {
     if (mats) return mats;
-    mats = finishMaterials();
-    for (const v of Object.values(mats)) {
-      if (v.mat.map) v.mat.map.anisotropy = Math.min(8, maxAniso);
-      v.mat.userData.shared = true;
-    }
+    mats = createSurfaces(THREE, {pixels: ctx.phone() ? 512 : 1024, anisotropy: Math.min(8, maxAniso)});
     return mats;
   }
 
   function* build(x, y) {
-    const s = data.streets, m = materials(), r = ctx.phone() ? 420 : 640;
-    const grass = new Batch(m.grass), road = new Batch(m.pave), walk = new Batch(m.walk), solid = new Batch(m.solid);
-    const white = new THREE.Color(0xffffff), water = new THREE.Color(0x517f93), stripe = new THREE.Color(0xeee9d9);
+    const s = data.streets, sf = surfaces(), m = sf.mats, r = blockRadius();
+    const grass = new Batch(m.grass), road = new Batch(m.pave), walk = new Batch(m.walk), solid = new Batch(m.curb);
+    walk.alignSlabs = true;
+    walk.types = [];
+    solid.ink = true;
+    solid.relief = true;
+    const white = new THREE.Color(0xffffff), water = new THREE.Color(0x517f93);
+    const paints = [new THREE.Color(0xeee9d9), new THREE.Color(0xf2c23e)];
     let n = 0;
-    const lay = function* (items, batch, h, color = white) {
+    const lay = function* (items, batch, h, color = white, kinds = null, kind = 0) {
       const list = [];
-      near(items, x, y, r, p => list.push(p));
-      for (const p of list) {
-        batch.plane(p, h, color);
+      near(items, x, y, r, (p, i) => list.push(i));
+      for (const i of list) {
+        batch.kind = kinds ? kinds[i] : kind;
+        batch.plane(items[i], h, typeof color === "function" ? color(i) : color);
         if (++n % 300 === 0) yield;
       }
     };
+    // A slightly lower continuous lawn closes the gaps between the mapped pieces and the yards.
+    const a = r + 160, floor = -0.27;
+    grass.quad([x - a, y - a, floor], [x + a, y - a, floor], [x + a, y + a, floor], [x - a, y + a, floor], white);
+    // Parcels: commercial and industrial lots paved, other private parcels (yards) a lawn level with the
+    // sidewalk instead of the lower ground plane. Rights of way, rail and water are left to the streets.
+    const lots = [], yards = [];
+    for (const list of parcels.values())
+      for (const p of list) {
+        if (pavedLots.has(p[0]) && p[2] !== "WATER") lots.push(...p[3]);
+        else if (/^(FEE|TAX)$/.test(p[2])) yards.push(...p[3]);
+      }
+    yield* lay(yards, grass, 0.29);
+    yield* lay(lots, road, 0.3);
     yield* lay(s.lawns, grass, 0.31);
     yield* lay(s.water, solid, -0.13, water);
-    yield* lay(s.roads, road, 0);
+    yield;
+    const roads = s.fitRoads ? s.fitRoads(x, y, r) : s.roads;
+    yield;
+    yield* lay(roads, road, 0);
+    yield* lay(s.paintPads || [], road, 0);
     yield* lay(s.drives, road, 0.33);
-    yield* lay(s.footpaths, walk, 0.365);
-    yield* lay(s.walks, walk, 0.39);
-    yield* lay(s.markings, solid, 0.025, stripe);
+    yield* lay(s.gravel || [], walk, 0.335, white, null, KIND.loose);
+    yield* lay(s.plazas || [], walk, 0.36, white, null, KIND.concrete);
+    yield* lay(s.footpaths, walk, 0.365, white, s.pathKinds);
+    yield* lay(s.walks, walk, 0.39, white, s.walkKinds);
+    // Separate survey polygons leave hairline gaps; a recessed dark bedding strip keeps the lawn from
+    // shining through, as viewer/ground.js does. The outlines themselves are not moved.
+    const bed = new THREE.Color(0x796f61);
+    near(s.walks, x, y, Math.min(r, 300), poly => {
+      const ring = poly[0];
+      for (let i = 0; i < ring.length; i += 2) {
+        const j = (i + 2) % ring.length;
+        const a0 = ring[i] / 10, b0 = ring[i + 1] / 10, c0 = ring[j] / 10, d0 = ring[j + 1] / 10;
+        const len = Math.hypot(c0 - a0, d0 - b0);
+        if (len < 0.3) continue;
+        const u = (0.069 * (b0 - d0)) / len, v = (0.069 * (c0 - a0)) / len;
+        solid.quad([a0 - u, b0 - v, 0.354], [c0 - u, d0 - v, 0.354], [c0 + u, d0 + v, 0.354], [a0 + u, b0 + v, 0.354], bed);
+      }
+    });
+    yield;
+    yield* lay(s.wells || [], walk, 0.395, white, null, KIND.earth);
+    walk.kind = 0;
+    solid.paint = true;
+    const tint = s.markingPaint;
+    yield* lay(s.markings, solid, 0.025, tint ? i => paints[tint[i]] : paints[0]);
+    solid.paint = false;
     const kerbs = [];
     near(s.curbs, x, y, r, l => kerbs.push(l));
     for (let i = 0; i < kerbs.length; i++) {
@@ -131,10 +229,12 @@ export function createGround(ctx) {
     walk.mount(g, "Sidewalks and paths");
     solid.mount(g, "Kerbs, paint and water");
     const label = {
-      "Lawns and parks": "lawn texture on mapped parks and open space",
-      "Roads and driveways": "asphalt texture; " + s.illustration.roads,
-      "Sidewalks and paths": "paving texture" + (s.illustration.walks ? "; " + s.illustration.walks : "") + "; " + s.illustration.footpaths,
-      "Kerbs, paint and water": (s.illustration.curbs ? s.illustration.curbs + " and kerb height; " : "") + s.illustration.markings + "; water colour",
+      "Lawns and parks": "lawn texture on mapped parks and open space; yards on private parcels and unmapped ground drawn as lawn",
+      "Roads and driveways": "asphalt texture; " + s.illustration.roads + "; asphalt under City paint; commercial and industrial lots paved by assessed use",
+      "Sidewalks and paths": "paving texture" + (s.illustration.walks ? "; " + s.illustration.walks : "") + "; " + s.illustration.footpaths +
+        (s.illustration.finish ? "; " + s.illustration.finish : ""),
+      "Kerbs, paint and water": (s.illustration.curbs ? s.illustration.curbs + " and kerb height; " : "") + s.illustration.markings +
+        (s.illustration.centreLines ? "; centre line colour " + s.illustration.centreLines : "") + "; water colour",
     };
     for (const mesh of g.children) {
       mesh.userData = {illustration: label[mesh.name], kind: "street section"};
@@ -142,6 +242,8 @@ export function createGround(ctx) {
     }
     yield;
     yield* drapeGroundSteps(g, data.viewerTerrain, x, y);
+    const publish = yield* sf.prepare(g, walls(x, y, 330), kerbs, x, y);
+    g.userData.publish = publish;
     return g;
   }
 
@@ -158,8 +260,14 @@ export function createGround(ctx) {
   function frame() {
     if (ctx.state.mode !== "illustrated" || !data.streets || !ctx.ready()) return;
     const x = ctx.camera.position.x, y = -ctx.camera.position.z;
-    if (!job && (!block || Math.hypot(x - block.x, y - block.y) > STRIDE)) {
-      job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
+    if (!job && (!block || block.stale || Math.hypot(x - block.x, y - block.y) > STRIDE)) {
+      // Wait a moment for the tiles under the block (walls for the contact shade, lots and yards),
+      // then build with what there is and build again once the rest arrive.
+      const gaps = missing(x, y);
+      waitSince ??= performance.now();
+      if ((gaps.length || !lotsLoaded) && performance.now() - waitSince < 4000) return;
+      waitSince = null;
+      job = {x, y, it: build(x, y), t0: performance.now(), work: 0, partial: gaps.length > 0};
     }
     if (!job) return;
     const until = performance.now() + (ctx.phone() ? 4 : 6);
@@ -168,8 +276,9 @@ export function createGround(ctx) {
       const r = job.it.next();
       if (!r.done) continue;
       const old = block;
-      block = {x: job.x, y: job.y, group: r.value};
+      block = {x: job.x, y: job.y, group: r.value, partial: job.partial};
       ctx.world.add(r.value);
+      if (r.value.userData.publish) r.value.userData.publish();
       if (old) {
         ctx.world.remove(old.group);
         old.group.traverse(o => o.geometry && o.geometry.dispose());
@@ -191,6 +300,6 @@ export function createGround(ctx) {
     streets: drop,
     stats: () => ({block: blockStats, building: !!job}),
     /** True once the street section around the camera is drawn (always true in geometry mode). */
-    settled: () => ctx.state.mode !== "illustrated" || (!!block && !job),
+    settled: () => ctx.state.mode !== "illustrated" || (!!block && !job && !block.stale),
   };
 }
