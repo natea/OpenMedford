@@ -49,6 +49,7 @@ export const ILLUSTRATION = {
   roads: "road surface widened from OpenStreetMap centerlines to the City sidewalk edges",
   finish: "asphalt grain and cracks, concrete slab joints, granite kerbs and worn paint; walks carried across driveway aprons; kerb ramp panels at mapped crossings; a brick band inside the kerb of wide sidewalks",
   crossings: "crossing bars on OpenStreetMap marked crossings where the City maps no crosswalk",
+  lanes: "lane paint drawn from OpenStreetMap lane tags, not surveyed (classified streets the City maps no road paint on)",
   centreLines: "yellow on paired City road lines",
   curbs: "kerbs along City sidewalk edges beside a street",
   markings: "paint line width",
@@ -432,7 +433,8 @@ export function paintMarkings(features, streetIndex) {
           if (d) w = 1;
         }
       }
-      for (const q of widen(l, w, false)) {
+      // Lines are mitred strips (no wedge or needle at a bend); short bars stay plain quads.
+      for (const q of l.length > 4 ? strip(l, w) : widen(l, w, false)) {
         polys.push(q);
         paint.push(color);
       }
@@ -696,7 +698,7 @@ export function streetSection(layers, trees = []) {
     return out;
   };
   const illustration = {roads: ILLUSTRATION.roads, markings: ILLUSTRATION.markings, footpaths: ILLUSTRATION.footpaths,
-    finish: ILLUSTRATION.finish, centreLines: ILLUSTRATION.centreLines, crossings: ILLUSTRATION.crossings};
+    finish: ILLUSTRATION.finish, centreLines: ILLUSTRATION.centreLines, crossings: ILLUSTRATION.crossings, lanes: ILLUSTRATION.lanes};
   if (city) illustration.curbs = ILLUSTRATION.curbs;
   else illustration.walks = ILLUSTRATION.walksFromLines;
   const sidewalkLines = get("osm:sidewalks").filter(f => f.kind === "line");
@@ -715,7 +717,9 @@ export function streetSection(layers, trees = []) {
   const painted = () => {
     if (paint) return paint;
     const own = paintMarkings(get("city:asphalt-paint"), index), osm = crossingPaint(crossings, cityCrosswalks, index);
-    return (paint = {polys: [...own.polys, ...osm.polys], paint: [...own.paint, ...osm.polys.map(() => 0)], pads: [...own.pads, ...osm.pads]});
+    const lane = lanePaint(get("osm:streets"), get("city:asphalt-paint"), get("osm:crossings")); // [ground r3]
+    return (paint = {polys: [...own.polys, ...osm.polys, ...lane.polys], paint: [...own.paint, ...osm.polys.map(() => 0), ...lane.paint],
+      pads: [...own.pads, ...osm.pads], lanes: lane.polys.length});
   };
   // Driveway aprons carry the walk across City driveways; their end edges get no kerb.
   let apr;
@@ -768,6 +772,7 @@ export function streetSection(layers, trees = []) {
   lazy(out, "markings", () => painted().polys);
   lazy(out, "markingPaint", () => painted().paint);
   lazy(out, "paintPads", () => painted().pads);
+  lazy(out, "laneMarks", () => painted().lanes); // the last laneMarks markings are OpenStreetMap lane paint
   lazy(out, "wells", pits);
   let kerbOwners = [];
   lazy(out, "curbs", () => (city ? kerbLines(walks, index, 9, apronsOf().skip, (kerbOwners = [])) : []));
@@ -796,4 +801,278 @@ function longSide(r) {
     if (l > best) (best = l), (u = dx / l), (v = dy / l);
   }
   return [u, v];
+}
+
+// ---- ground round 3: ground that keeps off the carriageway ----
+
+/** Signed area of a flat ring (tenths squared); positive counter-clockwise. */
+export function ringArea(r) {
+  let a = 0;
+  for (let k = 0; k < r.length; k += 2) {
+    const j = (k + 2) % r.length;
+    a += r[k] * r[j + 1] - r[j] * r[k + 1];
+  }
+  return a / 2;
+}
+
+/** The part of ring `r` on the left of the directed line a->b (Sutherland-Hodgman, one edge). */
+function clipHalf(r, ax, ay, bx, by, keepLeft) {
+  const out = [], ex = bx - ax, ey = by - ay, n = r.length;
+  const side = (x, y) => (keepLeft ? 1 : -1) * (ex * (y - ay) - ey * (x - ax));
+  for (let k = 0; k < n; k += 2) {
+    const px = r[k], py = r[k + 1], qx = r[(k + 2) % n], qy = r[(k + 3) % n];
+    const sp = side(px, py), sq = side(qx, qy);
+    if (sp >= 0) out.push(px, py);
+    if ((sp >= 0) !== (sq >= 0)) {
+      const t = sp / (sp - sq);
+      out.push(px + (qx - px) * t, py + (qy - py) * t);
+    }
+  }
+  return out;
+}
+
+/** True when a ring is convex (either orientation). */
+export function convex(r) {
+  let sign = 0;
+  for (let k = 0; k < r.length; k += 2) {
+    const n = r.length, ax = r[k], ay = r[k + 1], bx = r[(k + 2) % n], by = r[(k + 3) % n], cx = r[(k + 4) % n], cy = r[(k + 5) % n];
+    const z = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+    if (Math.abs(z) < 1e-6) continue;
+    if (sign && Math.sign(z) !== sign) return false;
+    sign = Math.sign(z);
+  }
+  return true;
+}
+
+/**
+ * Ring `r` minus convex ring `c`: the pieces of r outside c (each a flat ring). Piece k lies outside
+ * edge k of c and inside every earlier edge, so the pieces do not overlap. Returns null when c does
+ * not cut r (the overlap is under one square foot).
+ */
+export function cutConvex(r, c) {
+  const ccw = ringArea(c) > 0, n = c.length;
+  let inside = r;
+  for (let k = 0; k < n && inside.length >= 6; k += 2) inside = clipHalf(inside, c[k], c[k + 1], c[(k + 2) % n], c[(k + 3) % n], ccw);
+  if (inside.length < 6 || Math.abs(ringArea(inside)) < 100) return null;
+  const pieces = [];
+  let rest = r;
+  for (let k = 0; k < n && rest.length >= 6; k += 2) {
+    const ax = c[k], ay = c[k + 1], bx = c[(k + 2) % n], by = c[(k + 3) % n];
+    const out = clipHalf(rest, ax, ay, bx, by, !ccw);
+    if (out.length >= 6 && Math.abs(ringArea(out)) >= 25) pieces.push(out.map(Math.round));
+    rest = clipHalf(rest, ax, ay, bx, by, ccw);
+  }
+  return pieces;
+}
+
+/**
+ * Polygons trimmed off the carriageway: each polygon of `polys` with the convex pieces of `cutters`
+ * (fitted road quads and joins) taken out. Parcel and park outlines are drawn a few inches above the
+ * road, so where a mapped outline overruns the road it would sit on the travel lane as a patch of
+ * lawn. Returns [{poly, from}] where `from` is the index of the source polygon. Polygons with holes,
+ * and cutters that are not convex, are passed through untouched.
+ */
+export function offRoad(polys, cutters, cell = 500) {
+  const steps = offRoadSteps(polys, cutters, cell);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/** offRoad a few polygons at a time: yields between them, returns the pieces. */
+export function* offRoadSteps(polys, cutters, cell = 500, cap = 400) {
+  const grid = new Map(), boxes = [];
+  cutters.forEach((c, i) => {
+    const r = c[0];
+    if (!r || r.length < 6 || !convex(r)) return;
+    const b = bounds(r);
+    boxes[i] = b;
+    for (let gi = Math.floor(b[0] / cell); gi <= Math.floor(b[2] / cell); gi++)
+      for (let gj = Math.floor(b[1] / cell); gj <= Math.floor(b[3] / cell); gj++) {
+        const key = cellKey(gi, gj);
+        let list = grid.get(key);
+        if (!list) grid.set(key, (list = []));
+        list.push(i);
+      }
+  });
+  const out = [];
+  let work = 0;
+  for (let from = 0; from < polys.length; from++) {
+    const poly = polys[from];
+    if (poly.length !== 1) {
+      out.push({poly, from});
+      continue;
+    }
+    const b = bounds(poly[0]), seen = new Set();
+    for (let gi = Math.floor(b[0] / cell); gi <= Math.floor(b[2] / cell); gi++)
+      for (let gj = Math.floor(b[1] / cell); gj <= Math.floor(b[3] / cell); gj++)
+        for (const i of grid.get(cellKey(gi, gj)) || []) {
+          const c = boxes[i];
+          if (c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]) seen.add(i);
+        }
+    let pieces = [[poly[0], b]];
+    for (const i of seen) {
+      const c = cutters[i][0], cb = boxes[i], next = [];
+      for (const piece of pieces) {
+        const pb = piece[1];
+        const cut = pb[0] < cb[2] && pb[2] > cb[0] && pb[1] < cb[3] && pb[3] > cb[1] ? cutConvex(piece[0], c) : null;
+        if (cut) for (const q of cut) next.push([q, bounds(q)]);
+        else next.push(piece);
+      }
+      pieces = next;
+      work += pieces.length;
+      if (pieces.length > cap) break; // a runaway outline: keep what is cut so far
+    }
+    for (const [p] of pieces) out.push({poly: [p], from});
+    if (work > 4000) {
+      work = 0;
+      yield;
+    }
+  }
+  return out;
+}
+
+// ---- ground round 3: lane paint from OpenStreetMap lane tags ----
+
+/**
+ * A line widened to w feet as one mitred strip: a quad a segment, sharing the mitred corner points,
+ * so a bend has no wedge gap or needle. The mitre is clamped at sharp bends.
+ */
+export function strip(line, w) {
+  const n = line.length / 2, h = w * 5, out = [];
+  if (n < 2) return out;
+  const unit = k => {
+    const dx = line[2 * k + 2] - line[2 * k], dy = line[2 * k + 3] - line[2 * k + 1], l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  const side = [];
+  for (let i = 0; i < n; i++) {
+    const a = unit(Math.max(0, i - 1)), b = unit(Math.min(n - 2, i));
+    let nx = -(a[1] + b[1]), ny = a[0] + b[0];
+    const l = Math.hypot(nx, ny);
+    if (l < 1e-6) (nx = -b[1]), (ny = b[0]);
+    else (nx /= l), (ny /= l);
+    const k = h / Math.max(0.5, nx * -b[1] + ny * b[0]);
+    side.push([line[2 * i] + nx * k, line[2 * i + 1] + ny * k, line[2 * i] - nx * k, line[2 * i + 1] - ny * k]);
+  }
+  for (let i = 1; i < n; i++) {
+    const p = side[i - 1], q = side[i];
+    if (Math.hypot(line[2 * i] - line[2 * i - 2], line[2 * i + 1] - line[2 * i - 1]) < 1) continue;
+    out.push([[p[0], p[1], p[2], p[3], q[2], q[3], q[0], q[1]].map(Math.round)]);
+  }
+  return out;
+}
+
+/** A sampled line with its collinear points dropped (a bend of under about half a degree). */
+function straighten(l) {
+  const out = [l[0], l[1]];
+  for (let k = 2; k < l.length - 2; k += 2) {
+    const ax = l[k] - out[out.length - 2], ay = l[k + 1] - out[out.length - 1], bx = l[k + 2] - l[k], by = l[k + 3] - l[k + 1];
+    if (Math.abs(ax * by - ay * bx) > 0.009 * Math.hypot(ax, ay) * Math.hypot(bx, by)) out.push(l[k], l[k + 1]);
+  }
+  out.push(l[l.length - 2], l[l.length - 1]);
+  return out;
+}
+
+const LANE_CLASSES = /^(motorway|trunk|primary|secondary|tertiary)$/;
+
+/**
+ * Lane paint drawn from OpenStreetMap tags where the City maps no road paint (illustration: "lane
+ * paint drawn from OpenStreetMap lane tags, not surveyed"). Only classified streets (tertiary and
+ * up): a double yellow centre line on a two-way street with two lanes or more, and dashed white lane
+ * lines between lanes running the same way (a oneway street with `lanes` >= 2, or the halves of a
+ * two-way street with four lanes or more). No paint where no tag supports it: residential and
+ * service streets, untagged lanes. The paint stops short of junctions (the cross street's half width
+ * plus 10 ft, where a stop bar would sit) and of crossings, and is left out wherever City road paint
+ * or a crosswalk lies within 12 ft. Returns {polys, paint} (paint 1 yellow, 0 white).
+ */
+export function lanePaint(streets, cityPaint, crossings) {
+  const polys = [], paint = [];
+  const ways = streets.filter(f => f.kind === "line" && LANE_CLASSES.test((f.tags || {}).highway || ""));
+  if (!ways.length) return {polys, paint};
+  // Junction nodes: a vertex where three ways meet, or where one way meets the middle of another
+  // (two ways joined end to end are one street running on).
+  const nodes = new Map();
+  for (const f of streets) {
+    if (f.kind !== "line") continue;
+    const half = roadWidth(f.tags || {}) / 2;
+    if (!(half > 0) || /^(proposed|construction|raceway)$/.test((f.tags || {}).highway || "")) continue;
+    for (const l of lines(f.g))
+      for (let k = 0; k < l.length; k += 2) {
+        const key = l[k] + "," + l[k + 1], end = k === 0 || k === l.length - 2;
+        let e = nodes.get(key);
+        if (!e) nodes.set(key, (e = {ways: new Set(), mid: false, half: 0, x: l[k], y: l[k + 1]}));
+        e.ways.add(f);
+        if (!end) e.mid = true;
+        e.half = Math.max(e.half, half);
+      }
+  }
+  const junctions = [...nodes.values()].filter(e => e.ways.size > 2 || (e.ways.size === 2 && e.mid));
+  // Points to keep clear: City road and crosswalk paint (every 5 ft), OSM crossing ways, junctions.
+  const cell = 200, clear = new Map();
+  const add = (x, y, r) => {
+    const key = cellKey(Math.floor(x / cell), Math.floor(y / cell));
+    let list = clear.get(key);
+    if (!list) clear.set(key, (list = []));
+    list.push([x, y, r]);
+  };
+  const dense = (l, r) => {
+    for (let k = 2; k < l.length; k += 2) {
+      const len = Math.hypot(l[k] - l[k - 2], l[k + 1] - l[k - 1]), n = Math.max(1, Math.ceil(len / 50));
+      for (let s = 0; s <= n; s++) add(l[k - 2] + ((l[k] - l[k - 2]) * s) / n, l[k - 1] + ((l[k + 1] - l[k - 1]) * s) / n, r);
+    }
+  };
+  // City road paint keeps a whole carriageway clear (radius set per street below, -1 here).
+  for (const f of cityPaint) if (f.p && /^(ROAD|CROSSWALK)$/.test(f.p.Type)) for (const l of lines(f.g)) dense(l, f.p.Type === "ROAD" ? -1 : 120);
+  for (const f of crossings) if (f.kind === "line") for (const l of lines(f.g)) dense(l, 80);
+  for (const j of junctions) add(j.x, j.y, (j.half + 10) * 10);
+  const blocked = (x, y, road) => {
+    const i0 = Math.floor(x / cell), j0 = Math.floor(y / cell);
+    for (let i = i0 - 2; i <= i0 + 2; i++)
+      for (let j = j0 - 2; j <= j0 + 2; j++)
+        for (const [px, py, r] of clear.get(cellKey(i, j)) || []) if (Math.hypot(px - x, py - y) < (r < 0 ? road : r)) return true;
+    return false;
+  };
+  for (const f of ways) {
+    const t = f.tags, lanes = parseInt(t.lanes, 10), oneway = /^(yes|1|-1|true)$/.test(t.oneway || "") || /^motorway$/.test(t.highway) && t.oneway !== "no";
+    if (!(lanes >= 1)) continue;
+    const w = roadWidth(t), offsets = [];
+    if (oneway) for (let k = 1; k < lanes; k++) offsets.push([-w / 2 + (k * w) / lanes, 0, true]);
+    else {
+      if (lanes < 2) continue;
+      offsets.push([-0.42, 1, false], [0.42, 1, false]);
+      const per = Math.floor(lanes / 2);
+      for (let k = 1; k < per; k++) offsets.push([(k * w) / lanes, 0, true], [(-k * w) / lanes, 0, true]);
+    }
+    if (!offsets.length) continue;
+    for (const l of lines(f.g)) {
+      // Samples every 2.5 ft along the way, each with its normal and distance along.
+      const pts = [];
+      let along = 0;
+      for (let k = 2; k < l.length; k += 2) {
+        const dx = l[k] - l[k - 2], dy = l[k + 1] - l[k - 1], len = Math.hypot(dx, dy);
+        if (len < 1) continue;
+        const n = Math.max(1, Math.ceil(len / 25));
+        for (let s = pts.length ? 1 : 0; s <= n; s++)
+          pts.push({x: l[k - 2] + (dx * s) / n, y: l[k - 1] + (dy * s) / n, nx: -dy / len, ny: dx / len, d: along + (len * s) / n});
+        along += len;
+      }
+      const road = Math.min(380, Math.max(120, w * 5 - 10));
+      const on = pts.map(p => !blocked(p.x, p.y, road));
+      for (const [off, color, dashed] of offsets) {
+        let run = [];
+        const flush = () => {
+          if (run.length >= 4) for (const q of strip(straighten(run), 0.33)) polys.push(q), paint.push(color);
+          run = [];
+        };
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i], dash = !dashed || (p.d / 10) % 40 < 10;
+          if (on[i] && dash) run.push(Math.round(p.x + p.nx * off * 10), Math.round(p.y + p.ny * off * 10));
+          else flush();
+        }
+        flush();
+      }
+    }
+  }
+  return {polys, paint};
 }

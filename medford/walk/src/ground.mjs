@@ -17,9 +17,12 @@ import {drapeTile} from "./drape.mjs";
 import {paintTile} from "./paint.mjs";
 import {groundMesh, overlayMeshes} from "./meshes.mjs";
 import {tileKey, tilesNear} from "./geo.mjs";
-import {edgeGrid} from "./streets.mjs";
+import {edgeGrid, offRoadSteps, ringArea} from "./streets.mjs";
 
 const STRIDE = 155; // ft the walker may move before the block is rebuilt, as in viewer/walk-visibility.mjs
+// ft the water lies below the surrounding ground behind its stone bank (illustration). The lidar
+// terrain already drops to the water; this is the last step, kept well above the far raster (SINK).
+const WATER_FT = 0.3;
 const SINK = 0.6;   // ft the far raster ground sits below the street section, so the block always covers it
 
 // A dropped kerb: viewer/ground.js curb() profile (granite, rounded arris) with its top at `top` ft
@@ -207,11 +210,12 @@ export function createGround(ctx) {
       yield;
     }
     const grass = new Batch(m.grass), road = new Batch(m.pave), walk = new Batch(m.walk), solid = new Batch(m.curb);
+    const waters = new Batch(m.water), bank = new THREE.Color(0x8d877c);
     walk.alignSlabs = true;
     walk.types = [];
     solid.ink = true;
     solid.relief = true;
-    const white = new THREE.Color(0xffffff), water = new THREE.Color(0x517f93), tactile = new THREE.Color(0xc0705a);
+    const white = new THREE.Color(0xffffff), tactile = new THREE.Color(0xc0705a);
     const paints = [new THREE.Color(0xeee9d9), new THREE.Color(0xf2c23e)];
     let n = 0;
     const lay = function* (items, batch, h, color = white, kinds = null, kind = 0) {
@@ -223,9 +227,60 @@ export function createGround(ctx) {
         if (++n % 300 === 0 || ctx.get("pace").due()) yield; // light builder: yield when the slice is spent
       }
     };
-    // A slightly lower continuous lawn closes the gaps between the mapped pieces and the yards.
-    const a = r + 160, floor = -0.27;
-    grass.quad([x - a, y - a, floor], [x + a, y - a, floor], [x + a, y + a, floor], [x - a, y + a, floor], white);
+    const nearOf = items => {
+      const l = [];
+      near(items, x, y, r, (p, i) => l.push(items[i]));
+      return l;
+    };
+    // Water lies in a channel WATER_FT below the street with a stone bank along every mapped shore
+    // (the outline is a record; the depth, bank and coping are illustration). The floor and the
+    // ground around it are cut back from the water's triangles so nothing covers the channel.
+    const wet = nearOf(s.water), wetTris = [];
+    for (const poly of wet) {
+      const ring = poly[0], pts = [];
+      for (let k = 0; k < ring.length; k += 2) pts.push({x: ring[k], y: ring[k + 1]});
+      const holes = poly.slice(1).map(h => {
+        const q = [];
+        for (let k = 0; k < h.length; k += 2) q.push({x: h[k], y: h[k + 1]});
+        return q;
+      });
+      const all = [...pts, ...holes.flat()];
+      for (const [i, j, k] of triangulate(pts, holes)) wetTris.push([[all[i].x, all[i].y, all[j].x, all[j].y, all[k].x, all[k].y]]);
+    }
+    yield;
+    const roads = s.fitRoads ? s.fitRoads(x, y, r) : s.roads;
+    const pads = nearOf(s.paintPads || []), cutters = [...roads, ...pads, ...wetTris];
+    yield;
+    // A slightly lower continuous lawn closes the gaps between the mapped pieces and the yards. It is
+    // laid in 100 ft squares cut back from the carriageway and the water: the terrain drape samples
+    // the lawn and the road at different points, and over a crowned or sloping street the lawn would
+    // otherwise rise through the asphalt in patches.
+    const a = r + 160, floor = -0.27, S = 1000, squares = [];
+    for (let X = Math.floor((x - a) / 100) * S; X < (x + a) * 10; X += S)
+      for (let Y = Math.floor((y - a) / 100) * S; Y < (y + a) * 10; Y += S) squares.push([[X, Y, X + S, Y, X + S, Y + S, X, Y + S]]);
+    for (const {poly} of yield* offRoadSteps(squares, cutters, 500, 3000)) grass.plane(poly, floor, white);
+    yield;
+    const waterways = function* () {
+      const shore = wet.length ? edgeGrid(wet) : null;
+      for (const tri of wetTris) waters.plane(tri, -WATER_FT, white);
+      yield;
+      for (const poly of wet)
+        for (const ring of poly) {
+          const ccw = ringArea(ring) > 0 === (ring === poly[0]);
+          for (let k = 0; k < ring.length; k += 2) {
+            const ax = ring[k], ay = ring[k + 1], bx = ring[(k + 2) % ring.length], by = ring[(k + 3) % ring.length];
+            const len = Math.hypot(bx - ax, by - ay);
+            if (len < 3) continue;
+            // Outward (land side) normal; an edge with water on both sides is a seam between outlines.
+            const nx = ((ccw ? 1 : -1) * (by - ay)) / len, ny = ((ccw ? -1 : 1) * (bx - ax)) / len;
+            if (shore.within((ax + bx) / 2 + nx * 15, (ay + by) / 2 + ny * 15) >= 0) continue;
+            const a0 = ax / 10, b0 = ay / 10, c0 = bx / 10, d0 = by / 10;
+            solid.quad([a0, b0, -WATER_FT - 0.4], [c0, d0, -WATER_FT - 0.4], [c0, d0, 0.05], [a0, b0, 0.05], bank);
+            curb(solid, [ax, ay, bx, by]);
+          }
+          if (++n % 200 === 0 || ctx.get("pace").due()) yield; // light builder
+        }
+    };
     // Parcels: commercial and industrial lots paved, other private parcels (yards) a lawn level with the
     // sidewalk instead of the lower ground plane. Rights of way, rail and water are left to the streets.
     const lots = [], yards = [];
@@ -234,14 +289,21 @@ export function createGround(ctx) {
         if (pavedLots.has(p[0]) && p[2] !== "WATER") lots.push(...p[3]);
         else if (/^(FEE|TAX)$/.test(p[2])) yards.push(...p[3]);
       }
+    // Parcel and park outlines that overrun the fitted carriageway are cut back to it, so no lawn
+    // sits on a travel lane (the outlines are records; the cut follows the illustrated road edge).
+    const trim = function* (items) {
+      const src = nearOf(items);
+      yield;
+      return {src, cut: yield* offRoadSteps(src, cutters)};
+    };
+    const yardCut = yield* trim(yards), lotCut = yield* trim(lots), lawnCut = yield* trim(s.lawns);
     // Each yard a slightly different green (mowing, shade, care), so lot lines read on the lawn.
     const greens = [0xffffff, 0xf1f6e4, 0xe6eed8, 0xfaf4e2, 0xdfe8d0, 0xf6f0dc].map(c => new THREE.Color(c));
-    yield* lay(yards, grass, 0.29, i => greens[(yards[i][0][0] * 7 + yards[i][0][1] * 13 >>> 0) % greens.length]);
-    yield* lay(lots, road, 0.3);
-    yield* lay(s.lawns, grass, 0.31);
-    yield* lay(s.water, solid, -0.13, water);
-    yield;
-    const roads = s.fitRoads ? s.fitRoads(x, y, r) : s.roads;
+    const yardTint = p => greens[(p[0][0] * 7 + p[0][1] * 13 >>> 0) % greens.length];
+    yield* lay(yardCut.cut.map(c => c.poly), grass, 0.29, i => yardTint(yardCut.src[yardCut.cut[i].from]));
+    yield* lay(lotCut.cut.map(c => c.poly), road, 0.3);
+    yield* lay(lawnCut.cut.map(c => c.poly), grass, 0.31);
+    yield* waterways();
     yield;
     yield* lay(roads, road, 0);
     yield* lay(s.paintPads || [], road, 0);
@@ -319,6 +381,7 @@ export function createGround(ctx) {
     walk.mount(g, "Sidewalks and paths");
     yield; // light builder
     solid.mount(g, "Kerbs, paint and water");
+    waters.mount(g, "Water");
     const label = {
       "Lawns and parks": "lawn texture on mapped parks and open space; yards on private parcels and unmapped ground drawn as lawn",
       "Roads and driveways": "asphalt texture; " + s.illustration.roads + "; asphalt under City paint; commercial and industrial lots paved by assessed use",
@@ -326,7 +389,8 @@ export function createGround(ctx) {
         (s.illustration.finish ? "; " + s.illustration.finish : ""),
       "Kerbs, paint and water": (s.illustration.curbs ? s.illustration.curbs + " and kerb height; " : "") + s.illustration.markings +
         (s.illustration.centreLines ? "; centre line colour " + s.illustration.centreLines : "") +
-        (s.illustration.crossings ? "; " + s.illustration.crossings : "") + "; dropped kerbs at driveway aprons; water colour",
+        (s.illustration.crossings ? "; " + s.illustration.crossings : "") + (s.illustration.lanes ? "; " + s.illustration.lanes : "") + "; dropped kerbs at driveway aprons; stone banks and coping along mapped water",
+      "Water": "water colour, ripple and sky reflection; mapped water outlines (City and OpenStreetMap) laid in a channel " + WATER_FT + " ft below the street",
     };
     for (const mesh of g.children) {
       mesh.userData = {illustration: label[mesh.name], kind: "street section"};
@@ -354,6 +418,7 @@ export function createGround(ctx) {
   /** Builds and swaps the block; spends at most a few milliseconds a frame. */
   function frame() {
     if (ctx.state.mode !== "illustrated" || !data.streets || !ctx.ready()) return;
+    if (mats) mats.tick(performance.now() / 1000);
     const x = ctx.camera.position.x, y = -ctx.camera.position.z;
     if (!job && (!block || block.stale || Math.hypot(x - block.x, y - block.y) > STRIDE)) {
       // Wait a moment for the tiles under the block (walls for the contact shade, lots and yards),

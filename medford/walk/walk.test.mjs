@@ -10,6 +10,7 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, step, terrain, tileKey, tileOf,
   tilesNear, treeRecords, writeState} from "./src/geo.mjs";
 import {aprons, crossingPaint, rampPanels} from "./src/streets.mjs"; // [ground r2]
+import {cutConvex, lanePaint, offRoad, ringArea, strip} from "./src/streets.mjs"; // [ground r3]
 import {edgeGrid, fitRoad, kerbLines, paintMarkings, pairedLines, polygonsOf, streetGraph, streetSection, surfaceKind, walkKinds,
   widen} from "./src/streets.mjs";
 import {viewerTerrain} from "./src/data.mjs";
@@ -211,7 +212,8 @@ test("without the City set the street section uses OpenStreetMap only and draws 
   const s = streetSection(rawLayers(false), []);
   assert.deepEqual([s.drives, s.curbs, s.trees], [[], [], []]);
   // [ground r2] Without City paint the only markings are OpenStreetMap marked crossings, drawn white.
-  assert.ok(s.markingPaint.every(c => c === 0) && s.aprons.length === 0 && s.ramps.length === 0);
+  // [ground r3] the last laneMarks markings are lane paint from OpenStreetMap tags (yellow allowed)
+  assert.ok(s.markingPaint.slice(0, s.markingPaint.length - s.laneMarks).every(c => c === 0) && s.aprons.length === 0 && s.ramps.length === 0);
   assert.match(s.illustration.crossings, /OpenStreetMap marked crossings/);
   assert.ok(s.walks.length > 0, "OpenStreetMap sidewalks widened");
   assert.match(s.illustration.walks, /OpenStreetMap lines/);
@@ -374,7 +376,8 @@ test("the street section's finish pieces hold the shapes the ground reads", () =
   assert.equal(s.walkKinds.length, s.walks.length);
   assert.equal(s.pathKinds.length, s.footpaths.length);
   assert.equal(s.markingPaint.length, s.markings.length);
-  assert.ok(s.markingPaint.some(v => v === 1) && s.markingPaint.filter(v => v === 1).length < s.markings.length / 4);
+  const city = s.markingPaint.slice(0, s.markingPaint.length - s.laneMarks); // [ground r3] City and crossing paint only
+  assert.ok(city.some(v => v === 1) && city.filter(v => v === 1).length < city.length / 4);
   assert.ok(s.wells.length > 1000 && s.wells.every(w => w[0].length === 8 && flatInts(w[0])));
   const fitted = s.fitRoads(square.point[0] / 10, square.point[1] / 10, 300);
   assert.ok(fitted.length > 50 && fitted.every(q => flatInts(q[0])));
@@ -695,4 +698,49 @@ test("pace shares one slice a frame between builders, each taking at least one s
   assert.ok(pace.left() <= 0);
   pace.frame();
   assert.ok(pace.left() > 0, "the next frame has a new slice");
+});
+
+// ---- ground round 3: ground kept off the carriageway, lane paint from OpenStreetMap tags ----
+
+test("parcel lawn is cut back from the carriageway; lane paint only where OpenStreetMap tags support it", () => {
+  const sq = (x, y, s) => [x, y, x + s, y, x + s, y + s, x, y + s];
+  // A yard overrunning a road quad loses exactly the overlap.
+  const yard = [sq(0, 0, 1000)], road = [sq(600, -200, 600)];
+  const pieces = cutConvex(yard[0], road[0]);
+  const area = pieces.reduce((a, r) => a + Math.abs(ringArea(r)), 0);
+  assert.ok(Math.abs(area - (1e6 - 400 * 400)) < 50, "overlap removed, nothing else");
+  assert.equal(cutConvex(yard[0], [sq(2000, 0, 100)][0]), null, "a road clear of the yard leaves it whole");
+  const cut = offRoad([yard, [sq(3000, 0, 100)]], [road, [sq(-100, 400, 300)]]);
+  assert.ok(cut.every(c => c.from === 0 || c.from === 1) && cut.filter(c => c.from === 1).length === 1);
+  const left = cut.filter(c => c.from === 0).reduce((a, c) => a + Math.abs(ringArea(c.poly[0])), 0);
+  assert.ok(Math.abs(left - (1e6 - 160000 - 200 * 300)) < 100, "both cutters taken out of the yard");
+
+  // A mitred strip has one quad a segment and no needle: every corner is a full line width apart.
+  const bend = strip([0, 0, 1000, 0, 1000, 1000], 0.5);
+  assert.equal(bend.length, 2);
+  for (const [r] of bend) assert.ok(Math.hypot(r[0] - r[2], r[1] - r[3]) >= 4.9 && Math.hypot(r[4] - r[6], r[5] - r[7]) >= 4.9);
+
+  // Lane paint: a tagged two-way tertiary street gets a double yellow; a residential street gets none;
+  // City road paint nearby suppresses it; it stops short of a junction.
+  const way = (g, tags) => ({kind: "line", tags, g});
+  const main = way([0, 0, 2000, 0, 4000, 0], {highway: "tertiary", lanes: "2"}); // the side street joins at a shared node
+  const side = way([2000, 0, 2000, 2000], {highway: "residential", lanes: "2"});
+  const one = way([0, 3000, 4000, 3000], {highway: "secondary", lanes: "2", oneway: "yes"});
+  const res = way([0, 6000, 4000, 6000], {highway: "residential", lanes: "2"});
+  const lp = lanePaint([main, side, one, res], [], []);
+  const near = (x, y, r) => lp.polys.filter(([q]) => {
+    const xs = q.filter((_, k) => k % 2 === 0), ys = q.filter((_, k) => k % 2 === 1);
+    return Math.min(...xs) < x + r && Math.max(...xs) > x - r && Math.min(...ys) < y + r && Math.max(...ys) > y - r;
+  });
+  assert.ok(lp.paint.some(c => c === 1) && lp.paint.some(c => c === 0), "yellow centre and white lane lines");
+  assert.equal(lp.polys.filter(([q]) => q[1] > 5000).length, 0, "no paint on a residential street");
+  assert.equal(near(2000, 0, 150).length, 0, "the centre line stops short of the junction");
+  assert.ok(near(500, 0, 200).length > 0);
+  assert.ok(lp.polys.filter(([q]) => Math.abs(q[1] - 3000) < 200).every((_, i, a) => a.length > 1) && lp.paint.filter(c => c === 0).length > 3,
+    "a oneway two-lane street gets a dashed lane line");
+  const city = [{kind: "line", p: {Type: "ROAD"}, g: [0, 30, 4000, 30]}];
+  assert.equal(lanePaint([main], city, []).polys.length, 0, "the City's own road paint wins");
+  const sect = streetSection(rawLayers(), []);
+  assert.match(sect.illustration.lanes, /OpenStreetMap lane tags, not surveyed/);
+  assert.ok(sect.laneMarks > 0 && sect.laneMarks < sect.markings.length);
 });
