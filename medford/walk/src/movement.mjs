@@ -1,135 +1,469 @@
-// Movement and collisions. Keys (W A S D, arrows, Q E, Shift to run), the on-screen pad and dragging
-// to look. The walker is a 1 ft circle that slides along structure walls (geo.mjs step) and keeps its
-// eye 5.5 ft above the drawn terrain. "Walk" follows the street graph (viewer/navigation.mjs on
-// data.nav, built by streets.mjs): the walker moves along the nearest street and takes the
-// straightest way at each junction. A click that does not drag emits "pick" for the inspector.
+// Movement and collisions: how it feels to move, after the Cambridge walk (viewer/walk.js).
 //
-// Interface: createMovement(ctx) -> {goTo(x, y, heading), frame(dt), walking(), setWalking(on), inside(x, y)}
-import {EYE_FT, blocked, step} from "./geo.mjs";
+// The walker is either on a street (a position on the street graph, viewer/navigation.mjs on
+// data.nav) or off it on foot. Walk follows the street at 10 ft/s (Faster: 2x, 4x; Stroll in Display),
+// takes the straightest way at each junction unless a turn was chosen, and eases the view round
+// corners. Held keys (W A S D, the up and down arrows) move relative to the view and slide along
+// structure walls (viewer/roam.mjs createWalls, fed from the loaded walk tiles); the left and right
+// arrows, Q and E turn; Shift runs; Space starts and pauses Walk; Escape stops. Pressing Walk after
+// roaming first walks back to the street, around nothing: a wall in the way stops it with a notice.
+// Drag looks (grab the world), the wheel and a two-finger pinch step forward and back, a click or tap
+// that does not drag emits "pick". With mouse capture on (Display), a click captures the pointer.
+//
+// Interface: createMovement(ctx) -> {frame(dt), goTo(x, y, heading), goStreet(x, y), goPlace(x, y, heading),
+//   goAddress(x, y), setWalking(on), walking(), stepBy(feet), reverse(), lookAhead(), pace(), setPace(p),
+//   junctions(), chooseTurn(item), jumpTurn(), clearTurn(), turn(), street(), position(), inside(x, y),
+//   setCapture(on)}
+// Events emitted: walking (bool), moved, street (name), pace (pace), turn (item | null), notice (text),
+//   escape, pick ({x, y}).
+import {EYE_FT, tilesNear} from "./geo.mjs";
+import {bearing, createWalls, rejoin} from "../../../viewer/roam.mjs";
+import {faster, followTurn, walkRate} from "../../../viewer/walking.mjs";
+
+const RAD = Math.PI / 180;
+const TILT = 5 * RAD;            // Cambridge looks 5 degrees up along a street
+const FARTHEST = 700;            // ft a walker may roam from any mapped street
+const STEP = 28;                 // ft for the − and + buttons, as in Cambridge
+const SNAP = 260;                // ft: a place or start further than this from a street is not moved to it
+const KEYS = {KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
+  ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", KeyQ: "q", KeyE: "e"};
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const ang = (dx, dy) => Math.atan2(dx, dy);
 
 export function createMovement(ctx) {
   const {camera, state} = ctx;
-  const keys = new Set();
-  const pad = {f: 0, s: 0, t: 0};
-  let pitch = 0, drag = null, walk = null;
   const el = ctx.renderer.domElement;
+  const held = new Set();
+  let yaw = 0, tilt = 0, shownYaw = 0, shownTilt = 0, ease = 0;
+  let pos = null, foot = [0, 0], auto = false, pendingTurn = null, snapWanted = null;
+  let pace = readPace(), lastStreet = null, captureOn = false;
 
-  addEventListener("keydown", e => {
-    if (e.target.closest && e.target.closest("input, select, textarea, button")) return;
-    keys.add(e.code);
-    if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
-    if (e.code === "KeyW" || e.code === "KeyS" || e.code.startsWith("Arrow")) setWalking(false);
-  });
-  addEventListener("keyup", e => keys.delete(e.code));
-  addEventListener("blur", () => keys.clear());
-
-  el.addEventListener("pointerdown", e => {
-    el.setPointerCapture(e.pointerId);
-    drag = {x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false};
-  });
-  el.addEventListener("pointermove", e => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) drag.moved = true;
-    camera.rotation.y += dx * 0.004;
-    pitch = Math.max(-1.2, Math.min(1.2, pitch + dy * 0.004));
-    camera.rotation.x = pitch;
-    headingFromCamera();
-  });
-  el.addEventListener("pointerup", e => {
-    if (drag && !drag.moved) ctx.emit("pick", {x: e.clientX, y: e.clientY});
-    drag = null;
-  });
-  el.addEventListener("pointercancel", () => (drag = null));
-  for (const b of document.querySelectorAll("[data-pad]")) {
-    const [axis, v] = b.dataset.pad.split(":");
-    const on = e => {
-      e.preventDefault();
-      pad[axis] = Number(v);
-      if (axis === "f") setWalking(false);
-    };
-    const off = () => (pad[axis] = 0);
-    b.addEventListener("pointerdown", on);
-    b.addEventListener("pointerup", off);
-    b.addEventListener("pointerleave", off);
-    b.addEventListener("pointercancel", off);
+  function readPace() {
+    try {
+      const p = new URLSearchParams(location.search).get("pace");
+      return p === "stroll" ? "stroll" : p === "2" || p === "4" ? Number(p) : 1;
+    } catch {
+      return 1;
+    }
   }
 
-  function headingFromCamera() {
-    state.heading = ((-camera.rotation.y * 180) / Math.PI % 360 + 360) % 360;
+  // ---------- walls from the loaded walk tiles ----------
+
+  const footprints = new Map(); // tile key -> createWalls footprints
+  function tileFootprints(key) {
+    const t = ctx.W.tiles.get(key);
+    if (!t || !t.data) return;
+    const list = [];
+    for (const b of t.data.b || []) {
+      const rings = b[5];
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const poly of rings) for (const r of poly) for (let k = 0; k < r.length; k += 2) {
+        if (r[k] < x0) x0 = r[k];
+        if (r[k] > x1) x1 = r[k];
+        if (r[k + 1] < y0) y0 = r[k + 1];
+        if (r[k + 1] > y1) y1 = r[k + 1];
+      }
+      const f = [b[0], b[1], "BLDG", rings];
+      f.box = [x0 / 10, y0 / 10, x1 / 10, y1 / 10]; // feet, as viewer/roam.mjs reads it; rings stay in tenths
+      list.push(f);
+    }
+    footprints.set(key, list);
+    wallsKey = "";
+  }
+  ctx.on("tile", tileFootprints);
+  ctx.on("untile", key => {
+    footprints.delete(key);
+    wallsKey = "";
+  });
+  let walls = createWalls([]), wallsKey = "";
+  function wallsAt(x, y) {
+    const key = Math.round(x / 25) + "," + Math.round(y / 25);
+    if (key === wallsKey) return walls;
+    wallsKey = key;
+    const near = [], r = 90;
+    for (const w of tilesNear(x, y, r))
+      for (const f of footprints.get(w.key) || [])
+        if (x > f.box[0] - r && x < f.box[2] + r && y > f.box[1] - r && y < f.box[3] + r) near.push(f);
+    walls = createWalls(near);
+    return walls;
+  }
+
+  // ---------- where the walker is ----------
+
+  const nav = () => ctx.data.nav;
+  function at() {
+    const n = nav();
+    if (pos && n) {
+      const s = n.sample(pos);
+      if (Number.isFinite(s.x)) return foot ? {...s, x: foot[0], y: foot[1]} : s;
+    }
+    return {x: foot[0], y: foot[1], dx: 0, dy: 0, name: ""};
+  }
+  const heading = () => ({dx: Math.sin(yaw), dy: Math.cos(yaw)});
+  function rail(x, y) {
+    const n = nav();
+    return n ? n.nearest(x, y, heading()) : null;
+  }
+  function turnToPath() {
+    const s = at();
+    if (s.dx || s.dy) yaw = ang(s.dx, s.dy);
+    tilt = TILT;
+    ease = 0.45;
+  }
+
+  function place() {
+    const s = at();
+    state.x = s.x;
+    state.y = s.y;
     ctx.save();
+    if (s.name !== lastStreet) {
+      lastStreet = s.name;
+      ctx.emit("street", s.name);
+    }
   }
 
-  function place(x, y) {
-    camera.position.set(x, ctx.data.terrain.surface(x, y) + EYE_FT, -y);
-    state.x = x;
-    state.y = y;
-    ctx.save();
+  // ---------- jumps ----------
+
+  function look(h, t = 0) {
+    yaw = shownYaw = h * RAD;
+    tilt = shownTilt = t;
+    ease = 0;
   }
 
-  function goTo(x, y, heading) {
-    camera.rotation.y = (-heading * Math.PI) / 180;
-    pitch = 0;
-    camera.rotation.x = 0;
-    state.heading = heading;
-    walk = null;
-    place(x, y);
+  // Exactly here (an address with coordinates, the capture views, the hash).
+  function goTo(x, y, h) {
+    clearTurn();
+    setWalking(false);
+    foot = [x, y];
+    pos = rail(x, y);
+    look(h, TILT);
+    snapWanted = null;
+    // A place given by name (the default start, #medford-square) stands on its nearest street.
+    if (state.place) snapWanted = {x, y, h};
+    state.place = null;
+    if (snapWanted && nav()) snap();
+    place();
+    ctx.emit("moved");
+  }
+  function snap() {
+    const {x, y, h} = snapWanted;
+    snapWanted = null;
+    yaw = h * RAD;
+    const road = rail(x, y);
+    if (!road || road.dist > SNAP) return;
+    pos = road;
+    foot = null;
+    turnToPath();
+    shownYaw = yaw;
+    shownTilt = tilt;
+    ease = 0;
+    place();
+  }
+  ctx.on("layers", () => {
+    if (snapWanted) snap();
+    else if (foot) pos = rail(...foot);
+    wallsKey = "";
+    lastStreet = null;
+    place();
+  });
+
+  // A named place: stand on the nearest street, facing along it near the given heading.
+  function goPlace(x, y, h = 0) {
+    state.place = "named";
+    goTo(x, y, h);
+    state.place = null;
+  }
+  // A point on the map: the nearest street to it, facing along the way you were looking.
+  function goStreet(x, y) {
+    clearTurn();
+    setWalking(false);
+    const road = rail(x, y);
+    if (!road) return goTo(x, y, yaw / RAD);
+    pos = road;
+    foot = null;
+    turnToPath();
+    place();
+    ctx.emit("moved");
+  }
+  // An address: the nearest street, turned to face the parcel's label point.
+  function goAddress(x, y) {
+    clearTurn();
+    setWalking(false);
+    const n = nav();
+    const road = n ? n.nearest(x, y) : null;
+    if (!road || road.dist > SNAP) return goTo(x, y, yaw / RAD);
+    pos = road;
+    foot = null;
+    const s = at();
+    yaw = shownYaw = ang(x - s.x, y - s.y);
+    tilt = shownTilt = TILT;
+    ease = 0;
+    place();
+    ctx.emit("moved");
   }
 
-  const structures = (x, y) => ctx.get("buildings").near(x, y, 60);
-  const inside = (x, y) => !!blocked(x, y, 0, structures(x, y));
+  // ---------- Walk, steps and turns ----------
 
   function setWalking(on) {
-    const nav = ctx.data.nav;
-    if (!on || !nav) {
-      if (walk) ctx.emit("walking", false);
-      walk = null;
+    if (on && !nav()) return;
+    if (on && !pos) pos = rail(...(foot || [state.x, state.y]));
+    if (on && !pos) return;
+    if (on === auto) return;
+    auto = on;
+    ctx.emit("walking", on);
+  }
+  function setPace(p) {
+    pace = p;
+    const url = new URL(location.href);
+    if (p === 1) url.searchParams.delete("pace");
+    else url.searchParams.set("pace", p);
+    history.replaceState(null, "", url);
+    ctx.emit("pace", p);
+  }
+  function clearTurn() {
+    if (!pendingTurn) return;
+    pendingTurn = null;
+    ctx.emit("turn", null);
+  }
+  function notice(text) {
+    ctx.emit("notice", text);
+  }
+
+  // Along the street by feet (negative goes back). Walks back to the street first after roaming.
+  function step(feet) {
+    const n = nav();
+    if (!n) return;
+    if (!pos) pos = rail(...foot);
+    if (!pos) return;
+    const prev = at();
+    if (foot) {
+      const r = rejoin(wallsAt(...foot), foot, n.sample(pos), feet);
+      if (r.blocked) {
+        setWalking(false);
+        notice("A building is in the way. Walk round it with W A S D, or tap the map to go back to a street.");
+        return;
+      }
+      foot = r.foot;
+      feet = r.feet;
+    }
+    if (feet && pendingTurn) {
+      const r = followTurn(n, pos, feet, pendingTurn);
+      pos = r.pos;
+      pendingTurn = r.turn;
+      if (!pendingTurn) ctx.emit("turn", null);
+    } else if (feet) pos = n.advance(pos, feet);
+    const next = at();
+    if (Math.hypot(next.x - prev.x, next.y - prev.y) < 1e-4) {
+      setWalking(false);
+      if (!held.size) notice("End of this street. Turn round, or tap the map to choose another street.");
       return;
     }
-    const yaw = (state.heading * Math.PI) / 180;
-    const pos = nav.nearest(state.x, state.y, {dx: Math.sin(yaw), dy: Math.cos(yaw)});
-    if (!pos) return;
-    walk = {pos};
-    ctx.emit("walking", true);
+    if (!foot && (next.dx !== prev.dx || next.dy !== prev.dy) && (prev.dx || prev.dy)) {
+      yaw += wrap(ang(next.dx, next.dy) - ang(prev.dx, prev.dy));
+      ease = Math.max(ease, 0.35);
+    }
+    place();
+    ctx.emit("moved");
   }
+
+  // Free movement relative to the view, sliding along walls.
+  function roam(dir, feet) {
+    const from = foot || [at().x, at().y];
+    const next = wallsAt(...from).move(...from, dir[0] * feet, dir[1] * feet);
+    if (Math.hypot(next[0] - from[0], next[1] - from[1]) < 1e-4) return;
+    const n = nav();
+    if (n) {
+      const road = n.nearest(next[0], next[1], heading());
+      if (road && road.dist > FARTHEST && road.dist > n.nearest(...from).dist) return;
+      pos = road;
+    }
+    clearTurn();
+    foot = next;
+    place();
+    ctx.emit("moved");
+  }
+
+  const api = {
+    goTo, goStreet, goPlace, goAddress, setWalking, setPace,
+    walking: () => auto,
+    toggleWalk() {
+      if (!auto && pos && !foot) {
+        const s = at();
+        if (Math.cos(ang(s.dx, s.dy) - yaw) < Math.cos(1.1)) turnToPath();
+      }
+      setWalking(!auto);
+    },
+    stepBy(feet) {
+      setWalking(false);
+      step(feet);
+    },
+    reverse() {
+      clearTurn();
+      if (!pos) pos = rail(...(foot || [state.x, state.y]));
+      if (!pos) return;
+      pos = {...pos, dir: -pos.dir};
+      turnToPath();
+    },
+    lookAhead: turnToPath,
+    pace: () => pace,
+    nextPace: () => setPace(faster(pace === "stroll" ? 1 : pace)),
+    junctions() {
+      if (!pos) pos = rail(...(foot || [state.x, state.y]));
+      return pos && nav() ? nav().junctions(pos) : [];
+    },
+    chooseTurn(item) {
+      pendingTurn = item;
+      ctx.emit("turn", item);
+      turnToPath();
+      setWalking(true);
+    },
+    // Skip ahead to the chosen street's entry and walk on from there.
+    jumpTurn() {
+      if (!pendingTurn) return;
+      pos = pendingTurn.pos;
+      foot = null;
+      clearTurn();
+      turnToPath();
+      shownYaw = yaw;
+      place();
+      ctx.emit("moved");
+    },
+    clearTurn,
+    turn: () => pendingTurn,
+    street: () => at().name || "",
+    position: () => ({...at(), yaw, onStreet: !foot}),
+    inside: (x, y) => wallsAt(x, y).inside(x, y),
+    setCapture(on) {
+      captureOn = on;
+      if (!on && document.pointerLockElement === el) document.exitPointerLock();
+    },
+  };
+
+  // ---------- keys ----------
+
+  const typing = e => e.target.closest && e.target.closest("input, select, textarea, [contenteditable]");
+  addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === "Escape") {
+      setWalking(false);
+      clearTurn();
+      ctx.emit("escape");
+      return;
+    }
+    if (typing(e)) return;
+    if (e.code === "ShiftLeft" || e.code === "ShiftRight") held.add("Shift");
+    const k = KEYS[e.code];
+    if (k) {
+      e.preventDefault();
+      if (!e.repeat) {
+        held.add(k);
+        if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "q" && k !== "e") setWalking(false);
+      }
+    }
+    if (e.code === "Space" && (e.target === el || e.target === document.body)) {
+      e.preventDefault();
+      if (!e.repeat) api.toggleWalk();
+    }
+  });
+  addEventListener("keyup", e => {
+    held.delete(KEYS[e.code]);
+    if (e.code === "ShiftLeft" || e.code === "ShiftRight") held.delete("Shift");
+  });
+  addEventListener("blur", () => held.clear());
+
+  // ---------- pointer: drag to look, click to pick, pinch and wheel to step ----------
+
+  const touches = new Map();
+  let drag = null, pinch = null;
+  el.addEventListener("pointerdown", e => {
+    if (document.pointerLockElement === el) {
+      if (e.button === 0) {
+        setWalking(false);
+        ctx.emit("pick", {x: innerWidth / 2, y: innerHeight / 2});
+      }
+      return;
+    }
+    el.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      pinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      drag = null;
+      setWalking(false);
+      return;
+    }
+    if (captureOn && e.pointerType === "mouse" && e.button === 0 && el.requestPointerLock) {
+      el.requestPointerLock();
+    }
+    drag = {x: e.clientX, y: e.clientY, yaw, tilt, moved: false};
+  });
+  el.addEventListener("pointermove", e => {
+    if (document.pointerLockElement === el) {
+      yaw += e.movementX * 0.0015;
+      tilt = Math.min(1.32, Math.max(-1.05, tilt - e.movementY * 0.0015));
+      shownYaw = yaw;
+      shownTilt = tilt;
+      return;
+    }
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch !== null && touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const feet = Math.max(-12, Math.min(12, (d - pinch) * 0.12));
+      pinch = d;
+      if (feet) roam(bearing(new Set(["w"]), yaw), feet);
+      return;
+    }
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 5) drag.moved = true;
+    yaw = shownYaw = drag.yaw - dx * 0.005;
+    tilt = shownTilt = Math.min(1.32, Math.max(-1.05, drag.tilt + dy * 0.004));
+    ease = 0;
+  });
+  const up = e => {
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+    if (drag && !drag.moved && e.type === "pointerup") {
+      setWalking(false);
+      ctx.emit("pick", {x: e.clientX, y: e.clientY});
+    }
+    drag = null;
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+  el.addEventListener("wheel", e => {
+    e.preventDefault();
+    setWalking(false);
+    const feet = Math.max(-24, Math.min(24, -e.deltaY * 0.065));
+    roam(bearing(new Set(["w"]), yaw), feet);
+  }, {passive: false});
+
+  // ---------- each frame ----------
 
   function frame(dt) {
-    const run = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 4 : 1;
-    const f = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) + pad.f;
-    const s = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) + pad.s;
-    const t = (keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0) - (keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0) + pad.t;
-    if (t) {
-      camera.rotation.y += t * dt * 1.4;
-      headingFromCamera();
+    if (held.has("ArrowLeft") || held.has("q")) yaw -= 1.25 * dt;
+    if (held.has("ArrowRight") || held.has("e")) yaw += 1.25 * dt;
+    if (held.has("ArrowLeft") || held.has("q") || held.has("ArrowRight") || held.has("e")) shownYaw = yaw;
+    const dir = bearing(held, yaw);
+    if (dir) roam(dir, dt * walkRate({pace, light: ""}, 0) * (held.has("Shift") ? 3 : 1));
+    else if (auto) step(dt * walkRate({pace, light: ""}, 0));
+    // The view eases round corners and after a jump; dragging sets it at once.
+    const k = ease > 0 ? 1 - Math.exp(-dt / Math.max(0.05, ease / 3)) : 1;
+    shownYaw += wrap(yaw - shownYaw) * k;
+    shownTilt += (tilt - shownTilt) * k;
+    if (Math.abs(wrap(yaw - shownYaw)) < 1e-4 && Math.abs(tilt - shownTilt) < 1e-4) ease = 0;
+    const s = at();
+    camera.position.set(s.x, ctx.data.terrain.surface(s.x, s.y) + EYE_FT, -s.y);
+    camera.rotation.y = -shownYaw;
+    camera.rotation.x = shownTilt;
+    const h = ((yaw / RAD) % 360 + 360) % 360;
+    if (Math.abs(h - state.heading) > 0.05) {
+      state.heading = h;
+      ctx.save();
     }
-    if (walk && ctx.data.nav) {
-      // Street-following Walk at 7 ft/s (28 ft/s running), along the street graph.
-      const nav = ctx.data.nav;
-      walk.pos = nav.advance(walk.pos, 7 * run * dt);
-      const p = nav.sample(walk.pos);
-      if (Number.isFinite(p.x)) {
-        if (p.dx || p.dy) {
-          const want = Math.atan2(p.dx, p.dy), cur = (state.heading * Math.PI) / 180;
-          const d = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
-          camera.rotation.y = -(cur + d * Math.min(1, dt * 3));
-          headingFromCamera();
-        }
-        place(p.x, p.y);
-        ctx.emit("moved");
-      }
-    } else if (f || s) {
-      const speed = 7 * run * dt, yaw = camera.rotation.y;
-      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-      const dx = (fx * f - fz * s) * speed, dy = -(fz * f + fx * s) * speed;
-      const x = camera.position.x, y = -camera.position.z;
-      const [nx, ny] = step(x, y, dx, dy, 1, structures(x, y));
-      place(nx, ny);
-      ctx.emit("moved");
-    }
-    camera.position.y = ctx.data.terrain.surface(camera.position.x, -camera.position.z) + EYE_FT;
   }
 
-  return {goTo, frame, inside, walking: () => !!walk, setWalking};
+  return {frame, ...api};
 }

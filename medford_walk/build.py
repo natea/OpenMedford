@@ -177,6 +177,9 @@ def assemble(city_on=True):
 
 def write(files):
     old = {p.relative_to(OUT).as_posix() for p in OUT.rglob("*") if p.is_file() and p.name != "README.md"}
+    # --- gauntlet pieces (walk-feel): leave data/medford/walk/<piece>/ folders to their own builders.
+    old = {n for n in old if "/" not in n or n.startswith("tiles/")}
+    # --- end gauntlet pieces
     for name, data in files.items():
         path = OUT / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -214,6 +217,9 @@ def main(argv=None):
         files = assemble(city_on=manifest["city"] is not None)
         bad = [n for n, d in files.items() if not (OUT / n).is_file() or (OUT / n).read_bytes() != d]
         extra = {p.relative_to(OUT).as_posix() for p in OUT.rglob("*") if p.is_file() and p.name != "README.md"}
+        # --- gauntlet pieces (walk-feel): data/medford/walk/<piece>/ folders have their own builder and check.
+        extra = {n for n in extra if "/" not in n or n.startswith("tiles/")}
+        # --- end gauntlet pieces
         bad += sorted(extra - set(files))
         if bad:
             raise SystemExit(f"FAIL data/medford/walk/ differs from a rebuild: {', '.join(bad[:8])}"

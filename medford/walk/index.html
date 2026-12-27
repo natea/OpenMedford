@@ -6,39 +6,77 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=9046e6263233"></script>
+<script defer src="app.js?v=4c50e11d8167"></script>
 </head>
 <body data-mode="illustrated">
-<canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look, W A S D or the arrow keys to walk, click a structure or the ground to read its record."></canvas>
+<canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
+<div id="backdrop" aria-hidden="true"></div>
 <header class="bar">
-  <a class="back" href="../index.html">← Medford</a>
-  <h1>Medford Walk</h1>
-  <select id="place" aria-label="Go to a place"></select>
-  <button id="walk" type="button" aria-pressed="false" title="Follow the street: the walker moves along the mapped street and takes the straightest way at each junction">Walk</button>
-  <button id="mode" type="button" aria-pressed="false" title="Geometry mode draws only what the records give">Geometry only: off</button>
-  <label id="city-label" class="switch"><input id="city" type="checkbox" checked> City of Medford layers</label>
+  <div class="card" id="searchbox">
+    <a class="back" href="../index.html" title="Back to the Medford atlas">← Medford</a><input id="search" type="search" placeholder="Search a street, place or address" aria-label="Search a street, place or address" autocomplete="off" spellcheck="false">
+    <div id="results" role="listbox" aria-label="Search results"></div>
+  </div>
+  <details id="views">
+    <summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg>Places</summary>
+    <nav class="card" id="destinations" aria-label="Medford places">
+      <div id="placeList"></div>
+      <select id="place" aria-label="Go to a place"></select>
+    </nav>
+  </details>
+  <div id="toolbar">
+    <div class="card" id="style" role="group" aria-label="Drawing">
+      <button id="art" type="button" class="on" aria-pressed="true" title="Illustrated: sky, light, surfaces, kerbs, walls, windows and trees drawn as illustration around the records">Illustrated</button><button id="mode" type="button" aria-pressed="false" title="Geometry: only what the records give, in neutral source colours">Geometry</button>
+    </div>
+    <details id="display">
+      <summary>Display</summary>
+      <div id="displayPanel" class="card">
+        <p id="illustration">Illustrated: the sky, light, surfaces, street widths, kerbs, wall colours, windows, posts and trees are illustration, not records. Choose Geometry to see the records alone.</p>
+        <label id="city-label"><input id="city" type="checkbox" checked> City of Medford layers</label>
+        <label><input id="stroll" type="checkbox"> Stroll at walking pace</label>
+        <label><input id="capture" type="checkbox"> Capture mouse on click (Esc to exit)</label>
+        <div id="displaySwitches"></div>
+        <details id="legend" class="legend">
+          <summary>Legend and sources</summary>
+          <ul id="legend-list"></ul>
+          <p class="small">Structures are drawn from MassGIS outlines. A height comes from the City of Medford GIS <code>HEIGHT</code> field and is shown only where the City set is on. A street or path that is not drawn is not mapped, which says nothing about the ground. Tree markers are City inventory records, not proof a tree stands. Transit lines and stations are approximate. Addresses are MassGIS parcel label points. <a href="README.md">How this view is built</a>.</p>
+        </details>
+        <p id="sources" class="small"></p>
+        <p id="status" class="small"></p>
+      </div>
+    </details>
+  </div>
 </header>
-<p id="loading" class="loading">Loading Medford…</p>
-<p id="illustration" class="illustration">Illustrated: the sky, light, surfaces, street widths, kerbs, wall colours, windows, posts and trees are illustration, not records. Turn on Geometry only to see the records alone.</p>
+<div id="notice" role="status" hidden></div>
 <section id="info" class="card" hidden aria-live="polite"></section>
-<details id="legend" class="legend">
-  <summary>Legend and sources</summary>
-  <ul id="legend-list"></ul>
-  <p class="small">Structures are boxes from MassGIS outlines. A height comes from the City of Medford GIS <code>HEIGHT</code> field and is shown only where the City set is on. A street or path that is not drawn is not mapped, which says nothing about the ground. Tree markers are City inventory records, not proof a tree stands. Transit lines and stations are approximate. <a href="README.md">How this view is built</a>.</p>
-</details>
-<figure class="overview"><canvas id="overview" role="img" aria-label="Overview map: your position and heading over the Medford town line"></canvas><figcaption>Town line: OpenStreetMap</figcaption></figure>
-<div class="pad" aria-label="Walk controls">
-  <button type="button" data-pad="t:1" aria-label="Turn left">⟲</button>
-  <button type="button" data-pad="f:1" aria-label="Walk forward">▲</button>
-  <button type="button" data-pad="t:-1" aria-label="Turn right">⟳</button>
-  <button type="button" data-pad="s:-1" aria-label="Step left">◀</button>
-  <button type="button" data-pad="f:-1" aria-label="Walk back">▼</button>
-  <button type="button" data-pad="s:1" aria-label="Step right">▶</button>
+<div id="map" class="card" title="Tap the map to go to the nearest street there">
+  <canvas id="overview" role="img" aria-label="Map of the streets around you, north up, with your heading"></canvas>
+</div>
+<div id="nav">
+  <div class="card">
+    <button id="reverse" type="button" title="Turn round" aria-label="Turn round">↶</button><button id="prev" type="button" title="Step back" aria-label="Step back">−</button>
+    <button id="walk" type="button" aria-pressed="false" title="Follow the street (Space)">▶&nbsp; Walk</button><button id="next" type="button" title="Step ahead" aria-label="Step ahead">+</button><button id="center" type="button" title="Look along the street" aria-label="Look along the street">◎</button>
+    <button id="faster" type="button" title="Walk faster · 2×">Faster · 1×</button>
+  </div>
+</div>
+<div id="junction">
+  <div id="turns" class="card" role="group" aria-label="Choose a street" hidden></div>
+  <div id="turnPlan" class="card" hidden>
+    <span id="direction"></span>
+    <button id="goNow" type="button" class="pine" title="Skip ahead to this junction">Go now</button><button id="cancelTurn" type="button">Cancel</button>
+  </div>
+  <div class="card"><button id="nextTurn" type="button" aria-expanded="false" aria-controls="turns"><span aria-hidden="true">↱</span> Turn</button></div>
 </div>
 <footer class="foot">
+  <p id="illusNote">Illustrated view · sky, surfaces, kerbs, walls, windows and trees are not records</p>
   <p id="credits"></p>
-  <p id="status" class="small"></p>
-  <p class="small">An independent open-records project. Not produced or endorsed by the City of Medford or MassGIS. Parcel lines are for planning, not legal or surveyed boundaries.</p>
 </footer>
+<div id="cover">
+  <section>
+    <strong>Medford Walk</strong>
+    <p id="loading">Loading Medford…</p>
+    <p id="coverPlace"></p>
+    <a href="../index.html">Back to the Medford atlas</a>
+  </section>
+</div>
 </body>
 </html>

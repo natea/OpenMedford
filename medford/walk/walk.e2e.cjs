@@ -70,7 +70,7 @@ async function check(browser, phone) {
   await shot("geometry");
 
   // The toggle switches back and keeps the camera.
-  await page.locator("#mode").click();
+  await page.locator("#art").click();
   await settle(page);
   assert.match(page.url(), /#-1398\.3,-325\.6,90$/);
   assert.doesNotMatch(page.url(), /mode=geometry/);
@@ -83,24 +83,29 @@ async function check(browser, phone) {
   const links = await page.locator("#info a").evaluateAll(as => as.map(a => a.getAttribute("href")));
   assert.ok(links.some(h => /^\.\.\/map\/#(struct|lot)=/.test(h)), "links the parcel map selection");
 
-  // The City switch removes every City layer and its notice.
+  // The City switch (in Display) removes every City layer and its notice.
+  await page.locator("#display > summary").click();
   await page.locator("#city").click();
   await settle(page);
   assert.doesNotMatch(await page.locator("#credits").innerText(), /reuse terms unconfirmed/);
   assert.match(page.url(), /city=0/);
   await page.locator("#city").click();
   await settle(page);
+  await page.locator("#display > summary").click();
 
-  // The place menu moves the camera.
+  // The place menu moves the camera to the nearest street at the place.
+  await page.locator("#views > summary").click();
   await page.selectOption("#place", "west-medford");
   await settle(page);
-  assert.match(page.url(), /#-7627\.1,829\.6,0$/);
+  const [px, py] = page.url().split("#")[1].split(",").map(Number);
+  assert.ok(Math.hypot(px + 7627.1, py - 829.6) < 300, "West Medford, on its nearest street");
   await shot("west-medford");
   await page.goto(base + "?mode=geometry#-7627.1,829.6,0");
   await settle(page);
   await shot("west-medford-geometry");
   await page.goto(base + VIEW);
   await settle(page);
+  await page.locator("#views > summary").click();
   await page.selectOption("#place", "medford-square");
   await settle(page);
 
@@ -129,6 +134,7 @@ async function check(browser, phone) {
   assert.ok(hit.moved > 1 && hit.toCentre < hit.start, "the walker moved toward the wall");
   assert.ok(hit.ground < 0.01, "the walker stays on the terrain");
   assert.ok(await page.locator("#overview").isVisible(), "the overview map shows");
+  await page.locator("#views > summary").click();
   await page.selectOption("#place", "medford-square");
   await settle(page);
 
