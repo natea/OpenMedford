@@ -52,7 +52,7 @@ The refactor touches shared scripts, so it runs as a single lane. Stages 1, 3 an
 Pinned in `requirements.txt`. A test compares projected sample points with the MassGIS service's own EPSG 2249 output and fails above 0.01 ft. Alternative considered: hand-written Lambert conformal conic maths to keep dependencies at three. Rejected as needless risk in measurement code.
 
 **8. Heights are labelled by what they measure.**
-Cambridge's `TOP_GL` is the highest mapped point. MassGIS offers an average roof height from LiDAR in its download (to be confirmed in Stage 1). Medford records carry `height_ft`, `height_basis` and `height_source_date`, and a missing height stays null and draws flat. Shadow and envelope tools stay off for Medford until Stage 5.
+Cambridge's `TOP_GL` is the highest mapped point. The Stage 1 audit found that MassGIS Building Structures has no height or roof field for Medford in the download, the hosted layer or the statewide geodatabase, and that MassGIS publishes no separate building height product (`docs/medford/audit/buildings.md`). Medford heights therefore start null. Medford records carry `height_ft`, `height_basis` and `height_source_date`, and a missing height stays null and draws flat. Shadow and envelope tools stay off for Medford until Stage 5.
 
 **9. Identity.**
 Footprints are identified by snapshot plus row, as today, with MassGIS `STRUCT_ID` kept as text. Parcels use the MassGIS `LOC_ID`, kept as text. Cross-edition identity remains an open problem, as upstream states.
