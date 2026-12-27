@@ -36,6 +36,9 @@ def main():
     # the rebuild check skips without the build libraries; --viewer adds the bundle and scene tests.
     run(python, "-m", "medford_walk.check")
     run(python, "-m", "medford_walk.build", "--check")
+    # --- gauntlet pieces (walk-feel): the Walk search address list matches its builder.
+    run(python, "-m", "medford_walk.feel", "--check")
+    # --- end gauntlet pieces
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")

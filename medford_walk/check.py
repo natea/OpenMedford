@@ -61,6 +61,9 @@ def check(out=OUT, expect_city=None):
         fail("manifest schema or tile size differs from medford_walk")
     listed = {t["file"] for t in m["tiles"]}
     on_disk = {p.relative_to(out).as_posix() for p in Path(out).rglob("*.json.gz")}
+    # --- gauntlet pieces (walk-feel): data/medford/walk/<piece>/ folders are checked by their own builders.
+    on_disk = {n for n in on_disk if "/" not in n or n.startswith("tiles/")}
+    # --- end gauntlet pieces
     if on_disk - listed:
         fail(f"tile files not in the manifest: {sorted(on_disk - listed)[:5]}")
 

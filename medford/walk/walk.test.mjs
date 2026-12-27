@@ -260,3 +260,50 @@ test("the walker cannot pass into a structure and slides along its wall", () => 
   const [ix, iy] = step(cx, cy, 3, 0, 1, [rec]);
   assert.deepEqual([ix, iy], [cx + 3, cy], "a walker who starts inside may walk out");
 });
+
+// --- walk-feel (controls, movement and feel): wall sliding, street search ---
+const {footprintsOf} = await import("./src/movement.mjs");
+const {createWalls} = await import(pathToFileURL(resolve(root, "viewer/roam.mjs")));
+const {norm, rank, streetIndex} = await import("./src/search.mjs");
+
+test("the walker slides along a slanted wall and never ends inside", () => {
+  // A 40 ft square turned 45 degrees, centred on the origin, in tenths of a foot.
+  const ring = [0, 283, 283, 0, 0, -283, -283, 0];
+  const walls = createWalls(footprintsOf([[1, "s1", "2011", "test", "ROOFPRINT", [[ring]]]]));
+  assert.ok(walls.inside(0, 0) && !walls.inside(40, 0));
+  // Walk north into the south-west face from below and to the left: the wall turns it east.
+  let [x, y] = [-14, -30];
+  for (let k = 0; k < 60; k++) {
+    [x, y] = walls.move(x, y, 0, 0.5);
+    assert.ok(!walls.inside(x, y), "never inside");
+  }
+  assert.ok(y > -26, "came up to the wall");
+  assert.ok(x < -16, "slid along the face instead of stopping dead");
+  // Starting inside, the walker may walk out.
+  assert.deepEqual(walls.move(0, 0, 30, 0).map(Math.round), [30, 0]);
+});
+
+test("search finds a street once, places, and ranks a prefix first", () => {
+  const paths = [["Salem Street", [0, 0, 1000, 0, 2000, 0], 1, 1, 2], ["Salem Street", [2000, 0, 2500, 0], 1, 2, 3],
+    ["Salem Street Circle", [0, 0, 0, 500], 0, 1, 4], ["Forest Street", [0, 0, 0, -3000], 1, 1, 5]];
+  const streets = streetIndex(paths);
+  assert.equal(streets.filter(s => s.name === "Salem Street").length, 1);
+  const salem = streets.find(s => s.name === "Salem Street");
+  assert.deepEqual([salem.x, salem.y], [100, 0], "the middle of its longest piece, in feet");
+  assert.equal(norm("Salem Street"), norm("SALEM ST"));
+  assert.deepEqual(rank(streets, norm("salem st"), 5).map(s => s.name), ["Salem Street", "Salem Street Circle"]);
+  assert.deepEqual(rank(streets, norm("for"), 5).map(s => s.name), ["Forest Street"]);
+});
+
+test("the address list holds parcel addresses and label points only", () => {
+  const path = resolve(root, "data/medford/walk/feel/addresses.json.gz");
+  const d = JSON.parse(gunzipSync(readFileSync(path)).toString());
+  assert.ok(d.addresses.length > 10000);
+  for (const a of d.addresses.slice(0, 500)) {
+    assert.equal(a.length, 4, "address, east, north, LOC_ID: nothing else");
+    assert.match(a[0], /^\d/);
+    assert.ok(Number.isInteger(a[1]) && Number.isInteger(a[2]));
+    assert.match(a[3], /^[FM]_\d+_\d+/);
+  }
+});
+// --- end walk-feel ---
