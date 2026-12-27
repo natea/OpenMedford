@@ -124,6 +124,14 @@ class Transit:
 
 
 @dataclass(frozen=True)
+class Meshes:
+    """The published 3D building model tiles walk/make_meshes.py registers to footprints."""
+    template: str                 # archive URL with {} for the tile id
+    obj_origin: tuple[int, int]   # east, north that OBJ vertex coordinates are relative to, grid units
+    tiles: tuple[str, ...]        # tile ids, digests pinned in walk/mesh_sources.json
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     title: str
@@ -136,8 +144,10 @@ class Profile:
     addresses: Addresses | None = None
     register: Register | None = None
     scene_lot: str | None = None         # parcel loc_id that layers.scene exports by default
+    scene_copyright: str = ""            # glTF asset copyright line in layers.scene tiles
     terrain: Terrain | None = None
     transit: Transit | None = None
+    meshes: Meshes | None = None
     walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
     traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
 

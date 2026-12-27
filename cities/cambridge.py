@@ -3,7 +3,7 @@
 Every value here was moved unchanged from the build scripts. Do not edit one without
 rebuilding and reviewing the outputs that depend on it.
 """
-from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry, Terrain, Transit, Boundary
+from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry, Terrain, Transit, Boundary, Meshes
 
 GIS = "https://www.cambridgema.gov/gis/gisdatadictionary/"
 DOWNLOAD = "https://gis.cambridgema.gov/download/shp/"
@@ -108,6 +108,7 @@ PROFILE = Profile(
         models=13567,
     ),
     scene_lot="F_766939_2960510",  # 112 Berkshire St
+    scene_copyright="Source geometry: City of Cambridge, Massachusetts. See index.json.",
     terrain=Terrain(
         project="MA_CentralEastern_2021_B21",
         acquired=("2021-03-20", "2021-04-24"),
@@ -127,6 +128,11 @@ PROFILE = Profile(
             commit="9a0a1c731dccf2e916142cac045397c12e2c3d77", commit_date="2020-06-15",
             publisher="City of Cambridge GIS", license="PDDL 1.0",
         ),
+    ),
+    meshes=Meshes(
+        template="https://cambmagisdata.blob.core.windows.net/camb3d/Camb3D_{}_2023_Bulding_Models_OBJ.zip",
+        obj_origin=(731100, 2902900),
+        tiles=tuple(sorted("C-1 C-2 C-3 D-1 D-2 D-3 E-1 E-2 E-3 E-4 F-2 F-3 F-4 G-3 G-4 H-3".split())),
     ),
     # The two Carleton studies drawn at the Kendall station.
     walk_studies=(18211, 18213),

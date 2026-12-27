@@ -157,7 +157,7 @@ class Region:
         frame = {"tile": [i, j], "offset_m": [ox, 0, oz], "axes": ["east", "up", "south"],
                  "crs": CITY.grid.crs, "origin_ft": [CITY.grid.origin[0] + ox/FOOT, CITY.grid.origin[1] - oz/FOOT],
                  "ground": "level, no measured elevation"}
-        scene = Scene(frame)
+        scene = Scene(frame, CITY.scene_copyright)
         bounds = geo.box(ox-STEP/2, oz-STEP/2, ox+STEP/2, oz+STEP/2)
         local = lambda p: translate(p, -ox, -oz)
 

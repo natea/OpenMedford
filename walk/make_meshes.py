@@ -3,18 +3,28 @@
 Run after buildings.py. Built with Python 3.13, NumPy 2.5.5 and Shapely 2.1.2.
 Supply --buildings to use a buildings.json outside the repository root.
 """
-import argparse, collections, csv, hashlib, io, json, math, struct, urllib.request, zipfile
+import argparse, collections, csv, hashlib, io, json, math, struct, sys, urllib.request, zipfile
 from pathlib import Path
 import numpy as np
 import shapely as sh
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.errors import GEOSException
 
-ORIGIN = (761000, 2963000)
-OBJ_ORIGIN = (731100, 2902900)
-TEMPLATE = "https://cambmagisdata.blob.core.windows.net/camb3d/Camb3D_{}_2023_Bulding_Models_OBJ.zip"
 ROOT = Path(__file__).resolve().parent
-TILES = sorted("C-1 C-2 C-3 D-1 D-2 D-3 E-1 E-2 E-3 E-4 F-2 F-3 F-4 G-3 G-4 H-3".split())
+sys.path.insert(0, str(ROOT.parent))
+import cities  # noqa: E402
+
+
+def use(city):
+    """Point the module at one city's grid origin and 3D model tiles."""
+    global ORIGIN, OBJ_ORIGIN, TEMPLATE, TILES
+    if city.meshes is None:
+        raise SystemExit(f"No 3D model tiles in the {city.name} profile.")
+    ORIGIN, OBJ_ORIGIN = city.grid.origin, city.meshes.obj_origin
+    TEMPLATE, TILES = city.meshes.template, list(city.meshes.tiles)
+
+
+use(cities.load())
 
 
 def digest(path):
@@ -179,7 +189,9 @@ def main():
     parser.add_argument('--buildings',type=Path,default=ROOT.parent/'buildings.json')
     parser.add_argument('--output',type=Path,default=ROOT/'tiles')
     parser.add_argument('--cache',type=Path,default=ROOT.parent/'vendor/mesh-cache')
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
     pins = json.loads((ROOT/'mesh_sources.json').read_text())
     if digest(args.buildings) != pins['buildings_sha256']:
         raise ValueError('Unexpected buildings.json version. Verify footprint date and row mapping.')
