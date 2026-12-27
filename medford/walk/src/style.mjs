@@ -109,7 +109,13 @@ const ILLUSTRATED = {
   },
   illustrations: ["sky and clouds", "sunlight and shadows", "ground colour", "surface colours and textures", "street widths",
     "kerb lines and height", "paint line width", "wall colours", "roof edge band", "window rhythm", "signal posts",
-    "tree canopies"],
+    "tree canopies",
+    // --- street life (src/life-streets.mjs LIFE_ILLUSTRATIONS; added by the street life builder) ---
+    "signal mast arms, heads and phases at mapped OpenStreetMap signals", "street lamps and utility poles (Medford maps none)",
+    "street-name blades (names from OpenStreetMap)", "parked and moving vehicles", "people on the sidewalks",
+    "bus stop poles at MBTA stop points", "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
+    // --- end street life ---
+  ],
   fog: [700, 2000],
   light: {hemi: 1.9, sun: 2.2},
 };
