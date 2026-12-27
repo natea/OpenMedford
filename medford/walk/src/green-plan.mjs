@@ -232,11 +232,35 @@ export function segmentGrid(paths) {
       const len = Math.hypot(bx - ax, by - ay);
       if (len < 1) continue;
       reach = Math.max(reach, len / 2);
-      segs.push({x: (ax + bx) / 2, y: (ay + by) / 2, ax, ay, bx, by, len});
+      segs.push({x: (ax + bx) / 2, y: (ay + by) / 2, ax, ay, bx, by, len, major: !!p[2]});
     }
   }
   return {grid: gridOf(segs), reach};
 }
+/**
+ * Where to stand the trunk of a lidar crown whose top is over a street: a crown that overhangs the
+ * carriageway or the sidewalk grows from behind it, so the trunk is set back from the nearest street
+ * centre line to the road's half width plus 11 ft (a sidewalk and a little more), straight out from the
+ * line. Half widths are those the Walk draws: 22 ft for a major street, 13 ft for the rest
+ * (illustration, as the roads are). Returns [x, y] for the trunk, or null when the top is clear.
+ */
+export function standOff(sg, x, y) {
+  let best = null;
+  for (const s of around(sg.grid, x, y, 40 + sg.reach)) {
+    const dx = s.bx - s.ax, dy = s.by - s.ay;
+    const u = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / (s.len * s.len)));
+    const fx = s.ax + u * dx, fy = s.ay + u * dy, d = Math.hypot(x - fx, y - fy);
+    const need = (s.major ? 22 : 13) + 11;
+    if (d < need && (!best || need - d > best.push)) best = {push: need - d, fx, fy, d, ux: dx / s.len, uy: dy / s.len, need};
+  }
+  if (!best) return null;
+  // Straight out from the line; a top right on the line goes to its left.
+  let nx = x - best.fx, ny = y - best.fy;
+  if (best.d < 0.01) [nx, ny] = [-best.uy, best.ux];
+  const n = Math.hypot(nx, ny);
+  return [best.fx + (nx / n) * best.need, best.fy + (ny / n) * best.need];
+}
+
 /** The direction [ux, uy] of the street segment nearest (x, y) within r feet, or null. */
 export function nearestSegment(sg, x, y, r) {
   let best = null, bd = r;
@@ -311,3 +335,180 @@ export function treePits(trees, walks, walkGrid, streets = null) {
   }
   return out;
 }
+
+// ---------- lidar crowns (round 2) ----------
+
+/** Rows of data/medford/walk/green/canopy.json.gz in feet: {x, y, h, w, city}. */
+export function canopyRows(doc) {
+  if (!doc || !Array.isArray(doc.rows)) return [];
+  return doc.rows.map(([e, n, h, w, city]) => ({x: e / 10, y: n / 10, h: h / 10, w: w / 10, city}));
+}
+
+/**
+ * The illustrative habit of a lidar crown, which carries no species: a crown much narrower than it is
+ * tall is drawn as a spire, the rest as one of three broadleaf habits chosen by position (so a crown
+ * keeps its habit as the walker comes and goes).
+ */
+export function lidarForm(c) {
+  if (c.w < 0.42 * c.h) return "spire";
+  return ["", "rounded", "spreading", "", "vase"][Math.floor(hash2(c.x, c.y) * 5)];
+}
+/** Illustrative trunk diameter (in) for a lidar crown: about half the crown width in feet. */
+export function lidarDbh(c) {
+  return Math.round(Math.min(30, Math.max(5, 0.45 * c.w)));
+}
+
+/**
+ * Join the lidar crowns to the City tree table. A crown linked to a City tree (by OBJECTID) gives that
+ * tree its height and crown width, if the City's trunk is large enough to make the match plausible
+ * (6 in or more, or not recorded); the tallest linked crown wins. Unlinked crowns, and every crown when
+ * the City layers are off (no table), become entries of their own with lidar: true. Mutates and extends
+ * `table`; returns the number of lidar entries added.
+ */
+export function joinCanopy(table, rows) {
+  const byId = new Map();
+  for (const t of table) if (t.id != null) byId.set(t.id, t);
+  let added = 0;
+  for (let k = 0; k < rows.length; k++) {
+    const c = rows[k], t = c.city ? byId.get(c.city) : null;
+    if (t) {
+      if ((t.dbh === 0 || t.dbh >= 6) && !(t.h >= c.h)) Object.assign(t, {h: c.h, w: c.w, lidar: k});
+      continue;
+    }
+    table.push({x: c.x, y: c.y, dbh: lidarDbh(c), form: lidarForm(c), h: c.h, w: c.w, lidar: k, lidarOnly: true, i: table.length});
+    added++;
+  }
+  return added;
+}
+
+/** Crown base (ft) the Walk draws for a tree of height h and habit form: illustration, street pruned. */
+export function crownBase(h, form) {
+  const ratio = form === "cone" ? 0.1 : form === "spire" || form === "compact" ? 0.2 : 0.26;
+  return Math.min(13, Math.max(4.5, ratio * h), h - 4);
+}
+
+/**
+ * Fit each generated tree to its size. Every vertex of a record's faces (wood and leaves) is first
+ * scaled about the trunk by `s` (youngScale, which keeps the recorded trunk diameter), then the tree is
+ * re-proportioned: the bare stem below the generated crown (14.5 ft and more in viewer/green.js) is
+ * shortened to crownBase, the crown is stretched up to the target height, and the crown (not the lower
+ * trunk) is widened or narrowed to the target width. Targets come from place(record):
+ * {x, z, y, s, h?, w?, form}. With h and w (a lidar crown) they are the record; without them the height
+ * stays the generated one and a young tree's crown is kept fuller than its scale. Vertices outside any
+ * range rise by under(x, z). Returns Map record -> {base, h, w} as drawn.
+ */
+const NO_SHIFT = [0, 0];
+export function fit(batches, place, under) {
+  const leaves = batches.leaves, out = new Map();
+  if (!leaves) return out;
+  // Per record: the generated crown's lowest and highest leaf, its widest reach from the trunk, and
+  // its leaf cards (five consecutive vertices each): how far their centres reach and how big they are.
+  const sizes = new Map();
+  const r = leaves.ranges || [], P = leaves.pos;
+  for (let k = 0; k < r.length; k += 3) {
+    const rec = r[k + 2], p = place(rec);
+    let lo = Infinity, hi = -Infinity, far = 0, v0 = Infinity, v1 = -1;
+    for (let f = r[k] * 3; f < r[k + 1] * 3; f++) {
+      const v = leaves.ix[f], y = P[3 * v + 1];
+      if (y < lo) lo = y;
+      if (y > hi) hi = y;
+      const d = (P[3 * v] - p.x) ** 2 + (P[3 * v + 2] - p.z) ** 2;
+      if (d > far) far = d;
+      if (v < v0) v0 = v;
+      if (v > v1) v1 = v;
+    }
+    let rc = 0, hc = 0, n = 0;
+    for (let c = v0; c + 4 <= v1; c += 5, n++) {
+      let cx = 0, cz = 0;
+      for (let i = c; i < c + 4; i++) { cx += P[3 * i] / 4; cz += P[3 * i + 2] / 4; }
+      rc = Math.max(rc, Math.hypot(cx - p.x, cz - p.z));
+      let e = 0;
+      for (let i = c; i < c + 4; i++) e = Math.max(e, Math.hypot(P[3 * i] - cx, P[3 * i + 2] - cz));
+      hc += e;
+    }
+    hc = n ? hc / n : 0;
+    const s = p.s || 1, b = Math.max(2, lo * s), T = hi * s, R = Math.max(1, Math.sqrt(far) * s);
+    const H = p.h > 0 ? p.h : T;
+    const W = p.w > 0 ? p.w : 2 * R * (s < 1 ? Math.sqrt(s) / s : 1);
+    const B = crownBase(H, p.form), up = (H - B) / Math.max(1, T - b);
+    // Card centres spread by kx and cards scaled by cf, so that centres plus card reach the width.
+    let kx = Math.min(2.6, Math.max(0.3, W / 2 / R)), cf = s;
+    for (let it = 0; it < 3; it++) {
+      cf = s * Math.min(1.9, Math.max(0.55, Math.sqrt(kx * up))) * (p.h > 0 ? 1.12 : 1);
+      kx = Math.min(2.6, Math.max(0.3, (W / 2 - cf * hc) / Math.max(1, rc * s)));
+    }
+    sizes.set(rec, {p, s, b, T, B, H, kx, up, cf});
+    out.set(rec, {base: B, h: H, w: 2 * (kx * rc * s + cf * hc)});
+  }
+  // A trunk set back from a street (standOff) leans toward its recorded crown: the lean grows from
+  // nothing at the ground to all of it a third of the way up the crown.
+  const map = (z, X, Y, Z, out3) => {
+    const {p, s, b, B, H, kx, up} = z, y = Y * s;
+    const g = y <= 0.5 * b ? 1 : y >= b ? kx : 1 + ((kx - 1) * (y - 0.5 * b)) / (0.5 * b);
+    const y2 = y <= b ? (y * B) / b : B + (y - b) * up;
+    const t = p.lean ? Math.min(1, Math.max(0, y2 / (B + 0.33 * (H - B)))) : 0;
+    const e = t * t * (3 - 2 * t), sh = p.shift || NO_SHIFT;
+    out3[0] = p.x + sh[0] + (X - p.x) * s * g + (p.lean ? p.lean[0] * e : 0);
+    out3[1] = y2 + p.y;
+    out3[2] = p.z + sh[1] + (Z - p.z) * s * g + (p.lean ? p.lean[1] * e : 0);
+  };
+  const o3 = [0, 0, 0];
+  // Wood: every vertex through the map.
+  if (batches.wood) {
+    const W = batches.wood, done = new Uint8Array(W.pos.length / 3), Q = W.pos, rr = W.ranges || [];
+    for (let k = 0; k < rr.length; k += 3) {
+      const z = sizes.get(rr[k + 2]);
+      if (!z) continue;
+      for (let f = rr[k] * 3; f < rr[k + 1] * 3; f++) {
+        const v = W.ix[f];
+        if (done[v]) continue;
+        done[v] = 1;
+        map(z, Q[3 * v], Q[3 * v + 1], Q[3 * v + 2], o3);
+        Q[3 * v] = o3[0]; Q[3 * v + 1] = o3[1]; Q[3 * v + 2] = o3[2];
+      }
+    }
+    for (let v = 0; v < done.length; v++) if (!done[v]) Q[3 * v + 1] += under(Q[3 * v], Q[3 * v + 2]);
+  }
+  // Leaves: viewer/green.js writes each leaf card as five consecutive vertices (four corners and a
+  // raised middle). A card's centre goes through the map; the card itself is scaled evenly, a little
+  // larger where the crown was stretched, so a widened crown stays full instead of thinning out.
+  const Q = leaves.pos, done = new Uint8Array(Q.length / 3);
+  for (let k = 0; k < r.length; k += 3) {
+    const z = sizes.get(r[k + 2]);
+    if (!z) continue;
+    let v0 = Infinity, v1 = -1;
+    for (let f = r[k] * 3; f < r[k + 1] * 3; f++) {
+      const v = leaves.ix[f];
+      if (v < v0) v0 = v;
+      if (v > v1) v1 = v;
+    }
+    const cf = z.cf;
+    for (let c = v0; c + 4 <= v1; c += 5) {
+      let cx = 0, cy = 0, cz = 0;
+      for (let i = c; i < c + 4; i++) { cx += Q[3 * i]; cy += Q[3 * i + 1]; cz += Q[3 * i + 2]; }
+      cx /= 4; cy /= 4; cz /= 4;
+      map(z, cx, cy, cz, o3);
+      for (let i = c; i < c + 5; i++) {
+        Q[3 * i] = o3[0] + (Q[3 * i] - cx) * cf;
+        Q[3 * i + 1] = o3[1] + (Q[3 * i + 1] - cy) * cf;
+        Q[3 * i + 2] = o3[2] + (Q[3 * i + 2] - cz) * cf;
+        done[i] = 1;
+      }
+    }
+  }
+  for (let v = 0; v < done.length; v++) if (!done[v]) Q[3 * v + 1] += under(Q[3 * v], Q[3 * v + 2]);
+  return out;
+}
+
+/**
+ * Trees beyond the drawn crowns, out to `to` ft, for the cheap far canopy: nearest first, at most
+ * `max`, skipping the records in `drawn` (a Set of table indices).
+ */
+export function farTrees(grid, x, y, to, max, drawn) {
+  const list = around(grid, x, y, to).filter(t => !drawn.has(t.i));
+  const d = t => (t.x - x) ** 2 + (t.y - y) ** 2;
+  list.sort((a, b) => d(a) - d(b));
+  return list.slice(0, max);
+}
+/** Far canopy reach (ft) and count. */
+export const FAR = {desktop: {to: 1500, max: 4000}, phone: {to: 1000, max: 1600}};
