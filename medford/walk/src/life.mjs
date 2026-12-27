@@ -50,6 +50,10 @@ function kerbAt(g, x, y) {
   return {x: hit.x - u * back, y: hit.y - v * back, u, v, rank: hit.e.rank};
 }
 
+// Foreground traffic (illustration): cars kept within `within` ft of the walker, arriving from `min` to
+// `spawn` ft away on a main street; [desktop, phone].
+const NEAR_TRAFFIC = {within: 320, min: 140, spawn: 320, cars: [7, 4]};
+
 export function createLife(ctx) {
   const {THREE, data} = ctx;
   const ground = (x, y) => data.terrain.surface(x, y);
@@ -529,11 +533,21 @@ export function createLife(ctx) {
   // A rider keeps to the right edge of the street.
   const bikeLane = e => Math.max(2, e.width / 2 - 2.8) * (e.oneway ? 0.9 : 1);
 
-  function addCar(x, y, min, bike = false) {
-    const at = spawnEdge(x, y, ctx.phone() ? 440 : 620, min, e => e.rank >= 1 && e.len > 30 && (!bike || e.rank <= 4), min < 100);
+  // `foreground`: a car for the street in view, out of sight now (behind the walker or well up the street) and
+  // headed toward the walker, so traffic keeps passing through the foreground.
+  function addCar(x, y, min, bike = false, foreground = false) {
+    const r = foreground ? NEAR_TRAFFIC.spawn : ctx.phone() ? 440 : 620;
+    let at = null, dir = Math.random() < 0.5 ? 1 : -1;
+    for (let tries = 0; tries < (foreground ? 8 : 1) && !at; tries++) {
+      at = spawnEdge(x, y, r, min, e => e.rank >= (foreground ? 2 : 1) && e.len > 30 && (!bike || e.rank <= 4), min < 100);
+      if (!at || !foreground) break;
+      // The way along the edge that closes on the walker, not on top of a car already there.
+      const p0 = along(at.e, Math.max(0, at.s - 10)), p1 = along(at.e, Math.min(at.e.len, at.s + 10)), p = along(at.e, at.s);
+      dir = Math.hypot(p1.x - x, p1.y - y) < Math.hypot(p0.x - x, p0.y - y) ? 1 : -1;
+      if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)) at = null;
+    }
     if (!at) return;
     const e = at.e;
-    let dir = Math.random() < 0.5 ? 1 : -1;
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
     const kind = bike ? "bike" : Math.random() < 0.08 ? "truck" : "car";
@@ -999,6 +1013,9 @@ export function createLife(ctx) {
       // At the start fill the street at once; later, new arrivals appear out of the near view.
       const want = phone ? [10, 16] : [22, 34];
       for (let k = 0; k < (first ? want[0] : 1) && cars.length < want[0]; k++) addCar(x, y, first ? 80 : 260, riders() < (phone ? 1 : 3));
+      // The street in view keeps its own traffic: a few cars always within reach of the walker.
+      const close = cars.reduce((n, c) => n + (c.at && Math.hypot(c.at.x - x, c.at.y - y) < NEAR_TRAFFIC.within ? 1 : 0), 0);
+      for (let k = 0; k < 3 && close + k < NEAR_TRAFFIC.cars[phone ? 1 : 0] && cars.length < want[0] + NEAR_TRAFFIC.cars[0]; k++) addCar(x, y, NEAR_TRAFFIC.min, false, true);
       for (let k = 0; k < (first ? want[1] : 2) && people.length < want[1]; k++) addPerson(x, y, first ? 15 : 120, first);
       liners -= 0.25;
       if (liners <= 0) {
@@ -1066,6 +1083,8 @@ export function createLife(ctx) {
     near: (x, y, r) => plan ? {
       lamps: plan.lamper.box(x - r, y - r, x + r, y + r),
       signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
+      cars: cars.filter(c => c.at && Math.hypot(c.at.x - x, c.at.y - y) < r).map(c => ({x: Math.round(c.at.x), y: Math.round(c.at.y), v: Math.round(c.v), kind: c.kind})),
+      people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
       edges: (() => {
         const list = [];
         plan.g.index.near(x, y, r, e => list.push(e));
