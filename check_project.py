@@ -24,7 +24,7 @@ def main():
     # The list below is Cambridge's. Another city's checks are added with its outputs.
     city = cities.load(args.city, only=("cambridge",)).name
     python = sys.executable
-    for folder in (".", "layers", "examples/amendment-bridge", "evidence", "lots", "housing", "parking"):
+    for folder in (".", "layers", "examples/amendment-bridge", "evidence", "addresses", "lots", "housing", "parking", "topo"):
         run(python, "-m", "unittest", "discover", "-s", folder, "-q")
     run(python, "evidence/check.py")
     run(python, "check_cities.py")
@@ -51,29 +51,46 @@ def main():
         run("node", "--test", "medford/walk/walk.test.mjs")
         # [gauntlet buildings] Illustrated fronts: roofs inside the recorded height, storeys, labels.
         run("node", "--test", "medford/walk/fronts.test.mjs")
+    run(python, "permits.py", "--check")
+    run(python, "building-models/test_records.py")
     run(python, "layers/check.py", "--city", city)
+    run(python, "docs/audit/bridge_profiles.py")
+    run(python, "docs/audit/bridge_flights.py")
+    run(python, "-m", "layers.grid_stormwater")
+    run(python, "docs/audit/grid_review.py")
+    run(python, "docs/audit/sewer_plans.py")
+    run(python, "docs/audit/overflows.py")
+    run(python, "docs/audit/tree_review.py")
+    run(python, "docs/audit/traffic_inputs.py")
+    run(python, "docs/audit/traffic_chart.py", "--check")
     run(python, "baseline.py", "--check", "--city", city)
     run(python, "envelopes.py", "--check", "--city", city)
     run(python, "site_checks.py", "--check")
     run(python, "capacity/build_capacity.py", "--check")
     run(python, "verify/build.py", "--check")
     run(python, "housing/build.py", "--check")
+    run(python, "topo/build.py", "--check")
     run(python, "check_tasks.py")
     run(python, "check_review.py", "CAM-01", "examples/112-berkshire-area.json")
     if args.viewer:
-        for script in ("examples/berkshire/block.js", "verify/review.js", "housing/app.js",
-                       "postcards/studio.mjs", "trees/finder.mjs"):
+        run(python, "docs/audit/landmarks.py")
+        run("node", "docs/audit/traffic-rates.mjs")
+        run("node", "docs/audit/bike_review.mjs")
+        run("node", "docs/audit/river_review.mjs")
+        for script in ("grid/atlas.js", "examples/berkshire/block.js", "verify/review.js", "housing/app.js",
+                       "postcards/studio.mjs", "trees/finder.mjs", "topo/app.mjs", "topo/cog.mjs"):
             run("node", "--check", script)
         run("node", "postcards/build.mjs", "--check")
         run(python, "trees/build.py", "--check")
-        folders = ("viewer", "parking", "journey/central", "tour", "tour/people", "tour/then", "tour/stata",
-                   "postcards", "trees")
+        folders = ("viewer", "parking", "traffic", "journey/central", "tour", "tour/people", "tour/then", "tour/stata",
+                   "postcards", "trees", "grid", "shadow", "addresses", "evidence", "topo")
         tests = sorted(p.relative_to(ROOT) for folder in folders for p in (ROOT / folder).glob("*.test.mjs"))
-        for script in ("lots/app.js", "lots/map.js", "capacity/app.js", "parking/app.js"):
+        for script in ("lots/app.js", "lots/map.js", "capacity/app.js", "parking/app.js", "traffic/app.js"):
             run("node", "--check", script)
         workbooks = sorted(p.relative_to(ROOT) for p in (ROOT / "lots").glob("test_*.cjs"))
         run("node", "--test", *map(str, workbooks), "capacity/model.test.cjs")
         run("node", "--test", *map(str, tests), "viewer/test-streetlinks.mjs")
+        run("node", "--test", "examples/may-lawn-curb/test-checker.mjs")
         run("node", "--test", "shadow/engine.test.cjs", "shadow/neighbors.test.cjs")
         run("node", "viewer/coverage.cjs", "--check")
         # Medford tree finder (task 4.10). The build check skips without the City snapshot or build libraries.

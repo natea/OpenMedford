@@ -165,6 +165,8 @@ export function createUI(ctx) {
     stroll.checked = mv().pace() === "stroll";
     stroll.addEventListener("change", () => mv().setPace(stroll.checked ? "stroll" : 1));
     $("#capture").addEventListener("change", e => mv().setCapture(e.target.checked));
+    // Live MBTA vehicles: off on every load, never kept in the address or storage (live.mjs).
+    $("#live").addEventListener("change", e => ctx.W.live && ctx.W.live.set(e.target.checked));
     // Generic switches a walker uses, as in Cambridge's Display menu.
     addSwitch({id: "life", label: "Street life",
       title: "People, vehicles and kerbside furniture: illustration, simulated, not observed", onChange: on => (lifeOn = on, showLife())});
@@ -182,6 +184,14 @@ export function createUI(ctx) {
     });
   }
 
+  // Geometry draws no vehicle, so there Live vehicles is off and cannot be turned on.
+  function liveSwitch() {
+    const box = $("#live"), geometry = ctx.state.mode === "geometry", live = ctx.W.live;
+    if (geometry && live && live.on) live.set(false);
+    box.disabled = geometry || !live;
+    $("#live-label").title = geometry ? "Geometry draws no vehicles. Choose Illustrated to see live MBTA vehicles."
+      : "Draws MBTA buses and trains where the MBTA reports them now, in place of the illustrated ones. Asks api-v3.mbta.com from your browser every 10 seconds while on.";
+  }
   let lifeOn = true;
   function showLife() {
     const g = ctx.world.getObjectByName("street life");
@@ -478,6 +488,7 @@ export function createUI(ctx) {
     $("#mode").addEventListener("click", () => switchMode("geometry"));
     $("#info").addEventListener("click", e => {
       if (e.target.closest(".close")) hideInfo();
+      else if (e.target.dataset.departures && ctx.W.board) ctx.W.board.open(e.target.dataset.departures);
     });
     ctx.on("pick", ({x, y}) => pick(x, y));
     ctx.on("moved", () => {
@@ -507,6 +518,7 @@ export function createUI(ctx) {
     $("#mode").classList.toggle("on", geometry);
     $("#mode").setAttribute("aria-pressed", String(geometry));
     $("#illustration").hidden = geometry;
+    liveSwitch();
     geoKey(st);
     showLife();
     legend();
@@ -826,7 +838,9 @@ export function createUI(ctx) {
       showGround(hit.point.x, -hit.point.z, u.parcels);
     } else if (u.kind === "station") {
       ctx.W.selected = {station: u.station.name};
-      showInfo(`<h2>${esc(u.station.name)} station</h2><p>MBTA schedule feed station point, approximate. Routes: ${esc(u.station.routes.join(", "))}.</p>`);
+      showInfo(`<h2>${esc(u.station.name)} station</h2><p>MBTA schedule feed station point, approximate. Routes: ${esc(u.station.routes.join(", "))}.</p>
+        <p class="act"><button type="button" class="pine" data-departures="${esc(u.station.id)}">Live departures</button></p>
+        <p class="small">Live departures are requested from the MBTA by your browser while the board is open.</p>`);
     } else if (u.record && u.describe) {
       // Any module may describe its own objects: userData.describe() returns the card's HTML.
       ctx.W.selected = u.record;
@@ -847,6 +861,7 @@ export function createUI(ctx) {
     legend,
     pick,
     addSwitch,
+    liveSwitch,
     notice,
     frame(dt, now) {
       cover(now);

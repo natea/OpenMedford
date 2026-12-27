@@ -211,11 +211,13 @@ def clip_range(points, cum, ring):
 
 def meaning():
     """The meaning line of the service shapes file. Cambridge's text is kept as published."""
+    if CITY.town is None:
+        return ("GTFS shapes scheduled on service_date and stations inside Cambridge. Shapes run from the first "
+                "to the last vertex within the city or its margin_ft buffer, with one extra vertex at each end "
+                "if available. Intervening stretches outside the buffer remain. Paths are schematic. Most of "
+                "the Cambridge Red Line is underground. See data/rail-depth.json for estimates. No trip times.")
     text = ("GTFS service shapes in use on service_date, clipped to the City boundary plus margin_ft, with "
             "the stations on them. A shape is a drawing aid, not a surveyed track centerline. ")
-    if CITY.town is None:
-        return text + ("The Red Line runs underground through Cambridge; data/rail-depth.json estimates where and "
-                       "how deep. No trips or times are kept.")
     return text + ("rail-depth.json in the same folder gives the MassGIS grade along each rapid transit shape. "
                    "Approximate alignment: drawn from the schedule feed, not surveyed. No trips or times are kept.")
 

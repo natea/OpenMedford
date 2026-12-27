@@ -34,6 +34,7 @@ The first command is the offline check and includes evidence validation. The vie
 | Illustrative surface detail | [MapSynth and existing materials](walk/MATERIALS.md). Check the shared textures before adding a new one. |
 | Building index | `python3 verify/build.py` then `python3 verify/build.py --check`. Keep the row and snapshot linked. |
 | Historical scenes | [Journey notes](journey/README.md) and [Central Square](journey/central/README.md). For chapter data run `python3 journey/build.py` then `python3 journey/build.py --check`. |
+| Building models | [Workflow](building-models/WORKFLOW.md) for one building, [kit notes](building-models/README.md) for the scripts. Keep buildings and script changes in separate pull requests. |
 | Transit and exports | [Layers](layers/README.md), [scene exports](layers/SCENES.md) and [sample queries](BUILD.md). |
 | City values | [City profiles](cities/README.md). Put a city's URLs, layer names, counts, checksums and origin in `cities/<name>.py`, never in a shared script. Run `python3 check_cities.py`. |
 

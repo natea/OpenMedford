@@ -13,7 +13,7 @@ h3{font:700 22px/1.25 system-ui,sans-serif;letter-spacing:-.01em}
 p{max-width:62ch}
 header{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px 0;border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;color:var(--ink);font:750 26px/1 system-ui,sans-serif;text-decoration:none}
-nav{display:flex;gap:24px;font-size:16px}
+nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px 22px;font-size:16px}
 nav a{text-decoration:none}nav a:hover{text-decoration:underline}
 .opening{display:grid;grid-template-columns:5fr 6fr;gap:5%;align-items:center;padding:clamp(32px,5vw,72px) 0}
 .kicker{color:var(--rust);font-weight:650;font-size:16px;letter-spacing:.02em;margin-bottom:14px}
@@ -58,7 +58,7 @@ footer p{max-width:none}
 @media(max-width:760px){
 .wrap{width:min(92%,620px)}
 header{flex-wrap:wrap;gap:8px}
-nav{gap:16px;font-size:15px}
+nav{gap:6px 16px;font-size:15px;justify-content:flex-start}
 .brand{font-size:22px}.brand img{width:36px;height:36px}
 .opening{grid-template-columns:1fr;gap:26px}
 .catalog{grid-template-columns:1fr}
