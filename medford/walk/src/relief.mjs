@@ -158,7 +158,8 @@ export function* reliefSteps(THREE, plans, opts) {
             continue;
           }
           const seed = (L.seed + level * 109 + i * 31) >>> 0;
-          room = [Math.max(slot - 0.3, width), sh, (seed % 9973) * 0.37, kind === OFFICE && seed % 3 === 0 ? HOME : kind];
+          room = [Math.max(slot - 0.3, width), sh, (seed % 9973) * 0.37,
+            kind === OFFICE && seed % 3 === 0 ? HOME : kind === SHOP ? 1 + 0.08 * ((L.seed >>> 9) % 6) : kind];
           const q = {...style, width, height: Math.min(14, Math.max(6, sh)), story: level, seed, quality: near ? 1 : 0};
           const deep = near && dist < lim.bayFt ? deepBay(box, pane, lim) : null;
           detailBay(q, deep ? deep.box : box, deep ? deep.pane : pane);
