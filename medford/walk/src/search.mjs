@@ -4,7 +4,7 @@
 // addresses with their label points (data/medford/walk/feel/addresses.json.gz, built by
 // medford_walk/feel.py), loaded the first time the box is used.
 //
-// Interface: createSearch(ctx) -> {find(text, limit) -> Promise<[{kind, name, detail, x, y, loc?}]>}
+// Interface: createSearch(ctx) -> {find(text, limit) -> Promise<[{kind, name, detail, x, y, loc?}]>, warm(), addressOf(loc) -> Promise<name or null>}
 const ROOT = "../../";
 const ABBR = {street: "st", avenue: "av", ave: "av", road: "rd", place: "pl", court: "ct", terrace: "ter", parkway: "py",
   pkwy: "py", drive: "dr", lane: "ln", square: "sq", boulevard: "blvd", highway: "hwy", circle: "cir", north: "n", south: "s",
@@ -77,5 +77,16 @@ export function createSearch(ctx) {
     const head = numbered ? [] : [...rank(places(), q, 3), ...rank(streets, q, 5)];
     return [...head, ...rank(addresses || [], q, limit - head.length)].slice(0, limit);
   }
-  return {find, warm: loadAddresses};
+  // The site address of a parcel (MassGIS LOC_ID), for the inspector's heading; null if it has none.
+  let byLoc = null;
+  async function addressOf(loc) {
+    if (!loc) return null;
+    await loadAddresses();
+    if (!byLoc) {
+      byLoc = new Map();
+      for (const a of addresses) if (!byLoc.has(a.loc)) byLoc.set(a.loc, a.name);
+    }
+    return byLoc.get(loc) || null;
+  }
+  return {find, warm: loadAddresses, addressOf};
 }

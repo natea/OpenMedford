@@ -19,6 +19,7 @@
 import {EYE_FT, tilesNear} from "./geo.mjs";
 import {bearing, createWalls, rejoin} from "../../../viewer/roam.mjs";
 import {faster, followTurn, walkRate} from "../../../viewer/walking.mjs";
+import {viewFor} from "./views.mjs";
 
 const RAD = Math.PI / 180;
 const TILT = 5 * RAD;            // Cambridge looks 5 degrees up along a street
@@ -139,8 +140,15 @@ export function createMovement(ctx) {
   function goTo(x, y, h) {
     clearTurn();
     setWalking(false);
+    // A named place with a chosen opening view (views.mjs) stands there, on its street, facing its way.
+    const v = state.place ? placeView(x, y, state.place) : null;
+    if (v) {
+      state.place = null;
+      [x, y, h] = [v.x, v.y, v.portrait !== undefined && innerHeight > innerWidth ? v.portrait : v.heading];
+    }
     foot = [x, y];
     pos = rail(x, y);
+    if (v && pos && pos.dist < 3) foot = null;
     look(h, TILT);
     snapWanted = null;
     // A place given by name (the default start, #medford-square) stands on its nearest street.
@@ -149,6 +157,11 @@ export function createMovement(ctx) {
     if (snapWanted && nav()) snap();
     place();
     ctx.emit("moved");
+  }
+  function placeView(x, y, key) {
+    const places = (ctx.data.manifest && ctx.data.manifest.places) || [];
+    const p = places.find(q => q.key === key) || places.find(q => Math.hypot(q.point[0] / 10 - x, q.point[1] / 10 - y) < 1);
+    return p ? viewFor(p.key) : null;
   }
   function snap() {
     const {x, y, h} = snapWanted;

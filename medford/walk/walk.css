@@ -27,6 +27,7 @@ button:active{transform:translateY(1px)}
 #searchbox{width:min(380px,36vw);position:relative}
 #searchbox .back{border-right:1px solid var(--edge);border-radius:9px 0 0 9px;padding:10px;color:var(--pine)}
 #search{min-width:0;flex:1;padding:10px 6px 10px 10px;border:0;background:none;font-size:15px;font-weight:650;outline:none}
+#search{text-overflow:ellipsis}
 #search::placeholder{color:#62817a;font-weight:600}
 #results{position:absolute;left:0;right:0;top:calc(100% + 8px);background:var(--paper);box-shadow:var(--shade);border-radius:12px;max-height:52vh;overflow:auto}
 #results:empty{display:none}
@@ -37,6 +38,7 @@ button:active{transform:translateY(1px)}
 #views{position:relative;margin-right:auto}
 #views>summary{background:var(--ink);color:#fff;height:50px;padding:0 15px;border-radius:14px;box-shadow:var(--shade)}
 #views>summary:hover,#views[open]>summary{background:#33476a}
+#views[open],#display[open]{z-index:3}
 #destinations{position:absolute;left:0;top:calc(100% + 8px);display:grid;gap:2px;width:min(260px,calc(100vw - 20px));padding:8px;max-height:calc(100dvh - 110px);overflow:auto}
 #placeList{display:grid}
 #placeList button{justify-content:space-between;width:100%;white-space:normal;text-align:left}
@@ -46,6 +48,8 @@ button:active{transform:translateY(1px)}
 #display{position:relative}
 #display>summary{background:var(--paper);box-shadow:var(--shade);height:50px;padding:0 16px;border-radius:14px}
 #display>summary:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-2px);margin-left:4px}
+#display[open]>summary{background:var(--ink);color:#fff}
+#display[open]>summary:after{transform:rotate(225deg) translate(-2px,-2px)}
 #displayPanel{position:absolute;right:0;top:calc(100% + 8px);display:grid;gap:4px;width:320px;padding:12px 14px;max-height:calc(100dvh - 110px);overflow:auto;align-items:start}
 #displayPanel label{display:flex;gap:8px;align-items:center;padding:6px 2px;cursor:pointer;font-weight:550}
 #displayPanel input[type=checkbox]{width:17px;height:17px;accent-color:var(--pine);margin:0}
@@ -70,6 +74,10 @@ button:active{transform:translateY(1px)}
 #info .links{margin-top:10px}
 #info .illus{background:#fff1da;border-radius:8px;padding:6px 8px;margin-top:4px;display:block}
 #info p.small{margin-top:10px}
+#info .what{font-size:14px;font-weight:600;color:#3d5a55;margin:-4px 0 6px}
+#info .fold{margin-top:10px;border-top:1px solid var(--edge);padding-top:4px}
+#info .fold summary{padding:6px 0;justify-content:flex-start;font-size:13px;color:#52716b}
+#info .fold summary:before{content:"▸";margin-right:4px}#info .fold[open] summary:before{content:"▾"}
 
 /* where you are, and the next place on the tour */
 #placeBar{position:fixed;left:50%;transform:translateX(-50%);top:82px;z-index:4;font-size:14px}
@@ -163,6 +171,12 @@ body[data-mode=geometry] #illusNote{display:none}
   #credits{justify-content:flex-start;gap:0 8px}
   #illusNote{display:none}
   #credits .more{display:none}
+  #credits{gap:0 6px;line-height:1.3}
+  body:has(#info:not([hidden])) #placeBar{visibility:hidden}
+  #credits .notice{font-weight:600}
+  #search{font-size:15px}
+  #searchbox .backName{display:none}
+  #searchbox .back{padding:10px 12px}
 }
 @media (max-width:370px){
   #nav button{min-width:31px;padding-inline:4px}

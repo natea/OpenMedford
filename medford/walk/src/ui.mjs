@@ -75,10 +75,16 @@ export function createUI(ctx) {
     search = createSearch(ctx);
     const q = $("#search"), list = $("#results");
     let items = [], active = -1, ask = 0;
-    const show = () => {
-      if (document.activeElement !== q) q.value = mv().street() || "";
-    };
+    // The header names where you are: the place you are in (the same as the place bar) and the street.
+    const show = (showStreet = () => {
+      if (document.activeElement === q) return;
+      const street = mv().street() || "", place = nearPlace();
+      const v = place && street ? place.name + " · " + street : street || (place ? place.name : "");
+      q.value = innerWidth < 790 ? shortName(v) : v;
+      q.title = q.value;
+    });
     ctx.on("street", show);
+    addEventListener("resize", () => show());
     function render() {
       list.replaceChildren(...items.map((it, k) => {
         const b = document.createElement("button");
@@ -317,20 +323,36 @@ export function createUI(ctx) {
   }
 
   // The nearest named place, and the next one on a tour of the manifest's places.
-  let near = null;
-  function vicinity() {
-    const m = data.manifest, s = mv().position();
+  let near = null, showStreet = () => {};
+  // A phone's header has room for about twenty letters: "Medford Sq · High St".
+  const SHORT = [[/\s*\(.*?\)/g, ""], [/\bStreet\b/g, "St"], [/\bAvenue\b/g, "Ave"], [/\bRoad\b/g, "Rd"], [/\bSquare\b/g, "Sq"],
+    [/\bParkway\b/g, "Pkwy"], [/\bBoulevard\b/g, "Blvd"], [/\bDrive\b/g, "Dr"], [/\bLane\b/g, "Ln"], [/\bPlace\b/g, "Pl"],
+    [/\bTerrace\b/g, "Ter"], [/\bCourt\b/g, "Ct"], [/\bUniversity\b/g, "Univ"], [/^The /, ""]];
+  const shortName = v => SHORT.reduce((t, [a, b]) => t.replace(a, b), v);
+  const NEAR_PLACE = 1500;
+  function nearest() {
+    const s = mv().position();
     let best = null, d = Infinity;
-    for (const p of m.places) {
+    for (const p of data.manifest.places) {
       const e = Math.hypot(p.point[0] / 10 - s.x, p.point[1] / 10 - s.y);
       if (e < d) [best, d] = [p, e];
     }
+    return [best, d];
+  }
+  function nearPlace() {
+    const [best, d] = nearest();
+    return d < NEAR_PLACE ? best : null;
+  }
+  function vicinity() {
+    const m = data.manifest;
+    const [best, d] = nearest();
     if (!best) return;
-    const next = m.places[(m.places.indexOf(best) + (d < 1500 ? 1 : 0)) % m.places.length];
-    const key = (d < 1500 ? best.key : "") + ">" + next.key;
+    const next = m.places[(m.places.indexOf(best) + (d < NEAR_PLACE ? 1 : 0)) % m.places.length];
+    const key = (d < NEAR_PLACE ? best.key : "") + ">" + next.key;
     if (key === near) return;
     near = key;
-    $("#vicinity").textContent = d < 1500 ? best.name : "";
+    showStreet();
+    $("#vicinity").textContent = d < NEAR_PLACE ? best.name : "";
     $("#nextPlace").innerHTML = esc(next.name) + " <span aria-hidden=\"true\">→</span>";
     $("#nextPlace").title = "Go to " + next.name;
     $("#nextPlace").onclick = () => {
@@ -377,13 +399,14 @@ export function createUI(ctx) {
     const m = data.manifest;
     const city = state.city && m.city;
     $("#credits").innerHTML =
-      `<span>Map data <a href="${m.osm.copyright_url}">${m.osm.attribution}</a>, ODbL</span>` +
+      // On a phone (CSS hides .more) one line keeps the two credits the walk must always show.
+      `<span><span class="more">Map data </span><a href="${m.osm.copyright_url}">${m.osm.attribution}</a><span class="more">, ODbL</span></span>` +
       `<span class="more">Structures, parcels and addresses: MassGIS</span><span class="more">Terrain: USGS 3DEP</span>` +
       // --- green.mjs (trees): the lidar tree crowns' source ---
       `<span class="more">Tree crowns: USGS 3DEP lidar, 2021</span>` +
       // --- end green.mjs ---
       `<span class="more">Transit: MBTA, approximate</span>` +
-      (city ? `<span class="notice">${m.city.notice}. Credit: ${m.city.credit}</span>` : `<span>City of Medford layers ${m.city ? "off" : "not in this build"}</span>`);
+      (city ? `<span class="notice">${m.city.notice}<span class="more">. Credit: ${m.city.credit}</span></span>` : `<span>City of Medford layers ${m.city ? "off" : "not in this build"}</span>`);
     $("#sources").textContent = "Sources: " + [...$("#credits").children].map(c => c.textContent).join(" · ");
     $("#city").checked = !!city;
     $("#city").disabled = !m.city;
@@ -432,11 +455,14 @@ export function createUI(ctx) {
   function cover(now) {
     if (coverDone) return;
     const W = ctx.W;
-    if (!coverAt) coverAt = now;
+    if (!coverAt) coverAt = W.covered = now;
     const settled = W.ready && W.stats && W.stats().settled;
     if (!settled && now - coverAt < 15000) return;
     coverDone = true;
+    W.covered = 0;
     const c = $("#cover");
+    // The address list (for search and the inspector's headings) loads once the walk is showing.
+    setTimeout(() => search && search.warm(), 1500);
     // Two frames on the finished view, then fade.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       c.classList.add("gone");
@@ -456,6 +482,16 @@ export function createUI(ctx) {
     $("#info").hidden = false;
   }
 
+  // A structure: its site address first (the MassGIS parcel it stands on), then what the assessor says,
+  // the height, one action; the record's identifiers, outline source and caveats sit in a fold.
+  function parcelOf(rec) {
+    if (rec.front && rec.front.loc) return rec.front.loc;
+    if (!rec.bbox) return null;
+    const cx = (rec.bbox[0] + rec.bbox[2]) / 2, cy = (rec.bbox[1] + rec.bbox[3]) / 2;
+    const tile = ctx.W.tiles.get(tileKey(...tileOf(cx, cy)));
+    const parts = tile && tile.data ? parcelsAt({p: tile.data.p || []}, cx * 10, cy * 10) : [];
+    return parts.length ? parts[0][0] : null;
+  }
   function showBuilding(rec) {
     const m = data.manifest;
     // Recorded height, or (Illustrated, buildings piece) the assessor storeys it is drawn from as illustration.
@@ -467,17 +503,32 @@ export function createUI(ctx) {
       h = `<span class="illus">Height not recorded; drawn from ${storeys} storeys as illustration.</span>` +
         `<small>Storeys: MassGIS assessor record${rec.front ? ", parcel " + esc(rec.front.loc) : rec.storeysSource ? " " + esc(rec.storeysSource) : ""}. In Geometry it stays a low marker.</small>`;
     else h = "Height not recorded. Drawn as a low marker. No height is invented.";
+    const f = rec.front;
+    const what = f ? [f.style || "", f.stories ? f.stories + (f.stories == 1 ? " storey" : " storeys") : "", f.year ? "built " + f.year : ""].filter(Boolean).join(", ") +
+      (f.use ? `<br>${esc(f.use)}` : "") : "";
     // [gauntlet buildings] Illustrated fronts: what is drawn from the assessor record, and what is illustration.
-    const assessor = rec.front ? `<dt>Assessor (rank 1 parcel ${esc(rec.front.loc)})</dt><dd>${esc(rec.front.style || "no style")}` +
-      `${rec.front.stories ? ", " + rec.front.stories + " storeys" : ""}${rec.front.year ? ", built " + rec.front.year : ""}` +
-      `${rec.front.use ? "; " + esc(rec.front.use) : ""}${rec.front.main ? "" : ". Not the largest structure on the parcel."}</dd>` : "";
+    const assessor = f ? `<dt>Assessor (rank 1 parcel ${esc(f.loc)})</dt><dd>${esc(f.style || "no style")}` +
+      `${f.stories ? ", " + f.stories + " storeys" : ""}${f.year ? ", built " + f.year : ""}` +
+      `${f.use ? "; " + esc(f.use) : ""}${f.main ? "" : ". Not the largest structure on the parcel."}</dd>` : "";
     const illustrated = rec.illustration ? `<dt>Illustration</dt><dd>${esc(rec.illustration)}</dd>` : "";
-    showInfo(`<h2>Structure ${esc(rec.struct)}</h2><dl>
-      <dt>Snapshot and row</dt><dd>${esc(m.snapshot)}, row ${rec.row}</dd>
-      <dt>Outline</dt><dd>${esc(rec.type)}, traced from ${esc(rec.imagery || "imagery not stated")} (${esc(rec.imageryDate || "no year")})</dd>
-      <dt>Height</dt><dd>${h}</dd>${assessor}${illustrated}</dl>
+    const loc = parcelOf(rec);
+    showInfo(`<h2 id="infoTitle">${loc ? "Structure on parcel " + esc(loc) : "Structure " + esc(rec.struct)}</h2>` +
+      (what ? `<p class="what">${what}</p>` : "") +
+      `<dl><dt>Height</dt><dd>${h}</dd></dl>
       <p class="links"><a href="${MAP}#struct=${encodeURIComponent(rec.struct)}">Open in the parcel map</a></p>
-      <p class="small">Outline: MassGIS Building Structures. The imagery year is when the picture was taken, not when the building was built.</p>`);
+      <details class="fold"><summary>Record details</summary><dl>
+      <dt>Structure</dt><dd>${esc(rec.struct)}</dd>
+      <dt>Snapshot and row</dt><dd>${esc(m.snapshot)}, row ${rec.row}</dd>
+      ${loc ? `<dt>Parcel LOC_ID</dt><dd>${esc(loc)}</dd>` : ""}
+      <dt>Outline</dt><dd>${esc(rec.type)}, traced from ${esc(rec.imagery || "imagery not stated")} (${esc(rec.imageryDate || "no year")})</dd>
+      ${assessor}${illustrated}</dl>
+      <p class="small">Outline: MassGIS Building Structures. The imagery year is when the picture was taken, not when the building was built.
+      The address is the MassGIS site address of the parcel the structure stands on.</p></details>`);
+    // The heading becomes the parcel's site address once the address list is in (it loads on first use).
+    if (loc && search) search.addressOf(loc).then(name => {
+      const t = $("#infoTitle");
+      if (name && t && ctx.W.selected === rec) t.textContent = name;
+    });
   }
 
   function showGround(x, y, parcels, illustration = null) {
@@ -503,18 +554,68 @@ export function createUI(ctx) {
     setTimeout(() => ctx.W.selected && (ctx.W.selected.keep = false), 600);
   }
 
-  function pick(cx, cy) {
-    const el = ctx.renderer.domElement, r = el.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
-    const hit = ray.intersectObjects(ctx.world.children, true).find(h => h.object.visible !== false);
-    closeMenus();
-    if (!hit) return hideInfo();
+  // The structure record a hit belongs to: a structures mesh face, or near relief (bays, doors, stoops,
+  // porches, shopfronts) standing on or against a structure.
+  function ownerOf(hit) {
     let o = hit.object, u = o.userData;
-    // A record may sit on a parent group.
     while (!u.kind && o.parent && o.parent !== ctx.world) {
       o = o.parent;
       u = o.userData;
     }
+    return {o, u};
+  }
+  function structureOf(hit) {
+    const {u} = ownerOf(hit);
+    if (u.kind === "structures" && u.starts) {
+      let lo = 0, hi = u.starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        u.starts[mid] <= hit.faceIndex ? (lo = mid) : (hi = mid - 1);
+      }
+      return u.records[lo];
+    }
+    const label = hit.object.userData.illustration || u.illustration;
+    const b = ctx.get("buildings");
+    if (!u.kind && label && /window|door|stoop|porch|shopfront|bays/.test(label) && b.structureAt) return b.structureAt(hit.point.x, -hit.point.z);
+    return null;
+  }
+  const visibleHit = h => h.object.visible !== false;
+  function castAt(cx, cy, r, objects) {
+    ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+    return ray.intersectObjects(objects, true).filter(visibleHit);
+  }
+  // [feel r2] A click means the building you are looking at: a structure just behind a tree crown, a lamp
+  // or a car, or a few pixels to the side of a click on the pavement, wins over the tree, prop or ground.
+  function structureNear(cx, cy, r, hits) {
+    const first = hits[0];
+    for (const h of hits) {
+      if (h.distance > first.distance + 80) break;
+      const rec = structureOf(h);
+      if (rec) return rec;
+    }
+    const meshes = [];
+    ctx.world.traverse(o => o.isMesh && o.visible !== false && o.userData.kind === "structures" && meshes.push(o));
+    if (!meshes.length) return null;
+    const reach = ctx.phone() ? 26 : 16;
+    for (const k of [0.5, 1])
+      for (let a = 0; a < 8; a++) {
+        const h = castAt(cx + Math.cos(a * Math.PI / 4) * reach * k, cy + Math.sin(a * Math.PI / 4) * reach * k, r, meshes)[0];
+        if (h && h.distance < first.distance + 80) return structureOf(h);
+      }
+    return null;
+  }
+
+  function pick(cx, cy) {
+    const el = ctx.renderer.domElement, r = el.getBoundingClientRect();
+    const hits = castAt(cx, cy, r, ctx.world.children), hit = hits[0];
+    closeMenus();
+    if (!hit) return hideInfo();
+    const near = structureNear(cx, cy, r, hits);
+    if (near) {
+      ctx.W.selected = near;
+      return showBuilding(near);
+    }
+    const {o, u} = ownerOf(hit);
     // [integration r1] Modules that own a kind of object describe it: inspect(hit) -> {selected, html}.
     for (const name of ["green", "life", "distance", "buildings"]) {
       const m = ctx.get(name), card = m && m.inspect && m.inspect(hit, o);
@@ -523,23 +624,8 @@ export function createUI(ctx) {
         return showInfo(card.html);
       }
     }
-    // Relief near the walker (bays, doors, stoops, porches, shopfronts) reads the structure it belongs to.
     const label = hit.object.userData.illustration || u.illustration;
-    const relief = !u.kind && label && /window|door|stoop|porch|shopfront|bays/.test(label) && ctx.get("buildings").structureAt
-      ? ctx.get("buildings").structureAt(hit.point.x, -hit.point.z) : null;
-    if (relief) {
-      ctx.W.selected = relief;
-      return showBuilding(relief);
-    }
-    if (u.kind === "structures" && u.starts) {
-      let lo = 0, hi = u.starts.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        u.starts[mid] <= hit.faceIndex ? (lo = mid) : (hi = mid - 1);
-      }
-      ctx.W.selected = u.records[lo];
-      showBuilding(u.records[lo]);
-    } else if (u.kind === "ground") {
+    if (u.kind === "ground") {
       ctx.W.selected = {ground: [hit.point.x, -hit.point.z]};
       showGround(hit.point.x, -hit.point.z, u.parcels);
     } else if (u.kind === "station") {
