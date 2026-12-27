@@ -69,7 +69,7 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 ## 7. Local character (ongoing)
 
 - [x] 7.1 Write a Medford contributor guide and evidence template covering Medford Square, Tufts, the Mystic and West Medford; verify a sample evidence record passes `python3 evidence/check.py`
-- [ ] 7.2 Survey the Medford Public Library local history archive (maps and atlases, photographs, directories from 1869), Digital Commonwealth and the Medford Historical Register for dated sources, recording collection, item URL, date and reuse terms in `docs/medford/history-sources.md`; verify each row cites a page a reader can open
+- [x] 7.2 Survey the Medford Public Library local history archive (maps and atlases, photographs, directories from 1869), Digital Commonwealth and the Medford Historical Register for dated sources, recording collection, item URL, date and reuse terms in `docs/medford/history-sources.md`; verify each row cites a page a reader can open
 - [ ] 7.3 Write one sample place study with dated public sources as the pattern for later changes; verify every factual claim has a source, date and limit
 
 ## Workflow follow-up
