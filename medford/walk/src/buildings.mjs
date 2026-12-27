@@ -20,7 +20,7 @@
 //   near(x, y, r)  structure records of loaded tiles within r ft of a point (bbox in feet, rings in tenths)
 import {inRings, tilesNear} from "./geo.mjs";
 import {boxOf, buildingMeshes} from "./meshes.mjs";
-import {frontsTable, plan, streetIndex, frontWall, streetWalls, COMMERCIAL} from "./fronts.mjs";
+import {classOf, frontsTable, lookOf, plan, streetIndex, frontWall, streetWalls, COMMERCIAL} from "./fronts.mjs";
 import {shellMeshes} from "./shell.mjs";
 import {createWallMaterials} from "./walls.mjs";
 import {reliefSteps} from "./relief.mjs";
@@ -253,6 +253,14 @@ export function createBuildings(ctx) {
         if (d < bd) best = rec, bd = d;
       }
       return best;
+    },
+    // [integration r2] The wall tone a structure is painted near the walker (fronts.mjs lookOf), for the
+    // distant skyline beyond the loaded tiles, so far blocks keep their brick, clapboard and paint instead
+    // of one pale stucco. Masonry is tinted brick or tan; null until the fronts file is in.
+    wallTone(row, area) {
+      if (!fronts) return null;
+      const info = fronts.get(row), look = lookOf(row, classOf(info, area), info);
+      return look.finish === "brick" ? "#93503d" : look.finish === "tan" ? "#b89a74" : look.wall;
     },
     near(x, y, r = 60) {
       const out = [];

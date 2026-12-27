@@ -92,6 +92,7 @@ export function createDistance(ctx) {
     return m;
   }
 
+  const c2 = new THREE.Color();
   const tones = [0xc9bca8, 0xb7a58f, 0xa88c78, 0xd2ccbf, 0xbab4a8, 0x9e8a7c].map(h => new THREE.Color(h));
   const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
 
@@ -101,6 +102,7 @@ export function createDistance(ctx) {
     const heights = data.heights, built = ctx.W.tiles, cx = camera.position.x, cy = -camera.position.z;
     const far = ctx.phone() ? FAR_PHONE : FAR;
     let n = 0;
+    const b2 = ctx.get("buildings");
     if (heights) {
       for (const b of boxes.rows) {
         const [row, i, j, x, y, hl, hw, turn] = b;
@@ -112,7 +114,9 @@ export function createDistance(ctx) {
         q.setFromAxisAngle(up, (turn * Math.PI) / 180);
         mat.compose(p.set(x, z, -y), q, s.set(2 * hl, h.ft + 1, 2 * hw));
         skyline.setMatrixAt(n, mat);
-        skyline.setColorAt(n, tones[row % tones.length]);
+        // [integration r2] the buildings piece's own wall tone for the structure when it has one
+        const tone = b2 && b2.wallTone ? b2.wallTone(row, 4 * hl * hw) : null;
+        skyline.setColorAt(n, tone ? c2.set(tone) : tones[row % tones.length]);
         n++;
       }
     }
