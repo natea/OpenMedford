@@ -61,13 +61,27 @@ export function createGround(ctx) {
   const triangulate = (contour, holes) => THREE.ShapeUtils.triangulateShape(v2(contour), holes.map(v2));
   const RES = {1: [256, 128], 2: [1024, 512], 3: [256, 128]};
 
+  // Beyond the street section block the painted ground takes the block's own average tones (turf,
+  // asphalt, concrete), and leaves out the parcel lines the block does not draw, so the ground does not
+  // change colour where the block ends.
+  const FAR = {"osm:parks": "#668748", "city:parks-rec": "#668748", "city:open-space": "#62834a", "city:cemeteries": "#6b8a4e",
+    "city:recreation": "#6f8d50", "osm:streets": "#5b5d61", "city:driveways": "#5b5d61", "city:sidewalks": "#b7b1a4",
+    "osm:sidewalks": "#b7b1a4", "osm:paths": "#8f8a80", "osm:crossings-line": "#dcd8cc"};
+  let far = null;
+  const farStyle = st => {
+    if (far && far.from === st) return far.style;
+    const style = {...st, ground: "#6a8a4c", passes: st.passes.filter(p => p.kind !== "lot").map(p => (FAR[p.layer] ? {...p, color: FAR[p.layer]} : p))};
+    far = {from: st, style};
+    return style;
+  };
+
   /** The ground of one tile: painted terrain, and in geometry mode near the camera the vector shapes. */
   function tile(t) {
     const st = ctx.style(), illustrated = st.name === "illustrated";
     const res = RES[t.level][ctx.phone() ? 1 : 0];
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = res;
-    const paintStyle = t.level === 3 ? {...st, passes: []} : st;
+    const paintStyle = t.level === 3 ? {...st, passes: []} : illustrated ? farStyle(st) : st;
     const drawn = paintTile(canvas.getContext("2d"), res, t.i, t.j, t.items, t.data.p, paintStyle);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -215,8 +229,8 @@ export function createGround(ctx) {
     walk.mount(g, "Sidewalks and paths");
     solid.mount(g, "Kerbs, paint and water");
     const label = {
-      "Lawns and parks": "lawn texture on mapped parks and open space, and a lawn under unmapped ground",
-      "Roads and driveways": "asphalt texture; " + s.illustration.roads,
+      "Lawns and parks": "lawn texture on mapped parks and open space; yards on private parcels and unmapped ground drawn as lawn",
+      "Roads and driveways": "asphalt texture; " + s.illustration.roads + "; asphalt under City paint; commercial and industrial lots paved by assessed use",
       "Sidewalks and paths": "paving texture" + (s.illustration.walks ? "; " + s.illustration.walks : "") + "; " + s.illustration.footpaths +
         (s.illustration.finish ? "; " + s.illustration.finish : ""),
       "Kerbs, paint and water": (s.illustration.curbs ? s.illustration.curbs + " and kerb height; " : "") + s.illustration.markings +
