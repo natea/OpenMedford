@@ -1,4 +1,4 @@
-"""Link the City's Master Addresses List to parcels for the street viewer's search."""
+"""Link a city's master address list to parcels for the street viewer's search. Cambridge by default."""
 import argparse
 import base64
 from collections import Counter
@@ -12,17 +12,30 @@ import re
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parent
-SOURCE = "https://data.cambridgema.gov/resource/vup6-kpwv.csv"
-FIELDS = ["address_id", "full_addr", "maplot", "building_id", "type", "latitude", "longitude"]
-TABLE = ROOT / "data/addresses.csv"
-PARCELS = ROOT / "data/cambridge-parcels-fy2027.csv"
-OUTPUT = ROOT / "walk/addresses.json.gz"
-ATLAS, BUNDLE, WALK = ROOT / "Cambridge.html", ROOT / "walk/app.js", ROOT / "walk.html"
+import cities
 
+ROOT = Path(__file__).resolve().parent
+OUTPUT = ROOT / "walk/addresses.json.gz"
+BUNDLE, WALK = ROOT / "walk/app.js", ROOT / "walk.html"
+
+
+def use(city):
+    """Point the module at one city's address list, parcel table, atlas page and origin."""
+    global CITY, SOURCE, FIELDS, TABLE, PARCELS, ATLAS, ORIGIN
+    if city.addresses is None:
+        raise SystemExit(f"No address list in the {city.name} profile.")
+    if city.grid.crs != "EPSG:2249":
+        raise SystemExit("local() converts to EPSG 2249 only. Add the projection for " + city.grid.crs)
+    CITY = city
+    SOURCE, FIELDS = city.addresses.url, list(city.addresses.fields)
+    TABLE, PARCELS = ROOT / "data" / city.addresses.table, ROOT / "data" / city.parcels.table
+    ATLAS = ROOT / city.atlas
+    ORIGIN = city.grid.origin  # Same local origin as atlas.py
+
+
+use(cities.load())
 
 # NAD83 Massachusetts Mainland State Plane (EPSG 2249), US survey feet.
-ORIGIN = (761000, 2963000)  # Same local origin as atlas.py
 AXIS, FLAT, FOOT = 6378137.0, 1 / 298.257222101, 1200 / 3937
 ECC = sqrt(2 * FLAT - FLAT ** 2)
 
@@ -57,7 +70,7 @@ def fetch():
     query = urlencode({"$select": ",".join(FIELDS), "$order": "address_id", "$limit": 100000})
     with urlopen(f"{SOURCE}?{query}", timeout=90) as res:
         found = list(csv.DictReader(res.read().decode("utf-8-sig").splitlines()))
-    if len(found) < 20000 or list(found[0]) != FIELDS:
+    if len(found) < CITY.addresses.min_rows or list(found[0]) != FIELDS:
         raise SystemExit("The address list changed shape. Review the source before updating.")
     # A City export that lost rows should stop here, not empty the search.
     if TABLE.is_file() and len(found) < 0.98 * len(rows(TABLE)):
@@ -110,7 +123,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fetch", action="store_true", help="Download a new edition of data/addresses.csv first")
     parser.add_argument("--check", action="store_true", help="Compare the viewer files with the tables. Write nothing")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
     if args.fetch and args.check:
         parser.error("Choose --fetch or --check")
     if args.fetch:

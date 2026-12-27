@@ -64,6 +64,15 @@ class Parcels:
 
 
 @dataclass(frozen=True)
+class Addresses:
+    """The address list linked to parcels by addresses.py."""
+    url: str                  # CSV endpoint that accepts $select, $order and $limit
+    fields: tuple[str, ...]   # columns requested, in the order written to the table
+    min_rows: int             # a fetch with fewer rows stops before replacing the table
+    table: str                # copy kept under data/
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     title: str
@@ -73,6 +82,7 @@ class Profile:
     streets: dict[str, Layer]  # role -> layer, in the order the street manifest lists them
     street_publisher: Publisher
     atlas: str                 # self-contained atlas page written by atlas.py at the repository root
+    addresses: Addresses | None = None
     walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
     traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
 

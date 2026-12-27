@@ -3,7 +3,7 @@
 Every value here was moved unchanged from the build scripts. Do not edit one without
 rebuilding and reviewing the outputs that depend on it.
 """
-from cities import Grid, Layer, Parcels, Profile, Publisher
+from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher
 
 GIS = "https://www.cambridgema.gov/gis/gisdatadictionary/"
 DOWNLOAD = "https://gis.cambridgema.gov/download/shp/"
@@ -76,6 +76,12 @@ PROFILE = Profile(
     street_publisher=Publisher(name="City of Cambridge, Massachusetts GIS", retrieved="2026-12-23",
                                license="https://opendatacommons.org/licenses/pddl/1-0/"),
     atlas="Cambridge.html",
+    addresses=Addresses(
+        url="https://data.cambridgema.gov/resource/vup6-kpwv.csv",
+        fields=("address_id", "full_addr", "maplot", "building_id", "type", "latitude", "longitude"),
+        min_rows=20000,
+        table="addresses.csv",
+    ),
     # The two Carleton studies drawn at the Kendall station.
     walk_studies=(18211, 18213),
     traffic_pages=("streets.html", "central-traffic.html"),
