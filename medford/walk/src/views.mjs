@@ -7,11 +7,13 @@
 // street named here; the test in walk.test.mjs checks that every view stands within a few feet of
 // that street and within reach of its place. A place without a view stands on its nearest street.
 //
-// Interface: viewFor(key) -> {x, y, heading, street} in local feet, heading clockwise from north, or null.
+// Interface: viewFor(key) -> {x, y, heading, portrait?, street} in local feet, headings clockwise from north
+// (portrait: the heading on a screen taller than wide), or null.
 
 export const VIEWS = {
-  // High Street, west of the square, looking east along the shop fronts into the square.
-  "medford-square": {x: -1720, y: -224, heading: 108, street: "High Street"},
+  // High Street, west of the square, looking east along the shop fronts into the square. A portrait
+  // screen is narrow, so it turns a little toward the shop fronts on the right.
+  "medford-square": {x: -1720, y: -224, heading: 108, portrait: 130, street: "High Street"},
   // Mystic Valley Parkway on the east shore, looking west over the Lower Mystic Lake.
   "mystic-lakes": {x: -11303, y: 5322, heading: 265, street: "Mystic Valley Parkway"},
   // College Avenue beside the campus, looking north up the avenue.

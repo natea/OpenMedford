@@ -316,7 +316,7 @@ test("each place's opening view stands on the street it names, near its place, f
     const place = manifest.places.find(p => p.key === key);
     assert.ok(place, key + " is a manifest place");
     assert.ok(Math.hypot(place.point[0] / 10 - v.x, place.point[1] / 10 - v.y) < 1500, key + " opens within the place bar's reach");
-    assert.ok(v.heading >= 0 && v.heading < 360);
+    for (const h of [v.heading, v.portrait ?? 0]) assert.ok(h >= 0 && h < 360);
     let best = Infinity;
     for (const [name, line] of paths) {
       if (name !== v.street) continue;

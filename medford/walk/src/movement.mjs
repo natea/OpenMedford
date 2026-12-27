@@ -144,7 +144,7 @@ export function createMovement(ctx) {
     const v = state.place ? placeView(x, y, state.place) : null;
     if (v) {
       state.place = null;
-      [x, y, h] = [v.x, v.y, v.heading];
+      [x, y, h] = [v.x, v.y, v.portrait !== undefined && innerHeight > innerWidth ? v.portrait : v.heading];
     }
     foot = [x, y];
     pos = rail(x, y);
