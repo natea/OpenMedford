@@ -43,13 +43,14 @@ function addFilm(canvas) {
 
 // Aerial perspective. The shared looks give FogExp2 densities tuned for Cambridge's short street views,
 // where everything past 1,500 ft is white. Medford's distance (distance.mjs) needs the far roofline
-// and the Fells to stay readable as pale silhouettes, so the curve rises like the Cambridge one near
-// the walker and levels off at 90% haze: the remaining tenth is what makes a skyline against the sky.
+// and the Fells to stay readable as pale silhouettes, and its long commercial streets need shops and
+// trees 300 to 1,000 ft away to keep their colour, so the curve stays low near the walker (6% at
+// 330 ft, a third at 1,000 ft) and levels off at 90% haze toward the horizon.
 const EXP2 = "float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );";
-// Past a few hundred feet light is rolled off smoothly below the haze it stands in (ceiling), so a
+// Where the haze is thick, light is rolled off smoothly below the haze it stands in (ceiling), so a
 // sunlit pale wall stays darker than the horizon and still brighter than its own shaded side: far
 // blocks read as buildings in mist, not white cut-outs.
-export const HAZE = {max: 0.9, scale: 0.87, power: 1.35, ceiling: 0.9};
+export const HAZE = {max: 0.9, scale: 0.55, power: 1.7, ceiling: 0.9};
 export const hazeAt = (density, d) => HAZE.max * (1 - Math.exp(-Math.pow(density * HAZE.scale * d, HAZE.power)));
 
 function aerial(THREE) {
@@ -58,7 +59,7 @@ function aerial(THREE) {
   THREE.ShaderChunk.fog_fragment = chunk.replace(EXP2,
     `float fogFactor = ${HAZE.max.toFixed(2)} * (1.0 - exp(-pow(fogDensity * ${HAZE.scale.toFixed(2)} * vFogDepth, ${HAZE.power.toFixed(2)})));
     vec3 fogCap = fogColor * ${HAZE.ceiling.toFixed(2)};
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogCap * (1.0 - exp(-gl_FragColor.rgb / fogCap)), smoothstep(0.15, 0.6, fogFactor));`);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogCap * (1.0 - exp(-gl_FragColor.rgb / fogCap)), smoothstep(0.3, 0.8, fogFactor));`);
   return true;
 }
 
@@ -82,10 +83,11 @@ function lightMenu(current, choose) {
 }
 
 // cool and warm replace the spring mood's near-neutral wall multipliers (viewer/architecture.js
-// setMood): shade leans slate blue and sits clearly below the sunlit side. high and humidity set the
-// street dome's zenith and milkiness.
-export const TUNE = {offset: [225, 100, 175], strength: 3.1, fill: 1.0, haze: 0xd5e0e9,
-  cool: [0.74, 0.84, 1.02], warm: [1.12, 1.04, 0.9], high: 0x4f90cc, humidity: 0.32};
+// setMood): shade leans slate blue and sits clearly below the sunlit side. depth deepens the wall foot
+// and eave shade so shop fronts sit on the pavement. high and humidity set the street dome's zenith
+// and milkiness.
+export const TUNE = {offset: [-97, 150, 268], strength: 3.1, fill: 1.2, haze: 0xdfe3e0,
+  cool: [0.74, 0.84, 1.02], warm: [1.12, 1.04, 0.9], high: 0x4f90cc, humidity: 0.32, depth: 1.4};
 
 // The street dome's cirrus veil (viewer/river-daylight.mjs) streaks the whole sky. On this page it is
 // kept to the sun's side of the sky, where it reads as glare, and the blue comes back elsewhere.
@@ -128,8 +130,9 @@ export function createLight(ctx) {
   let look = lightName(query.get("light")), tune = null;
   // Medford's own sun for the default look. The shared spring look is tuned for Cambridge's close
   // street walls, which shade each other; Medford's detached houses stand apart on lawns, so the same
-  // high sun and strong sky fill leave every yard lit. A lower sun from the south-east throws house
-  // shadows across the yards and into the road, and a weaker fill makes the shaded wall read as shade.
+  // high sun and strong sky fill leave every yard lit. A lower afternoon sun from the south-south-west
+  // throws house shadows across the yards and into the road, and lights High Street's north-side shop
+  // fronts from beside and behind the opening view instead of shining into it.
   // ?sun=east,up,south,strength,fill overrides it for tuning.
   const retune = () => {
     tune = look === "springAfterRain" ? {...TUNE, offset: [...TUNE.offset]} : null;
@@ -184,6 +187,7 @@ export function createLight(ctx) {
         art.sun.value.copy(lighting.windowSky.towardSun.value);
         art.cool.value.setRGB(...tune.cool);
         art.warm.value.setRGB(...tune.warm);
+        art.depth.value = tune.depth;
       }
       if (ctx.phone()) {
         lighting.windowSky.lite.value = true;
