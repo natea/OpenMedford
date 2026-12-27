@@ -165,6 +165,10 @@ export function createUI(ctx) {
     stroll.checked = mv().pace() === "stroll";
     stroll.addEventListener("change", () => mv().setPace(stroll.checked ? "stroll" : 1));
     $("#capture").addEventListener("change", e => mv().setCapture(e.target.checked));
+    // Generic switches a walker uses, as in Cambridge's Display menu.
+    addSwitch({id: "life", label: "Street life",
+      title: "People, vehicles and kerbside furniture: illustration, simulated, not observed", onChange: on => (lifeOn = on, showLife())});
+    addSwitch({id: "showMap", label: "Round map", onChange: on => ($("#map").hidden = !on)});
     for (const d of [$("#views"), $("#display")]) {
       d.addEventListener("toggle", () => {
         if (!d.open) return;
@@ -178,6 +182,11 @@ export function createUI(ctx) {
     });
   }
 
+  let lifeOn = true;
+  function showLife() {
+    const g = ctx.world.getObjectByName("street life");
+    if (g) g.visible = lifeOn && ctx.state.mode === "illustrated";
+  }
   // Other modules add their own Display switches here (README.md, "Modules").
   function addSwitch({id, label, title, checked = true, onChange}) {
     const l = document.createElement("label");
@@ -499,6 +508,7 @@ export function createUI(ctx) {
     $("#mode").setAttribute("aria-pressed", String(geometry));
     $("#illustration").hidden = geometry;
     geoKey(st);
+    showLife();
     legend();
     hideInfo();
   }
@@ -606,7 +616,7 @@ export function createUI(ctx) {
     // Two frames on the finished view, then fade.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       c.classList.add("gone");
-      setTimeout(() => (c.hidden = true), 300);
+      setTimeout(() => (c.hidden = true), 200);
     }));
   }
 

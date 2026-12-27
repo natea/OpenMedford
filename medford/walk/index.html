@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=420c1d3e1a93"></script>
+<script defer src="app.js?v=7c658b998e90"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -35,16 +35,18 @@
       <summary>Display</summary>
       <div id="displayPanel" class="card">
         <p id="illustration">Illustrated: the sky, light, surfaces, street widths, kerbs, wall colours, windows, posts and trees are illustration, not records. Choose Geometry to see the records alone.</p>
+        <h3>Show</h3>
         <label id="city-label"><input id="city" type="checkbox" checked> City of Medford layers</label>
+        <div id="displaySwitches"></div>
+        <h3>Walking</h3>
         <label><input id="stroll" type="checkbox"> Stroll at walking pace</label>
         <label><input id="capture" type="checkbox"> Capture mouse on click (Esc to exit)</label>
-        <div id="displaySwitches"></div>
         <details id="legend" class="legend">
           <summary>Legend and sources</summary>
           <ul id="legend-list"></ul>
           <p class="small">Structures are drawn from MassGIS outlines. A height comes from the City of Medford GIS <code>HEIGHT</code> field and is shown only where the City set is on. A street or path that is not drawn is not mapped, which says nothing about the ground. Tree markers are City inventory records, not proof a tree stands. Transit lines and stations are approximate. Addresses are MassGIS parcel label points. <a href="README.md">How this view is built</a>.</p>
+          <p id="sources" class="small"></p>
         </details>
-        <p id="sources" class="small"></p>
         <p id="status" class="small"></p>
       </div>
     </details>
