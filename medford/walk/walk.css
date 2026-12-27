@@ -43,7 +43,7 @@ button:active{transform:translateY(1px)}
 #placeList{display:grid}
 #placeList button{justify-content:space-between;width:100%;white-space:normal;text-align:left}
 #placeList button[aria-current=location]{background:#e3efeb;font-weight:650}
-#placeList button[aria-current=location] span{display:none}#placeList button[aria-current=location]:after{content:"✓ Here";color:var(--pine);font-size:12.5px}
+#placeList button[aria-current=location] span{display:none}#placeList button[aria-current=location]:after{content:"✓";flex:none;color:var(--pine);font-weight:700}
 #displayPanel select{-webkit-appearance:none;appearance:none;font:inherit;font-size:13px;color:var(--ink);margin-left:8px;padding:6px 30px 6px 11px;border:1px solid var(--edge);border-radius:999px;cursor:pointer;
   background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23263752' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 11px center}
 #displayPanel select:focus-visible{outline:2px solid var(--pine);outline-offset:1px}

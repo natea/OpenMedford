@@ -27,10 +27,10 @@ const RAD = Math.PI / 180;
 const TILT = 5 * RAD;            // Cambridge looks 5 degrees up along a street
 const FARTHEST = 700;            // ft a walker may roam from any mapped street
 const STEP = 28;                 // ft for the − and + buttons, as in Cambridge
-const SNAP = 260;
+const SNAP = 260;                // ft: a place or start further than this from a street is not moved to it
 const TRAIL = 9;                 // ft: the walked point trails the centreline, rounding kinks and corners
 const AHEAD = 38;                // ft: Walk looks at the route this far on
-const GAP = 4;                   // ft: held keys stop this far from a wall                // ft: a place or start further than this from a street is not moved to it
+const GAP = 6;                   // ft: held keys stop this far from a wall (mid-sidewalk; nearer, a shop window fills the view)
 const KEYS = {KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
   ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight", KeyQ: "q", KeyE: "e"};
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -170,9 +170,10 @@ export function createMovement(ctx) {
     setWalking(false);
     // A named place with a chosen opening view (views.mjs) stands there, on its street, facing its way.
     const v = state.place ? placeView(x, y, state.place) : null;
+    const tall = v && v.portrait !== undefined && innerHeight > innerWidth;
     if (v) {
       state.place = null;
-      [x, y, h] = [v.x, v.y, v.portrait !== undefined && innerHeight > innerWidth ? v.portrait : v.heading];
+      [x, y, h] = [v.x, v.y, tall ? v.portrait : v.heading];
     }
     foot = [x, y];
     pos = rail(x, y);
@@ -182,7 +183,7 @@ export function createMovement(ctx) {
       foot = null;
       line = [x, y];
     }
-    look(h, TILT);
+    look(h, tall && v.portraitTilt !== undefined ? v.portraitTilt * RAD : TILT);
     snapWanted = null;
     // A place given by name (the default start, #medford-square) stands on its nearest street.
     if (state.place) snapWanted = {x, y, h};
