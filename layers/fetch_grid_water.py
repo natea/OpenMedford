@@ -28,6 +28,10 @@ from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cities  # noqa: E402
 
 
 ROOT = "https://gisserver.cambridgema.gov/arcgis/rest/services/AxisGIS/"
@@ -181,7 +185,9 @@ def refresh(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Download selected Cambridge water and DPW GIS layers.")
     parser.add_argument("directory", type=Path, help="new snapshot folder, typically INPUT_ROOT/city-wet")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    cities.load(args.city, only=("cambridge",))  # these sources are Cambridge's
     try:
         refresh(args.directory)
     except (ValueError, KeyError, OSError) as error:

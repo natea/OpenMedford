@@ -20,6 +20,7 @@ COMMANDS = [
     ["-m", "layers.shapes", MISSING, MISSING], ["-m", "layers.bus", MISSING, MISSING],
     ["-m", "layers.history", MISSING, MISSING], ["-m", "layers.underground", MISSING, MISSING],
     ["-m", "layers.storefronts", MISSING], ["-m", "layers.street_grid", "--work", MISSING],
+    ["layers/fetch_grid_streets.py", MISSING, "--offline"], ["layers/fetch_grid_water.py", MISSING],
 ]
 # Checks that read the shipped Cambridge files and write nothing.
 CHECKS = [["baseline.py", "--check"], ["addresses.py", "--check"], ["layers/check.py"],
