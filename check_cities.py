@@ -19,9 +19,13 @@ SHARED = [
     "check_project.py", "check_streets.py", "walk/make_meshes.py",
     "layers/check.py", "layers/scene.py", "layers/glb.py", "layers/terrain.py", "layers/shapes.py",
     "layers/mbta.py", "layers/bus.py", "layers/history.py", "layers/underground.py",
+    "massgis/__init__.py", "massgis/common.py", "massgis/sample_reprojection.py",
+    "massgis/parcels.py", "massgis/structures.py", "massgis/overlaps.py", "massgis/heights.py",
+    "massgis/atlas.py", "massgis/build.py",
 ]
 # Hosts that serve many cities or the project itself. A URL on one of them is still scanned in full.
-COMMON_HOSTS = {"raw.githubusercontent.com", "opendatacommons.org", "github.com"}
+# s3.us-east-1.amazonaws.com is the MassGIS statewide download bucket, shared by every town.
+COMMON_HOSTS = {"raw.githubusercontent.com", "opendatacommons.org", "github.com", "s3.us-east-1.amazonaws.com"}
 
 
 def values(obj, field=""):
@@ -57,7 +61,7 @@ def known(profile):
         elif isinstance(value, int) and not isinstance(value, bool):
             if field in ("origin", "obj_origin"):
                 found[str(value)] = "origin coordinate"
-            elif value >= 1000 and field in ("rows", "min_rows", "buildings", "models"):
+            elif value >= 1000 and field in ("rows", "min_rows", "buildings", "models", "town_rows"):
                 found[str(value)] = "expected count"
     return found
 

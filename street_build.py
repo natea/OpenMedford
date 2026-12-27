@@ -29,7 +29,8 @@ def walk_notes(notes, styles):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cities.add_argument(parser)
-    city = cities.load(parser.parse_args().city)
+    # The walk/ outputs are Cambridge's, so another city stops here before anything is written.
+    city = cities.load(parser.parse_args().city, only=("cambridge",))
     if not (root / "atlas.b64").is_file():
         raise SystemExit("Missing atlas.b64. Follow README.md → Rebuild the snapshot. "
                          "Run build.py, buildings.py and atlas.py before street_build.py.")

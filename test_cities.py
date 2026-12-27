@@ -134,5 +134,39 @@ class CityArgument(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
 
 
+# Medford cases. Medford is built from MassGIS town layers, so it has a town section and none
+# of the Cambridge-shaped sections that the commands above read.
+class Medford(unittest.TestCase):
+    def test_profile_loads_with_its_own_origin(self):
+        medford, cambridge = cities.load("medford"), cities.load("cambridge")
+        self.assertEqual(medford.name, "medford")
+        self.assertEqual(medford.grid.crs, "EPSG:2249")
+        self.assertNotEqual(medford.grid.origin, cambridge.grid.origin)
+        self.assertTrue(all(v % 1000 == 0 for v in medford.grid.origin))
+        town = medford.town
+        self.assertEqual((town.town_id, town.town_rows, town.parcels.rows), (176, 17942, 14823))
+        self.assertEqual(town.parcels.crs, "EPSG:26986")
+        self.assertTrue(town.snapshot.startswith("medford-"))
+        self.assertIsNone(cambridge.town)
+
+    def test_missing_section_stops_with_its_name(self):
+        medford = cities.load("medford")
+        for read in (lambda: medford.parcels.layers, lambda: medford.streets["water"],
+                     lambda: medford.footprints.name, lambda: Path(medford.atlas)):
+            with self.subTest(read=read):
+                with self.assertRaises(SystemExit) as stop:
+                    read()
+                self.assertIn("City 'medford' has no", str(stop.exception))
+
+    def test_cambridge_commands_refuse_medford_and_write_nothing(self):
+        before = stamps()
+        with tempfile.TemporaryDirectory() as tmp:
+            for argv in COMMANDS:
+                with self.subTest(command=" ".join(argv)):
+                    self.assertNotEqual(run(argv, "medford", tmp).returncode, 0)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertEqual(stamps(), before)
+
+
 if __name__ == "__main__":
     unittest.main()
