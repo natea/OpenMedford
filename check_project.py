@@ -36,6 +36,8 @@ def main():
     # the rebuild check skips without the build libraries; --viewer adds the bundle and scene tests.
     run(python, "-m", "medford_walk.check")
     run(python, "-m", "medford_walk.build", "--check")
+    # [gauntlet buildings] The assessor fields each structure's front is drawn from equal a rebuild.
+    run(python, "-m", "medford_walk.fronts", "--check")
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")

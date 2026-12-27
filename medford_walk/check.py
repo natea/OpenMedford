@@ -60,7 +60,8 @@ def check(out=OUT, expect_city=None):
     if m.get("schema") != SCHEMA or m.get("tile_ft") != TILE_FT:
         fail("manifest schema or tile size differs from medford_walk")
     listed = {t["file"] for t in m["tiles"]}
-    on_disk = {p.relative_to(out).as_posix() for p in Path(out).rglob("*.json.gz")}
+    # [gauntlet buildings] Only tiles/ belongs to this manifest; a piece folder such as fronts/ has its own check.
+    on_disk = {p.relative_to(out).as_posix() for p in (Path(out) / "tiles").rglob("*.json.gz")}
     if on_disk - listed:
         fail(f"tile files not in the manifest: {sorted(on_disk - listed)[:5]}")
 
