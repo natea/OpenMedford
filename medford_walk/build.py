@@ -150,9 +150,11 @@ def assemble(city_on=True):
         counts=dict(buildings=sum(e["buildings"] for e in entries),
                     parcels=len({p[0] for t in tiles.values() for p in t["p"]}),
                     parcel_parts=sum(e["parcels"] for e in entries), tiles=len(entries)),
-        # [street life r2] Arrive facing west along Riverside Avenue, with the signalised junction of
-        # Riverside Avenue and Main Street in view. Framing only; no record moves.
-        start=dict(place="medford-square", heading_deg=238, eye_ft=5.5),
+        # [integration r2] One opening view: the walk opens on the Medford Square view in
+        # medford/walk/src/views.mjs (High Street, east along the shop fronts, with the kerbside life and
+        # people of the street life piece); this heading matches it for any reader without views.mjs.
+        # Framing only; no record moves.
+        start=dict(place="medford-square", heading_deg=108, eye_ft=5.5),
         places=[dict(key=p["key"], name=p["name"], point=p["point"], source=p["source"][0]["url"]) for p in places],
         massgis=dict(
             structures=dict(title=town.structure_archive.title, url=town.structure_archive.url,
