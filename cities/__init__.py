@@ -1,0 +1,94 @@
+"""City profiles. Each city keeps its values in cities/<name>.py and shared scripts read them here.
+
+    from cities import load
+    city = load("cambridge")
+
+A profile module defines one PROFILE of type Profile. Shared scripts must not hold a city's
+URLs, layer names, expected counts, checksums or map origin. See cities/README.md.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import importlib
+from pathlib import Path
+
+DEFAULT = "cambridge"
+HERE = Path(__file__).resolve().parent
+
+# Text that a shapefile .prj must contain for each coordinate system a profile may name.
+# Add a system only after checking a real .prj from that publisher.
+PRJ_MARKERS = {
+    "EPSG:2249": ("NAD_1983_StatePlane_Massachusetts_Mainland_FIPS_2001_Feet", 'UNIT["Foot_US",0.3048006096'),
+}
+
+
+@dataclass(frozen=True)
+class Layer:
+    """One published dataset, pinned to the edition the snapshot was built from."""
+    name: str                       # the publisher's layer name
+    sha256: str                     # digest of the selected archive members, see the script for the method
+    crs: str = "EPSG:2249"          # coordinate system of the published geometry
+    date: str | None = None         # publisher's last-modified date for this edition
+    rows: int | None = None         # expected row count
+    metadata: str | None = None     # dictionary or metadata page
+    download: str | None = None     # archive URL
+    title: str | None = None        # plain name used in source registers
+    slim_sha256: str | None = None  # digest of an accepted attribute-trimmed copy, if any
+
+
+@dataclass(frozen=True)
+class Grid:
+    """The local drawing grid. Every output coordinate is relative to origin, in unit."""
+    crs: str                  # e.g. "EPSG:2249"
+    unit: str                 # e.g. "US survey foot"
+    origin: tuple[int, int]   # east, north of the local origin in crs units
+
+
+@dataclass(frozen=True)
+class Parcels:
+    """Inputs and outputs of build.py, the parcel and zoning inventory."""
+    publisher: str
+    retrieved: str
+    license: str
+    layers: dict[str, Layer]   # role -> layer: parcels, land_use, zoning, overlays
+    table: str                 # parcel table written under data/
+    intersections: str         # parcel and district intersection table under data/
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    title: str
+    grid: Grid
+    parcels: Parcels
+
+
+def available():
+    """Names of every city with a profile module."""
+    return sorted(p.stem for p in HERE.glob("*.py") if p.stem != "__init__" and not p.stem.startswith("_"))
+
+
+def load(name=DEFAULT):
+    """Return the named city's Profile. Stop with the list of cities when there is none."""
+    names = available()
+    if name not in names:
+        raise SystemExit(f"Unknown city {name!r}. Available cities: {', '.join(names)}.")
+    profile = importlib.import_module(f"cities.{name}").PROFILE
+    if not isinstance(profile, Profile) or profile.name != name:
+        raise SystemExit(f"cities/{name}.py must define PROFILE = Profile(name={name!r}, ...)")
+    return profile
+
+
+def prj_markers(crs):
+    """The .prj text expected for a coordinate system, or a clear error."""
+    try:
+        return PRJ_MARKERS[crs]
+    except KeyError:
+        raise SystemExit(f"No .prj check is recorded for {crs}. Add one to cities/__init__.py after checking a real file.") from None
+
+
+def add_argument(parser):
+    """Add --city to an argparse parser, defaulting to Cambridge."""
+    parser.add_argument("--city", default=DEFAULT, metavar="NAME",
+                        help=f"City profile under cities/ (default {DEFAULT}; available: {', '.join(available())})")
+    return parser
