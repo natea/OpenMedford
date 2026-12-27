@@ -356,7 +356,16 @@ export function createLife(ctx) {
           if (!c.blocked && blockedByStructure(c)) c.blocked = true;
           if (c.blocked) continue;
           if (d < 90) parkedClose.push(c);
-          const k = c.seed % parkedMeshes.length, mesh = parkedMeshes[k];
+          let k = c.seed % parkedMeshes.length;
+          // A box truck is longer than a car: both its ends must be on the carriageway, off the sidewalk.
+          if (carShape(k).kind === "truck") {
+            if (c.truck === undefined) {
+              const ends = [-13, 13].map(d => [c.x + Math.sin(c.h) * d, c.y + Math.cos(c.h) * d]);
+              c.truck = ends.every(([ex, ey]) => onRoad(plan.g, ex, ey, 0) && !(plan.walks && plan.walks.hit(ex, ey, 0)));
+            }
+            if (!c.truck) k = (k + 1) % parkedMeshes.length;
+          }
+          const mesh = parkedMeshes[k];
           if (counts[k] >= mesh.instanceMatrix.count) continue;
           q.setFromAxisAngle(up, -c.h);
           mesh.setMatrixAt(counts[k]++, m.compose(p.set(c.x, ground(c.x, c.y) + ROAD_Z, -c.y), q, one));
