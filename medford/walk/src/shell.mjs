@@ -116,6 +116,20 @@ export function shellMeshes(THREE, plans, mats, name = "") {
         cur.col = stone;
         prism(tb, w, sg.u0, sg.u1, top - 0.7, top + 0.2, 0.7, "ftb");
       }
+      // A crown over the cornice: a raised centre panel in the wall finish with its own cap, or a block
+      // at each end.
+      const ctop = top + (sg.cornice === 0 ? 0.35 : sg.cornice === 1 ? 0.25 : 0.2);
+      if (sg.crown === 1) {
+        const c0 = sg.u0 + len * 0.3, c1 = sg.u1 - len * 0.3, ch = 1.6 + (sg.seed % 3) * 0.5;
+        cur.col = wallCol;
+        prism(tb, w, c0, c1, ctop - 0.05, ctop + ch, 0.6, "ftse");
+        cur.col = stone;
+        prism(tb, w, c0 - 0.3, c1 + 0.3, ctop + ch, ctop + ch + 0.35, 0.9, "ftbse");
+      } else if (sg.crown === 2) {
+        cur.col = stone;
+        for (const [a, b] of [[sg.u0 + 0.2, sg.u0 + 1.8], [sg.u1 - 1.8, sg.u1 - 0.2]])
+          prism(tb, w, a, b, ctop - 0.05, ctop + 1.3, 0.8, "ftse");
+      }
       // A pier between this building and the next, up past the higher of their tops.
       if (i > 0) {
         cur.col = masonry ? q.set("#cbbfae") : q.copy(wallCol).multiplyScalar(0.85);

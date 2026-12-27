@@ -59,6 +59,104 @@ function windowMask(THREE, wood, shape) {
   return map;
 }
 
+// A shop room's window display, by the display number packed into its room kind (1 + 0.08 * n; see
+// relief.mjs shopDisplay): 0 shelves only, 1 flowers or produce on stepped stands, 2 a clothes rail,
+// 3 a cafe curtain on a rod, 4 blinds half down, 5 posters and a lit sign panel on the glass. Shapes
+// and colours only, no lettering. Then the glass: a little of the sky and of the street opposite (a row
+// of facades under a ragged roofline, over the road) is reflected even head on, more at a slant.
+const MEDFORD_GLASS = `
+vec3 mfRoom(vec2 p, vec3 d, vec4 room, vec4 pane, vec4 dice, vec3 sunIn, bool lite){
+  vec3 col = ocRoom(p,d,room,pane,dice,sunIn,lite);
+  if (!(room.w>.5 && room.w<1.5) || lite) return col;
+  float show = floor((room.w-1.)/.08+.5);
+  float px = length(d)*.0011, soft = px+.02, far = smoothstep(.08,.34,px);
+  if (show<.5 || far>.98) return col;
+  vec3 dz = vec3(d.xy,max(abs(d.z),1e-2));
+  vec3 L = ocDay*vec3(.80,.88,.94)*.55+vec3(1.,.64,.34)*(.22+.8*ocGlow)*.6+sunIn*.18;
+  float k = 1.-far;
+  if (show<1.5) {
+    for (int t=0;t<2;t++){
+      float z = 2.6-1.2*float(t), top = 3.6-.9*float(t);
+      vec2 r = p+dz.xy*(z/dz.z);
+      float cell = floor(r.x/1.15), fx = fract(r.x/1.15)-.5, n = ocHash2(vec2(cell,room.z+float(t)*3.));
+      float stand = ocBox(r,vec2(-80.,top-1.25),vec2(80.,top-1.05),soft);
+      float pot = step(abs(fx),.30)*ocBox(vec2(0.,r.y),vec2(-1.,top-1.05),vec2(1.,top-.2),soft);
+      float bloom = 1.-smoothstep(.40+.1*n-soft,.42+.1*n+soft,length(vec2(fx*1.25,(r.y-top-.05)/.75)));
+      vec3 bc = n<.3 ? vec3(.86,.22,.28) : n<.5 ? vec3(.95,.78,.25) : n<.7 ? vec3(.92,.88,.82) : n<.85 ? vec3(.62,.30,.62) : vec3(.36,.55,.24);
+      col = mix(col,vec3(.30,.22,.15)*L,stand*k);
+      col = mix(col,mix(vec3(.55,.36,.24),vec3(.30,.32,.30),step(.5,n))*L,pot*k);
+      col = mix(col,bc*L,bloom*step(top-.6,r.y)*k);
+    }
+  } else if (show<2.5) {
+    vec2 r = p+dz.xy*(2.3/dz.z);
+    float rod = ocBox(r,vec2(-80.,6.1),vec2(80.,6.22),soft);
+    float cell = floor(r.x/.62), n = ocHash2(vec2(cell,room.z)), fx = fract(r.x/.62);
+    float coat = step(.06,fx)*step(fx,.94)*ocBox(vec2(0.,r.y),vec2(-1.,6.05-(2.2+1.4*n)),vec2(1.,6.05),soft)*step(.18,n);
+    vec3 cc = n<.35 ? vec3(.20,.24,.32) : n<.55 ? vec3(.62,.52,.40) : n<.7 ? vec3(.58,.18,.20) : n<.85 ? vec3(.86,.84,.78) : vec3(.25,.36,.28);
+    col = mix(col,cc*L*(.85+.25*sin(fx*6.28)),coat*k);
+    col = mix(col,vec3(.12)*L,rod*k);
+  } else if (show<3.5) {
+    vec2 r = p+dz.xy*(.35/dz.z);
+    float hem = 4.4;
+    float cloth = ocBox(vec2(0.,r.y),vec2(-1.,-1.),vec2(1.,hem),soft);
+    float fold = .82+.18*sin(r.x*9.+room.z);
+    col = mix(col,vec3(.90,.87,.80)*L*fold,cloth*.97);
+    col = mix(col,vec3(.30,.24,.16)*L,ocBox(vec2(0.,r.y),vec2(-1.,hem),vec2(1.,hem+.12),soft));
+  } else if (show<4.5) {
+    vec2 r = p+dz.xy*(.3/dz.z);
+    float hem = pane.y+pane.w*.5-pane.w*(.35+.3*fract(room.z*.37));
+    float drop = smoothstep(hem-soft,hem+soft,r.y);
+    float slat = mix(.84+.16*smoothstep(0.,.3,fract(r.y*3.3)),.95,far);
+    col = mix(col,vec3(.80,.78,.72)*L*slat,drop*.96);
+  } else {
+    vec2 r = p+dz.xy*(.06/dz.z);
+    for (int t=0;t<3;t++){
+      float n = ocHash(room.z+float(t)*7.1);
+      vec2 c0 = vec2(pane.x+(n-.5)*pane.z*.7,pane.y-pane.w*.5+2.2+2.6*fract(n*5.3));
+      vec2 hs = vec2(.7+.5*fract(n*3.7),.9+.5*fract(n*9.1));
+      float poster = ocBox(r,c0-hs,c0+hs,soft);
+      vec3 pc = fract(n*13.)<.33 ? vec3(.90,.86,.74) : fract(n*13.)<.66 ? vec3(.80,.36,.20) : vec3(.24,.42,.60);
+      col = mix(col,pc*L*(.8+.2*step(.5,fract((r.y-c0.y)*1.6))),poster*k);
+    }
+    vec2 c1 = vec2(pane.x+pane.z*.25,pane.y+pane.w*.2), h1 = vec2(1.1,.42);
+    float ring = ocBox(r,c1-h1,c1+h1,soft)*(1.-ocBox(r,c1-h1+.1,c1+h1-.1,soft));
+    col = mix(col,vec3(1.,.36,.28)*(.7+.9*ocGlow)+vec3(.25,.05,.03),ring*k);
+  }
+  return col;
+}
+vec3 mfGlass(vec3 inside, vec3 n, vec3 eye, vec4 room, vec3 ray, vec2 at){
+  vec3 g = ocGlass(inside,n,eye,ocSun,ocHigh,ocLow);
+  bool shop = room.w>.5 && room.w<1.5;
+  vec3 r = reflect(-eye,n);
+  float F = pow(1.-max(dot(n,eye),0.),2.5);
+  // The street opposite as a plane 70 ft out from the glass: a row of facades on the walker's ground.
+  float t = 70./max(dot(r,n),.06);
+  vec3 P = cameraPosition+ray, H = P+r*t;
+  float y = H.y-(cameraPosition.y-5.5);
+  vec3 tg = normalize(cross(vec3(0.,1.,0.),n)+vec3(1e-6,0.,0.));
+  float s = dot(H,tg), id = floor(s/34.), h = ocHash(id+3.), fx = fract(s/34.);
+  float top = 22.+24.*h;
+  vec3 wallCol = h<.4 ? vec3(.55,.31,.24) : h<.7 ? vec3(.74,.70,.62) : vec3(.60,.52,.42);
+  float px = length(ray)/max(dot(r,n),.06)*.0011*2.;
+  float wx = fract(s/6.8), wy = fract(y/10.5);
+  float win = smoothstep(.28-px,.3+px,wx)*(1.-smoothstep(.72-px,.74+px,wx))*smoothstep(.28,.3,wy)*(1.-smoothstep(.86,.88,wy));
+  win *= step(12.,y)*step(y,top-2.)*step(.04,fx)*step(fx,.96);
+  vec3 face = mix(wallCol,vec3(.12,.14,.17),win*.85);
+  face = mix(face,vec3(.30,.28,.26),step(y,11.)*step(1.,y));
+  face = mix(face,wallCol*.75,step(top-1.4,y));
+  face *= .8+.2*step(.03,fx);
+  vec3 light = ocLow*1.1+vec3(.14)*ocDay;
+  vec3 sky = streetSkyLite(r,ocSun,ocHigh,ocLow);
+  vec3 refl = y<0. ? vec3(.26,.26,.27)*light : y<top ? face*light : sky;
+  if (shop) g *= 1.-.22*clamp(ocDay,0.,1.);
+  vec3 col = mix(g,refl,shop ? .30+.45*F : .08+.36*F);
+  // Soft slanted sheen that slides across the glass as the view moves.
+  float band = fract((at.x+at.y*.7+dot(r,tg)*9.)/11.);
+  float sheen = smoothstep(.0,.06,band)*(1.-smoothstep(.10,.22,band))+.5*smoothstep(.30,.33,band)*(1.-smoothstep(.36,.40,band));
+  return col+sky*sheen*(shop ? .16 : .08)*clamp(ocDay+.15,0.,1.);
+}
+`;
+
 export function createWallMaterials(THREE, renderer) {
   const base = finishes();
   const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -140,7 +238,20 @@ export function createWallMaterials(THREE, renderer) {
     glass = shared(base.glass.mat.clone());
     glass.vertexColors = false;
     glass.side = THREE.FrontSide;
-    if (sky) reflectSky(glass, sky);
+    if (sky) {
+      reflectSky(glass, sky);
+      // Medford glass on top of the shared rooms: a shop window shows the sky and the street opposite
+      // over its room even head on, and its display varies by shop (MEDFORD_GLASS).
+      const rooms = glass.onBeforeCompile;
+      glass.customProgramCacheKey = () => "medford-front-glass-v1";
+      glass.onBeforeCompile = shader => {
+        rooms(shader);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("vec3 inside = ocRoom(", "vec3 inside = mfRoom(")
+          .replace("outgoingLight = ocGlass(inside,ocN,ocEye,ocSun,ocHigh,ocLow);", "outgoingLight = mfGlass(inside,ocN,ocEye,vRoom,vRay,vAt);")
+          .replace("void main() {", MEDFORD_GLASS + "\nvoid main() {");
+      };
+    }
     return glass;
   }
   return {plain, masked, trim, roof, flat, solid, glassFor, near, base};

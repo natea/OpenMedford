@@ -112,9 +112,9 @@ const ILLUSTRATED = {
     "kerb lines and height", "paint line width",
     // [gauntlet buildings] fronts drawn from the assessor record
     "roof forms and covers (fitted inside the recorded height)", "eaves, rakes and cornices", "wall finishes and paint",
-    "window bays and rhythm, glass and rooms",
-    "doors, stoops, porches, porticoes and bay windows",
-    "shopfronts, awnings and sign boards (only on a retail, mixed-use or office assessor record)",
+    "window bays and rhythm, glass, its reflections and rooms",
+    "doors, side entries, stoops, porches, porticoes, lanterns, foundations and bay windows",
+    "shopfronts, shop doors, window displays, awnings, sign boards and their lamps (only on a retail, mixed-use or office assessor record)",
     "sign lettering: typeface and colours (the names are recorded in OpenStreetMap)",
     "height of a structure with none recorded, drawn from its parcel's assessor storeys",
     "a small outbuilding with no height or storeys, drawn as a one-storey garage or shed",

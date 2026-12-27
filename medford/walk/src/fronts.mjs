@@ -149,11 +149,16 @@ export function lookOf(row, cls, info) {
   const masonry = finish === "brick" || finish === "tan";
   const wall = masonry ? BRICK[(seed >>> 4) % BRICK.length] :
     finish === "stucco" || finish === "block" ? STUCCO[(seed >>> 4) % STUCCO.length] : PAINT[(seed >>> 10) % PAINT.length];
-  const shape = cls === "industrial" || cls === "office" || style === "MODERN" || style === "CONDO-MID" ||
+  // An older masonry block (before 1950, or of no recorded year) keeps punched windows with stone sills
+  // and lintels even where its assessor style reads as an office: the detail bays take an apartment
+  // style word for it (bayStyle) and its far walls the single-window mask.
+  const oldMasonry = masonry && cls !== "industrial" && (!year || year < 1950);
+  const shape = cls === "industrial" || (cls === "office" && !oldMasonry) || style === "MODERN" || style === "CONDO-MID" ||
     (year >= 1960 && cls !== "house") ? "modern" :
     cls === "threedecker" || cls === "apartment" || cls === "shop" || /COLONIAL/.test(style) ? "paired" : "single";
+  const bayStyle = oldMasonry && /MODERN|CONTEMP|CONDO-?MID|OFFICE|LAB/.test(style) ? "APARTMENT" : style;
   return {
-    seed, finish, wall, shape, year, style,
+    seed, finish, wall, shape, year, style, bayStyle,
     kind: finish === "boards" || finish === "shingle" ? "wood" : masonry ? "brick" : "stucco",
     trim: trimFor(wall, seed),
     accent: ACCENT[(seed >>> 3) % ACCENT.length],
@@ -471,7 +476,9 @@ export function frontSegments(p, w, wi) {
       accent: SEG_ACCENT[(h >>> 9) % SEG_ACCENT.length],
       trim: SEG_TRIM[(h >>> 13) % SEG_TRIM.length],
       cornice: p.roof.form === "flat" ? (h >>> 17) % 3 : 1,
-      parapet: p.roof.form === "flat" && m > 1 ? [0, 1, 2, 3, 1.5][(h >>> 19) % 5] : 0,
+      parapet: p.roof.form !== "flat" ? 0 : m > 1 ? [0, 1, 2, 3, 1.5][(h >>> 19) % 5] : [0, 0, 1.5, 2.5][(h >>> 19) % 4],
+      // A crown over the cornice: 0 none, 1 a raised centre panel with its own cap, 2 corner blocks.
+      crown: p.roof.form === "flat" && cuts[i + 1] - cuts[i] >= 18 ? [0, 1, 2, 0, 1][(h >>> 26) % 5] : 0,
       awning: (h >>> 21) % 5 < 2,
       shape: end ? L.shape : ["paired", "single", "modern", "paired"][(h >>> 23) % 4],
     });

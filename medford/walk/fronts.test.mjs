@@ -202,6 +202,41 @@ test("a sign board shows only a name recorded in OpenStreetMap, on the nearest s
   assert.equal(signRoom("shop=florist"), 1);
 });
 
+test("shops vary their window display, a wide shop has its own door, and the glass hooks the shared room shader", {skip: !THREE && "three is not installed"}, async () => {
+  const {shopDisplay} = await import("./src/relief.mjs");
+  const shows = new Set(), kinds = new Set();
+  for (let i = 0; i < 200; i++) {
+    const [kind, show] = shopDisplay(null, (i * 2654435761) >>> 0, "shop");
+    kinds.add(kind);
+    shows.add(kind + ":" + show);
+  }
+  assert.ok(shows.size >= 6 && kinds.size >= 2, `${shows.size} displays`);
+  assert.deepEqual(shopDisplay({tag: "shop=florist"}, 1, "shop")[1], 1);
+  assert.deepEqual(shopDisplay({tag: "amenity=cafe"}, 1, "shop")[1], 3);
+  assert.equal(shopDisplay({tag: "office=insurance"}, 1, "shop")[0], 2);
+  // The Medford glass rewrites two lines of viewer/window-sky.js; they must still be there.
+  const sky = readFileSync(resolve(root, "viewer/window-sky.js"), "utf8");
+  assert.ok(sky.includes("vec3 inside = ocRoom(") && sky.includes("outgoingLight = ocGlass(inside,ocN,ocEye,ocSun,ocHigh,ocLow);"));
+  const walls = readFileSync(resolve(root, "medford/walk/src/walls.mjs"), "utf8");
+  assert.ok(walls.includes('"vec3 inside = mfRoom("') && walls.includes("mfGlass(inside,ocN,ocEye,vRoom,vRay,vAt)"));
+  // A storefront building with room for it gets an entry bay of its own: count wide segments.
+  let wide = 0, segs = 0;
+  for (const b of all) {
+    const box = boxOf(b, heights, ground.height);
+    const p = plan(b, box, fronts.get(b[0]), ground.height);
+    if (!p || !COMMERCIAL.has(p.cls)) continue;
+    p.walls.forEach((w, wi) => {
+      if (!w.body || w.len < 34) return;
+      for (const sg of frontSegments(p, w, wi)) {
+        segs++;
+        if (sg.u1 - sg.u0 - 1.4 - 4.8 >= 7.4) wide++;
+        assert.ok([0, 1, 2].includes(sg.crown));
+      }
+    });
+  }
+  assert.ok(segs && wide / segs > 0.8, `${wide} of ${segs} shops have their own door`);
+});
+
 test("the shell labels every mesh and picks back to its records", {skip: !THREE && "three is not installed"}, async () => {
   const {shellMeshes} = await import("./src/shell.mjs");
   const {reliefSteps} = await import("./src/relief.mjs");
