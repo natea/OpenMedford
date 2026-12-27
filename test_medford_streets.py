@@ -155,12 +155,64 @@ class ParksComparison(unittest.TestCase):
         _, total, unnamed, city = parks.city_parks()
         self.assertEqual(set(city), set(self.rows()))
         before = self.DOC.read_bytes()
-        parks.build()
+        parks.build(verbose=False)
         self.assertEqual(self.DOC.read_bytes(), before)
 
     def test_page_says_the_24_park_list_is_not_held(self):
         self.assertIn("24 passive and active parks", self.DOC.read_text())
         self.assertIn("not held", self.DOC.read_text())
+
+
+class CityStreetscape(unittest.TestCase):
+    NOTICE = "City of Medford GIS: reuse terms unconfirmed"
+
+    def test_every_city_file_carries_the_credit_and_notice(self):
+        manifest = json.loads((CITY / "manifest.json").read_text())
+        self.assertEqual(manifest["notice"], self.NOTICE)
+        self.assertIn("CAI Technologies", manifest["credit"])
+        for entry in manifest["layers"]:
+            data = layer(CITY, entry["key"])
+            self.assertEqual(data["notice"], self.NOTICE)
+            self.assertEqual(len(data["features"]), entry["count"])
+
+    def test_no_personal_fields(self):
+        bad = re.compile(r"owner|resident|phone|tel|email|price|sale|contact|note|comment|user", re.I)
+        for entry in json.loads((CITY / "manifest.json").read_text())["layers"]:
+            for k in layer(CITY, entry["key"])["fields"]:
+                self.assertIsNone(bad.search(k), (entry["key"], k))
+
+    def test_city_set_stays_in_its_folder(self):
+        from medford_streets import check
+        check.check_city()
+        for path in CITY.iterdir():
+            self.assertTrue(path.name == "manifest.json" or path.name.endswith(".json.gz"), path)
+
+    @unittest.skipUnless(PYPROJ and SNAP.is_file(), "needs pyproj and the City snapshot")
+    def test_the_switch_removes_every_city_feature_and_the_check_still_passes(self):
+        from unittest import mock
+        from medford_streets import check, city, sources
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "streetscape"
+            small = tuple(x for x in sources.CITY_LAYERS if x.key in ("bridges", "cemeteries"))
+            with mock.patch.object(city, "CITY_OUT", out), mock.patch.object(check, "CITY_OUT", out), \
+                    mock.patch.object(sources, "CITY_LAYERS", small):
+                city.build()
+                self.assertEqual(sorted(p.name for p in out.iterdir()),
+                                 ["bridges.json.gz", "cemeteries.json.gz", "manifest.json"])
+                city.build(no_city=True)
+                self.assertFalse(out.exists())
+                self.assertIn("city absent", check.check_city()[0])
+
+    def test_without_the_snapshot_nothing_city_is_built(self):
+        from unittest import mock
+        from medford_streets import city, sources
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "streetscape"
+            out.mkdir()
+            (out / "sidewalks.json.gz").write_bytes(b"stale")
+            with mock.patch.object(city, "CITY_OUT", out), mock.patch.object(sources, "CITY_DIR", Path(d) / "none"):
+                self.assertIsNone(city.build())
+            self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

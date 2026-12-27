@@ -196,13 +196,13 @@ OpenStreetMap has {len(named)} named parks, playgrounds, pitches and reservation
     return "".join(lines)
 
 
-def build():
+def build(verbose=True):
     _, els = osm.load_extract()
     meta, total, unnamed, city = city_parks()
     parks = osm_parks(els)
     rows = compare(city, parks)
     DOC.write_text(markdown(meta, total, unnamed, rows, parks), encoding="utf-8")
-    for r in rows:
+    for r in rows if verbose else ():
         print(f"{r['status']:<8} {r['name']:<24} {', '.join(p['name'] or '' for p in r['hits'])}"
               f"{' leads: ' + ', '.join(p['name'] or p['id'] for p in r['leads']) if r['leads'] else ''}")
     return rows
