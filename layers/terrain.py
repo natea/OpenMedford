@@ -25,7 +25,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import cities  # noqa: E402
 
-OUTPUT = ROOT / "data/terrain.json"
 SERVICE = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
 FEET = 3937 / 1200  # US survey feet in a metre
 AVERAGE_FT = 90      # half width of the tent-shaped average around each grid point
@@ -33,10 +32,12 @@ PIT_REACH = 2        # grid steps around such a point that may belong to the sam
 
 
 def use(city):
-    """Point the module at one city's grid, lidar project and raster bounds."""
-    global CITY, ORIGIN, PROJECT, RASTER, GRID, PIT_FT
+    """Point the module at one city's grid, lidar project, raster bounds and output file."""
+    global CITY, ORIGIN, PROJECT, RASTER, GRID, PIT_FT, OUTPUT
     if city.terrain is None:
         raise SystemExit(f"No terrain values in the {city.name} profile.")
+    # Cambridge writes data/terrain.json. A city with a town section writes to its own layers folder.
+    OUTPUT = ROOT / "data/terrain.json" if city.town is None else ROOT / city.town.out / "layers/terrain.json"
     CITY, ORIGIN, PROJECT = city, city.grid.origin, city.terrain.project
     RASTER, GRID, PIT_FT = city.terrain.raster, city.terrain.grid, city.terrain.pit_ft
 
@@ -198,9 +199,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("raster", type=Path, nargs="?", help="Saved raster from the USGS service")
     parser.add_argument("--fetch", action="store_true", help="Download the raster to that path first")
-    parser.add_argument("--write", action="store_true", help="Write data/terrain.json")
+    parser.add_argument("--write", action="store_true", help="Write data/terrain.json (or the city's layers/terrain.json)")
     parser.add_argument("--date", default=date.today().isoformat(), help="Date the source was checked")
-    parser.add_argument("--check", action="store_true", help="Validate data/terrain.json offline")
+    parser.add_argument("--check", action="store_true", help="Validate the shipped terrain file offline")
     cities.add_argument(parser)
     args = parser.parse_args()
     use(cities.load(args.city))
@@ -215,6 +216,7 @@ def main():
         data = build(args.raster.read_bytes(), args.date)
         validate(data)
         if args.write:
+            OUTPUT.parent.mkdir(parents=True, exist_ok=True)
             OUTPUT.write_text(encode(data), encoding="utf-8", newline="\n")
     print(summary(data))
 

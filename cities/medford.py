@@ -8,7 +8,7 @@ Medford has no City-published parcel, footprint or street layer under a stated l
 Cambridge sections (parcels, footprints, streets, street_publisher, atlas) are left out. A command
 that needs one of them stops and says so. The Medford build reads the town section instead.
 """
-from cities import Archive, CityStructures, Grid, Layer, Profile, Town
+from cities import Archive, Boundary, CityStructures, Grid, Layer, Profile, Terrain, Town, Transit
 
 S3 = "https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.gov/shapefiles/"
 L3 = S3 + "l3parcels/L3_SHP_M176_MEDFORD.zip"
@@ -84,6 +84,33 @@ PROFILE = Profile(
             terms="No license stated. Reuse terms unconfirmed. Owner decision 2026-12-27 to use it as a separate layer set.",
             out="data/medford/city",
             min_share=0.5,
+        ),
+    ),
+    # Terrain (task 4.4). Read by layers/terrain.py. The same USGS 3DEP lidar project as Cambridge
+    # (docs/medford/audit/transit-terrain.md). The town polygon spans local east -12,321 to 8,947 ft and
+    # north -8,333 to 12,496 ft. The grid adds about 900 ft of ground on each side; the raster adds 300 ft
+    # more so the 90 ft average reaches every grid point.
+    terrain=Terrain(
+        project="MA_CentralEastern_2021_B21",
+        acquired=("2021-03-20", "2021-04-24"),
+        raster={"west": -13550, "north": 13800, "step": 10, "cols": 2374, "rows": 2336},
+        grid={"west": -13250, "north": 13500, "step": 125, "cols": 186, "rows": 183},
+        # Cambridge fills open pits below the river level. In Medford the hydro-flattened water itself lies
+        # below that: about -2 ft on the dammed Mystic and -5.3 ft on the tidal river south of the town.
+        # No open excavation is known, so the threshold sits under all of it and nothing is filled.
+        pit_ft=-6.0,
+    ),
+    # Transit (task 4.3). Read by layers/shapes.py, bus.py, mbta.py, underground.py and boundary.py.
+    # Values checked against the pinned MBTA feed (Winter 2027 version D) in docs/medford/audit/transit-terrain.md.
+    # Green Line B and C reach Medford/Tufts only on atypical early morning patterns, so they are left out.
+    # The boundary has no git commit: layers/boundary.py cuts it from the town boundary archive above.
+    transit=Transit(
+        municipality="Medford",
+        rail_routes=("Green-E", "Orange", "CR-Lowell"),
+        boundary=Boundary(
+            url=TOWNS, commit="", commit_date="",
+            publisher="MassGIS (Bureau of Geographic Information)",
+            license="Not stated in the package. Metadata use limit: a cartographic product, not a legal boundary",
         ),
     ),
 )
