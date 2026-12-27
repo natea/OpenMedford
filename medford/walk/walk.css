@@ -71,6 +71,12 @@ button:active{transform:translateY(1px)}
 #info .illus{background:#fff1da;border-radius:8px;padding:6px 8px;margin-top:4px;display:block}
 #info p.small{margin-top:10px}
 
+/* where you are, and the next place on the tour */
+#placeBar{position:fixed;left:50%;transform:translateX(-50%);top:82px;z-index:4;font-size:14px}
+#vicinity{padding:8px 12px;font-weight:600}
+#vicinity:empty{display:none}
+#nextPlace{background:var(--warm);border-radius:11px;padding:8px 12px}
+#nextPlace:hover{background:#f0c870}
 /* notice */
 #notice{position:fixed;left:50%;transform:translateX(-50%);top:86px;padding:8px 14px;border-radius:11px;box-shadow:var(--shade);background:var(--paper);text-align:center;font-size:13px;max-width:min(460px,85vw);z-index:7}
 
@@ -141,7 +147,9 @@ body[data-mode=geometry] #illusNote{display:none}
   #displayPanel{width:min(320px,calc(100vw - 20px));max-height:calc(100dvh - 140px)}
   #info{top:118px;left:10px;width:min(330px,calc(100% - 20px));max-height:calc(100dvh - 330px);z-index:5}
   #info h2{font-size:21px}
-  #notice{top:118px}
+  #notice{top:160px}
+  #placeBar{top:110px;left:auto;right:10px;transform:none;font-size:13px}
+  #placeBar #vicinity{display:none}
   #nav{bottom:calc(var(--foot,24px) + 8px)}
   #map{left:11px;bottom:calc(var(--foot,24px) + 74px);width:104px;height:104px}
   #junction{bottom:calc(var(--foot,24px) + 74px);right:10px;max-width:min(250px,calc(100vw - 132px))}

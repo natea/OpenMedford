@@ -316,6 +316,31 @@ export function createUI(ctx) {
     });
   }
 
+  // The nearest named place, and the next one on a tour of the manifest's places.
+  let near = null;
+  function vicinity() {
+    const m = data.manifest, s = mv().position();
+    let best = null, d = Infinity;
+    for (const p of m.places) {
+      const e = Math.hypot(p.point[0] / 10 - s.x, p.point[1] / 10 - s.y);
+      if (e < d) [best, d] = [p, e];
+    }
+    if (!best) return;
+    const next = m.places[(m.places.indexOf(best) + (d < 1500 ? 1 : 0)) % m.places.length];
+    const key = (d < 1500 ? best.key : "") + ">" + next.key;
+    if (key === near) return;
+    near = key;
+    $("#vicinity").textContent = d < 1500 ? best.name : "";
+    $("#nextPlace").innerHTML = esc(next.name) + " <span aria-hidden=\"true\">→</span>";
+    $("#nextPlace").title = "Go to " + next.name;
+    $("#nextPlace").onclick = () => {
+      hideInfo();
+      closeTurns();
+      mv().goPlace(next.point[0] / 10, next.point[1] / 10, 0);
+    };
+    $("#placeBar").hidden = false;
+  }
+
   function wire() {
     wirePlaces();
     wireSearch();
@@ -399,7 +424,7 @@ export function createUI(ctx) {
 
   // ---------- the cover: hold until the first view is built ----------
 
-  let coverAt = 0, coverDone = false, turnAt = 0;
+  let coverAt = 0, coverDone = false, turnAt = 0, vicinityAt = 0;
   function cover(now) {
     if (coverDone) return;
     const W = ctx.W;
@@ -520,6 +545,10 @@ export function createUI(ctx) {
         $("#direction").textContent = turnLabel(turn) + " · " + Math.max(0, Math.ceil(turn.distance)) + " ft";
       }
       if (minimap) minimap.draw();
+      if (now - vicinityAt > 400) {
+        vicinityAt = now;
+        vicinity();
+      }
       status(now);
     },
   };

@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=a733780e429d"></script>
+<script defer src="app.js?v=de648f20845a"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -46,6 +46,7 @@
     </details>
   </div>
 </header>
+<div id="placeBar" class="card" hidden><span id="vicinity"></span><button id="nextPlace" type="button"></button></div>
 <div id="notice" role="status" hidden></div>
 <section id="info" class="card" hidden aria-live="polite"></section>
 <div id="map" class="card" title="Tap the map to go to the nearest street there">
