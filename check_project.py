@@ -41,6 +41,8 @@ def main():
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")
+        # [gauntlet buildings] Illustrated fronts: roofs inside the recorded height, storeys, labels.
+        run("node", "--test", "medford/walk/fronts.test.mjs")
     run(python, "layers/check.py", "--city", city)
     run(python, "baseline.py", "--check", "--city", city)
     run(python, "envelopes.py", "--check", "--city", city)

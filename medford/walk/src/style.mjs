@@ -108,7 +108,12 @@ const ILLUSTRATED = {
     roof: "#77706a", edge: "#5e5750", slab: "#efebe0", slabRoof: "#f4f1e8", slabEdge: "#4b4336",
   },
   illustrations: ["sky and clouds", "sunlight and shadows", "ground colour", "surface colours and textures", "street widths",
-    "kerb lines and height", "paint line width", "wall colours", "roof edge band", "window rhythm", "signal posts",
+    "kerb lines and height", "paint line width",
+    // [gauntlet buildings] fronts drawn from the assessor record
+    "roof forms and covers (fitted inside the recorded height)", "eaves, rakes and cornices", "wall finishes and paint",
+    "window bays and rhythm, glass and rooms",
+    "doors and stoops", "shopfronts (only on a retail or mixed-use assessor record)",
+    "height of a structure with none recorded, drawn from its parcel's assessor storeys", "signal posts",
     "tree canopies"],
   fog: [700, 2000],
   light: {hemi: 1.9, sun: 2.2},

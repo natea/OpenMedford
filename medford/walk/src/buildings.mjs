@@ -1,12 +1,32 @@
-// Buildings and fronts. One merged mesh of MassGIS structures a tile, raised to the City height where
-// one is recorded; a structure with no height is a low marker with an outline. Illustrated mode adds
-// wall colours, a roof edge band and window rows (meshes.mjs buildingMeshes), each labelled.
+// Buildings and fronts.
 //
-// Interface: createBuildings(ctx) -> {tile(t), near(x, y, r), records()}
+// Geometry mode: one merged mesh of MassGIS structures a tile, raised to the City height where one is
+// recorded; a structure with no height is a low marker with an outline (meshes.mjs buildingMeshes).
+// Nothing illustrated is built.
+//
+// Illustrated mode: each structure is planned from its records (fronts.mjs): the outline, the City
+// height, and the assessor style, storeys, year and use of its rank 1 parcel
+// (data/medford/walk/fronts/fronts.json.gz, built by medford_walk/fronts.py). The tile shell
+// (shell.mjs) draws wall finishes with painted windows, foundations, gables, pitched, hipped and flat
+// roofs with eaves and cornices. Near the walker relief.mjs replaces the painted windows with real
+// bays, glass that opens onto rooms, doors with stoops and, where the assessor use is retail or mixed,
+// shopfronts. Roof forms, finishes, paint, bays, doors and shopfronts are illustration; a roof is fitted
+// inside the recorded height. A structure with no recorded height stays a marker, except the largest
+// structure on a parcel with assessor storeys, which is raised from them as labelled illustration
+// (record.drawnFrom); the inspector says so.
+//
+// Interface: createBuildings(ctx) -> {tile(t), frame(), mode(), streets(), near(x, y, r), count(), stats()}
 //   tile(t)        a Group for the tile, with userData.records for picking and collisions
 //   near(x, y, r)  structure records of loaded tiles within r ft of a point (bbox in feet, rings in tenths)
 import {tilesNear} from "./geo.mjs";
-import {buildingMeshes} from "./meshes.mjs";
+import {boxOf, buildingMeshes} from "./meshes.mjs";
+import {frontsTable, plan, streetIndex, frontWall} from "./fronts.mjs";
+import {shellMeshes} from "./shell.mjs";
+import {createWallMaterials} from "./walls.mjs";
+import {reliefSteps} from "./relief.mjs";
+import {art} from "../../../viewer/architecture.js";
+
+const FRONTS = "../../data/medford/walk/fronts/fronts.json.gz";
 
 export function createBuildings(ctx) {
   const {THREE, data} = ctx;
@@ -31,27 +51,155 @@ export function createBuildings(ctx) {
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}),
   };
   for (const m of Object.values(materials)) m.userData.shared = true;
-  const byTile = new Map();
+  let walls = null;
+  const byTile = new Map(), plansByTile = new Map();
+  let fronts = null, index = null;
+  const frontsReady = fetch(FRONTS).then(async res => {
+    if (!res.ok) throw new Error(FRONTS + " " + res.status);
+    const text = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text();
+    fronts = frontsTable(JSON.parse(text));
+  }).catch(err => console.warn("Medford fronts not loaded; drawing plain structures.", err));
 
+  // ---------- relief near the walker ----------
+  const relief = {group: null, at: [Infinity, Infinity], job: null, dirty: true, ms: 0, counts: null};
+  const range = () => (ctx.phone() ? 150 : 260);
+  const fine = () => (ctx.phone() ? 70 : 115);
+  let sky = null;
+  const windowSky = () => {
+    if (sky) return sky;
+    ctx.scene.traverse(o => {
+      const u = o.material && o.material.uniforms;
+      if (!sky && u && u.towardSun && u.high && u.low) sky = u;
+    });
+    return sky;
+  };
+  function dropRelief() {
+    if (relief.group) {
+      ctx.world.remove(relief.group);
+      relief.group.traverse(o => o.geometry && o.geometry.dispose());
+      relief.group = null;
+    }
+    relief.job = null;
+    if (walls) walls.near.value.set(0, 0, -1);
+  }
+  function startRelief(x, y) {
+    const r = range();
+    const plans = [];
+    for (const w of tilesNear(x, y, r + 60))
+      for (const p of plansByTile.get(w.key) || [])
+        if (Math.hypot(p.roof.box.cx - x, p.roof.box.cy - y) < r) plans.push(p);
+    plans.sort((a, b) => Math.hypot(a.roof.box.cx - x, a.roof.box.cy - y) - Math.hypot(b.roof.box.cx - x, b.roof.box.cy - y));
+    relief.job = {gen: reliefSteps(THREE, plans, {eye: [x, y], fine: fine(), mats: walls, sky: windowSky(),
+      ground: data.terrain.surface, mobile: ctx.phone()}), x, y, r, t0: performance.now(), work: 0};
+    relief.at = [x, y];
+    relief.dirty = false;
+  }
+  function frame() {
+    if (ctx.style().name !== "illustrated" || !walls) return;
+    const x = ctx.camera.position.x, y = -ctx.camera.position.z;
+    if (!relief.job && (relief.dirty || Math.hypot(x - relief.at[0], y - relief.at[1]) > (ctx.phone() ? 45 : 70)))
+      startRelief(x, y);
+    const job = relief.job;
+    if (!job) return;
+    const t0 = performance.now();
+    let res;
+    do res = job.gen.next();
+    while (!res.done && performance.now() - t0 < 3);
+    job.work += performance.now() - t0;
+    if (!res.done) return;
+    relief.job = null;
+    if (relief.group) {
+      ctx.world.remove(relief.group);
+      relief.group.traverse(o => o.geometry && o.geometry.dispose());
+    }
+    relief.group = res.value;
+    ctx.world.add(relief.group);
+    relief.ms = +job.work.toFixed(1);
+    relief.counts = relief.group.userData.counts;
+    walls.near.value.set(job.x, job.y, job.r);
+    ctx.emit("block", {relief: true});
+  }
+
+  // ---------- tiles ----------
   function tile(t) {
     if (!t.data.b.length) return null;
-    const b = buildingMeshes(THREE, t.data, data.heights, data.terrain.surface, ctx.style(), materials);
-    b.mesh.castShadow = b.mesh.receiveShadow = true;
+    const style = ctx.style();
+    const ground = data.terrain.surface;
     const group = new THREE.Group();
-    group.add(...[b.mesh, b.windows, b.outlines].filter(Boolean));
-    group.userData.records = b.records;
-    byTile.set(t.key, b.records);
-    group.userData.dispose = () => byTile.delete(t.key);
+    let planned = [];
+    let rest = t.data.b;
+    if (style.name === "illustrated" && fronts) {
+      walls ??= createWallMaterials(THREE, ctx.renderer);
+      index ??= data.streets ? streetIndex(data.streets.paths) : null;
+      rest = [];
+      for (const b of t.data.b) {
+        const box = boxOf(b, data.heights, ground);
+        const p = plan(b, box, fronts.get(b[0]), ground);
+        if (!p) {
+          rest.push(b);
+          continue;
+        }
+        p.front = frontWall(p, index);
+        let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+        for (const poly of b[5])
+          for (let k = 0; k < poly[0].length; k += 2) {
+            bx0 = Math.min(bx0, poly[0][k] / 10); bx1 = Math.max(bx1, poly[0][k] / 10);
+            by0 = Math.min(by0, poly[0][k + 1] / 10); by1 = Math.max(by1, poly[0][k + 1] / 10);
+          }
+        const info = p.info;
+        p.record = {row: b[0], struct: b[1], imageryDate: b[2], imagery: b[3], type: b[4], ...box,
+          bbox: [bx0, by0, bx1, by1], rings: b[5],
+          drawnFrom: p.drawnFrom || 0, drawnTop: p.top,
+          front: info ? {loc: info.loc, style: info.style, stories: info.stories, year: info.year,
+            use: info.useDesc, useCode: info.use, main: info.main, cls: p.cls} : null,
+          illustration: `Roof form (${p.roof.form}), wall finish, paint, windows, doors` + (p.cls === "shop" ? ", shopfront" : "") +
+            " are illustration."};
+        planned.push(p);
+      }
+      if (planned.length) {
+        const shell = shellMeshes(THREE, planned, walls, t.key);
+        group.add(shell);
+      }
+      plansByTile.set(t.key, planned);
+      relief.dirty = true;
+    }
+    let recs = planned.map(p => p.record);
+    if (rest.length) {
+      const b = buildingMeshes(THREE, {...t.data, b: rest}, data.heights, ground, style, materials);
+      b.mesh.castShadow = b.mesh.receiveShadow = true;
+      group.add(...[b.mesh, b.windows, b.outlines].filter(Boolean));
+      recs = recs.concat(b.records);
+    }
+    group.userData.records = recs;
+    byTile.set(t.key, recs);
+    group.userData.dispose = () => {
+      byTile.delete(t.key);
+      plansByTile.delete(t.key);
+    };
     return group;
   }
 
+  function mode() {
+    const illustrated = ctx.style().name === "illustrated";
+    art.on.value = illustrated ? 1 : 0;
+    dropRelief();
+    relief.dirty = true;
+  }
+
   return {
-    tile,
+    tile, frame, mode,
+    streets() {
+      index = null;
+      dropRelief();
+    },
+    ready: () => frontsReady,
     near(x, y, r = 60) {
       const out = [];
       for (const w of tilesNear(x, y, r)) if (byTile.has(w.key)) out.push(...byTile.get(w.key));
       return out;
     },
     count: () => [...byTile.values()].reduce((a, r) => a + r.length, 0),
+    stats: () => ({relief: relief.group ? {ms: relief.ms, ...relief.counts} : null,
+      planned: [...plansByTile.values()].reduce((a, p) => a + p.length, 0)}),
   };
 }
