@@ -59,7 +59,7 @@ def sources():
                 item['sha256_selected_members'])
     for entry in REGISTER.entries:
         add(entry.layer, entry.date, entry.date_type, entry.source, entry.coverage)
-    # The citywide street export above already records TRANS_Centerlines.
+    # The citywide street export above already records the street centerline layer.
     # The corridor snapshot keeps hashes of full responses, not selected ZIP members.
     corridor = json.loads((DATA / 'central-transit.json').read_text(encoding='utf-8'))
     for key in ('Intersections', 'Subway_Headhouses', 'Bus_Shelters', 'rail_context'):

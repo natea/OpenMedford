@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 
+import check_cities
 import cities
 
 ROOT = Path(__file__).resolve().parent
@@ -63,6 +64,45 @@ class Loader(unittest.TestCase):
         self.assertEqual((layer.crs, grid.origin), ("EPSG:26986", (0, 0)))
         with self.assertRaises(SystemExit):
             cities.prj_markers("EPSG:26986")  # no .prj check is recorded until a real file is seen
+
+
+class SharedScripts(unittest.TestCase):
+    def test_shared_scripts_hold_no_city_values(self):
+        table = check_cities.table_for(cities.available())
+        self.assertEqual(check_cities.scan([ROOT / p for p in check_cities.SHARED], table), [])
+
+    def test_a_planted_value_is_found(self):
+        profile = cities.load()
+        plants = {
+            "URL": profile.addresses.url,
+            "URL host": "https://" + profile.parcels.layers["parcels"].download.split("/")[2] + "/other",
+            "layer name": profile.footprints.name,
+            "digest": profile.footprints.sha256,
+            "origin coordinate": str(profile.grid.origin[0]),
+            "expected count": str(profile.parcels.layers["parcels"].rows),
+        }
+        table = check_cities.table_for(["cambridge"])
+        with tempfile.TemporaryDirectory() as tmp:
+            for kind, value in plants.items():
+                with self.subTest(kind=kind):
+                    script = Path(tmp) / "build.py"
+                    script.write_text((ROOT / "build.py").read_text() + f"\nPLANTED = {value!r}\n")
+                    hits = check_cities.scan([script], table)
+                    self.assertTrue(hits, kind)
+                    self.assertTrue(any(k.endswith(kind) for *_, k, _ in hits), hits)
+                    done = subprocess.run([sys.executable, "check_cities.py", str(script)], cwd=ROOT,
+                                          capture_output=True, text=True)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertIn("city values found in shared scripts", done.stderr)
+
+    def test_a_longer_number_is_not_an_origin(self):
+        table = {"2963000": "cambridge origin coordinate"}
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "x.py"
+            script.write_text("A = 12963000\nB = 29630001\n")
+            self.assertEqual(check_cities.scan([script], table), [])
+            script.write_text("C = 2963000.0\n")  # a float origin is still the origin
+            self.assertEqual(len(check_cities.scan([script], table)), 1)
 
 
 class CityArgument(unittest.TestCase):
