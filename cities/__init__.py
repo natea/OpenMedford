@@ -61,6 +61,8 @@ class Profile:
     title: str
     grid: Grid
     parcels: Parcels
+    footprints: Layer          # building footprints read by buildings.py and atlas.py
+    streets: dict[str, Layer]  # role -> layer, in the order the street manifest lists them
 
 
 def available():
