@@ -42,7 +42,7 @@ import {roadWidth} from "./style.mjs";
 
 export const ILLUSTRATION = {
   roads: "road surface widened from OpenStreetMap centerlines to the City sidewalk edges",
-  finish: "asphalt grain and cracks, concrete slab joints, granite kerbs, worn paint and tree pits",
+  finish: "asphalt grain and cracks, concrete slab joints, granite kerbs and worn paint",
   centreLines: "yellow on paired City road lines",
   curbs: "kerbs along City sidewalk edges beside a street",
   markings: "paint line width",

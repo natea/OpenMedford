@@ -523,3 +523,33 @@ test("street life is illustration only: nothing in Geometry mode, every piece la
     assert.deepEqual(illustrationsIn(world), [], "switching to geometry mode clears every actor");
   });
 // --- end street life ---
+
+// --- integration r1: one building slice a frame, shared by the ground, the relief and the trees ---
+test("pace shares one slice a frame between builders, each taking at least one step", async () => {
+  const {createPace} = await import("./src/pace.mjs");
+  const pace = createPace({phone: () => false, W: {workTimes: [4]}, renderer: null});
+  pace.frame();
+  const busy = ms => (function* () {
+    for (;;) {
+      const t = performance.now();
+      while (performance.now() - t < ms);
+      yield;
+    }
+  })();
+  const t0 = performance.now();
+  pace.run(busy(0.5));
+  const first = performance.now() - t0;
+  assert.ok(first >= pace.budget() - 0.6, "the first builder may spend the slice");
+  let steps = 0;
+  const counted = (function* () {
+    for (;;) {
+      steps++;
+      yield;
+    }
+  })();
+  pace.run(counted);
+  assert.equal(steps, 1, "a builder after the slice is spent still takes one step");
+  assert.ok(pace.left() <= 0);
+  pace.frame();
+  assert.ok(pace.left() > 0, "the next frame has a new slice");
+});

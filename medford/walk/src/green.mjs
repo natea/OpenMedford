@@ -212,7 +212,8 @@ export function createGreen(ctx) {
       }
     }
     yield;
-    const pits = pitMesh(treePits(near.map(p => table[p[5]]), (data.streets && data.streets.walks) || [], walkGrid, streetGrid));
+    // [integration r1] Pits at every tree drawn (branched and card crowns): the ground no longer lays its own.
+    const pits = pitMesh(treePits([...near, ...distant].map(p => table[p[5]]), (data.streets && data.streets.walks) || [], walkGrid, streetGrid));
     if (pits) g.add(pits);
     yield;
     for (const m of g.children) {
@@ -240,9 +241,6 @@ export function createGreen(ctx) {
     }
   }
 
-  // The inspector: ui.mjs shows structures, ground and stations and leaves other hits alone, so a tap
-  // whose first hit is a tree shows the City's record here. Registered before ui.mjs wires its own.
-  const ray = new THREE.Raycaster();
   function recordAt(faceIndex, ranges) {
     for (let k = 0; k < ranges.length; k += 3) if (faceIndex >= ranges[k] && faceIndex < ranges[k + 1]) return ranges[k + 2];
     return -1;
@@ -252,23 +250,18 @@ export function createGreen(ctx) {
     if (!t) return null;
     return {id: t.id, name: t.name || "Species not recorded", dbh: t.dbh, x: t.x, y: t.y, habit: t.form || "broadleaf"};
   }
-  ctx.on("pick", ({x, y}) => {
-    if (!block || typeof document === "undefined") return;
-    const el = ctx.renderer.domElement, r = el.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), ctx.camera);
-    const hit = ray.intersectObjects(ctx.world.children, true)[0];
-    if (!hit || hit.object.userData.kind !== "trees" || !hit.object.userData.treeRanges) return;
+  // [integration r1] ui.mjs asks each module to inspect the first hit (inspect(hit) -> {selected, html}),
+  // so one tap shows one card, with the inspector's close button.
+  function inspect(hit) {
+    if (!block || hit.object.userData.kind !== "trees" || !hit.object.userData.treeRanges) return null;
     const t = record(recordAt(hit.faceIndex, hit.object.userData.treeRanges));
-    const info = document.querySelector("#info");
-    if (!t || !info) return;
-    ctx.W.selected = {tree: t.id};
+    if (!t) return null;
     const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
-    info.innerHTML = `<h2>${esc(t.name)}</h2>` +
+    return {selected: {tree: t.id}, html: `<h2>${esc(t.name)}</h2>` +
       `<p>City of Medford tree inventory, object ${esc(t.id)}. ` +
       (t.dbh > 0 ? `Trunk diameter at breast height: ${esc(t.dbh)} in, as recorded.` : "Trunk diameter not recorded; drawn at 11 in.") +
-      `</p><p>Illustration: the height, branches and leaves are drawn, not recorded; the crown follows a ${esc(t.habit)} habit for the species.</p>`;
-    info.hidden = false;
-  });
+      `</p><p>Illustration: the height, branches and leaves are drawn, not recorded; the crown follows a ${esc(t.habit)} habit for the species.</p>`};
+  }
 
   function frame() {
     if (ctx.state.mode !== "illustrated" || !ctx.ready() || !grid) return;
@@ -288,9 +281,14 @@ export function createGreen(ctx) {
     if (!job && (!block || Math.hypot(x - block.x, y - block.y) > STRIDE)) job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
     if (!job || compiling) return;
     const t = performance.now(), until = t + (ctx.phone() ? 3 : 4);
+    // [integration r1] Trees share the frame's building slice with the ground and the relief (pace.mjs).
+    const pace = ctx.get("pace");
     while (performance.now() < until) {
-      const r = job.it.next();
-      if (!r.done) continue;
+      const r = pace ? pace.run(job.it) : job.it.next();
+      if (!r.done) {
+        if (pace) break;
+        continue;
+      }
       job.work += performance.now() - t;
       const done = job, value = r.value;
       const swap = () => {
@@ -336,5 +334,6 @@ export function createGreen(ctx) {
     settled: () => ctx.state.mode !== "illustrated" || !table.length || (!!block && !job && !compiling),
     stats: () => ({...stats, building: !!job, records: table.length}),
     record,
+    inspect,
   };
 }

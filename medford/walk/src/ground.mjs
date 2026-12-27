@@ -210,7 +210,8 @@ export function createGround(ctx) {
       }
     });
     yield;
-    yield* lay(s.wells || [], walk, 0.395, white, null, KIND.earth);
+    // [integration r1] Tree pits are drawn once, by green.mjs (mulch in a granite edge at every tree it
+    // draws); s.wells stays in the street section for tests and other readers but is not laid here.
     walk.kind = 0;
     solid.paint = true;
     const tint = s.markingPaint;

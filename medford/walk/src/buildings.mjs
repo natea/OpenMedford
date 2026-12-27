@@ -18,7 +18,7 @@
 // Interface: createBuildings(ctx) -> {tile(t), frame(), mode(), streets(), near(x, y, r), count(), stats()}
 //   tile(t)        a Group for the tile, with userData.records for picking and collisions
 //   near(x, y, r)  structure records of loaded tiles within r ft of a point (bbox in feet, rings in tenths)
-import {tilesNear} from "./geo.mjs";
+import {inRings, tilesNear} from "./geo.mjs";
 import {boxOf, buildingMeshes} from "./meshes.mjs";
 import {frontsTable, plan, streetIndex, frontWall} from "./fronts.mjs";
 import {shellMeshes} from "./shell.mjs";
@@ -67,6 +67,9 @@ export function createBuildings(ctx) {
   let sky = null;
   const windowSky = () => {
     if (sky) return sky;
+    // [integration r1] One sky for glass: the light piece's dome uniforms when it offers them.
+    const light = ctx.get("light");
+    if (light && light.sky && light.sky()) return (sky = light.sky());
     ctx.scene.traverse(o => {
       const u = o.material && o.material.uniforms;
       if (!sky && u && u.towardSun && u.high && u.low) sky = u;
@@ -102,9 +105,14 @@ export function createBuildings(ctx) {
     const job = relief.job;
     if (!job) return;
     const t0 = performance.now();
+    // [integration r1] The relief shares the frame's building slice with the ground and the trees (pace.mjs).
+    const pace = ctx.get("pace");
     let res;
-    do res = job.gen.next();
-    while (!res.done && performance.now() - t0 < 3);
+    if (pace) res = pace.run(job.gen);
+    else {
+      do res = job.gen.next();
+      while (!res.done && performance.now() - t0 < 3);
+    }
     job.work += performance.now() - t0;
     if (!res.done) return;
     relief.job = null;
@@ -194,6 +202,20 @@ export function createBuildings(ctx) {
     },
     ready: () => frontsReady,
     plans: () => [...plansByTile.values()].flat(),
+    // [integration r1] A tap on near relief (bays, doors, stoops, porches, shopfronts) reads the structure it
+    // stands on or against: the record whose outline holds the point, else the nearest outline within 8 ft.
+    structureAt(x, y) {
+      let best = null, bd = 8;
+      for (const rec of this.near(x, y, 40)) {
+        if (!rec.rings || !rec.bbox) continue;
+        const [x0, y0, x1, y1] = rec.bbox;
+        const d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+        if (d > bd) continue;
+        if (rec.rings.some(poly => inRings(x * 10, y * 10, poly))) return rec;
+        if (d < bd) best = rec, bd = d;
+      }
+      return best;
+    },
     near(x, y, r = 60) {
       const out = [];
       for (const w of tilesNear(x, y, r)) if (byTile.has(w.key)) out.push(...byTile.get(w.key));

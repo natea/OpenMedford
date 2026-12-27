@@ -476,14 +476,16 @@ export function createUI(ctx) {
       <p class="small">Outline: MassGIS Building Structures. The imagery year is when the picture was taken, not when the building was built.</p>`);
   }
 
-  function showGround(x, y, parcels) {
+  function showGround(x, y, parcels, illustration = null) {
     const parts = parcelsAt({p: parcels || []}, x * 10, y * 10);
     const lots = parts.map(p => `<li><b>${esc(p[0])}</b>${p[1] ? " · " + esc(p[1]) : ""}${p[2] ? " · " + esc(p[2]) : ""}` +
       ` <a href="${MAP}#lot=${encodeURIComponent(p[0])}">Open in the parcel map</a></li>`);
     showInfo(`<h2>Ground</h2><dl><dt>Point</dt><dd>${x.toFixed(1)} ft east, ${y.toFixed(1)} ft north of the Medford origin;
       ground ${data.terrain.surface(x, y).toFixed(1)} ft NAVD88 (USGS 3DEP)</dd>
       <dt>Parcel LOC_ID</dt><dd>${lots.length ? `<ul>${lots.join("")}</ul>` : "No MassGIS parcel here (street, water or outside the town)."}</dd></dl>
-      <p class="small">Parcel lines are for planning, not legal or surveyed boundaries.</p>`);
+      <p class="small">Parcel lines are for planning, not legal or surveyed boundaries.</p>` +
+      // [integration r1] A tap on an illustrated object (a lamp, a car, a person, paving) names it before the ground under it.
+      (illustration ? `<p class="small illus">You tapped ${esc(illustration)}: illustration, not a record. The record below is the ground under it.</p>` : ""));
   }
 
   function showAddress(it) {
@@ -509,6 +511,22 @@ export function createUI(ctx) {
       o = o.parent;
       u = o.userData;
     }
+    // [integration r1] Modules that own a kind of object describe it: inspect(hit) -> {selected, html}.
+    for (const name of ["green", "life", "distance", "buildings"]) {
+      const m = ctx.get(name), card = m && m.inspect && m.inspect(hit, o);
+      if (card) {
+        ctx.W.selected = card.selected;
+        return showInfo(card.html);
+      }
+    }
+    // Relief near the walker (bays, doors, stoops, porches, shopfronts) reads the structure it belongs to.
+    const label = hit.object.userData.illustration || u.illustration;
+    const relief = !u.kind && label && /window|door|stoop|porch|shopfront|bays/.test(label) && ctx.get("buildings").structureAt
+      ? ctx.get("buildings").structureAt(hit.point.x, -hit.point.z) : null;
+    if (relief) {
+      ctx.W.selected = relief;
+      return showBuilding(relief);
+    }
     if (u.kind === "structures" && u.starts) {
       let lo = 0, hi = u.starts.length - 1;
       while (lo < hi) {
@@ -532,7 +550,7 @@ export function createUI(ctx) {
       const x = hit.point.x, y = -hit.point.z;
       const tile = ctx.W.tiles.get(tileKey(...tileOf(x, y)));
       ctx.W.selected = {ground: [x, y]};
-      showGround(x, y, tile && tile.data ? tile.data.p : []);
+      showGround(x, y, tile && tile.data ? tile.data.p : [], label);
     }
   }
 
