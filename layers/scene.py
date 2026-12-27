@@ -8,9 +8,11 @@ import json
 from math import floor
 from pathlib import Path
 
+import cities
+if __name__ == "__main__":
+    cities.check_argv()
 import shapely as geo
 from shapely.affinity import translate
-import cities
 from layers.glb import Scene, packed
 
 ROOT = Path(__file__).resolve().parents[1]

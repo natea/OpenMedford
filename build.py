@@ -8,6 +8,9 @@ from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
 import argparse,json,re,csv,sys
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'vendor'))
+import cities
+if __name__ == "__main__":
+    cities.check_argv()
 import numpy as np, shapefile, shapely as shp
 from shapely.geometry import shape
 import cities

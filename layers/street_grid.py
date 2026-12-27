@@ -12,6 +12,9 @@ import json
 from math import floor
 from pathlib import Path
 
+import cities
+if __name__ == "__main__":
+    cities.check_argv()
 import shapefile
 import shapely as geo
 from shapely.geometry import shape

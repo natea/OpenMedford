@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import importlib
 from pathlib import Path
+import sys
 
 DEFAULT = "cambridge"
 HERE = Path(__file__).resolve().parent
@@ -171,6 +172,19 @@ def load(name=DEFAULT, only=None):
     if not isinstance(profile, Profile) or profile.name != name:
         raise SystemExit(f"cities/{name}.py must define PROFILE = Profile(name={name!r}, ...)")
     return profile
+
+
+def check_argv(only=None, argv=None):
+    """Stop on an unknown --city before a script loads numpy, pyshp or Shapely.
+
+    Scripts call this under if __name__ == "__main__" ahead of their heavy imports, so the
+    city error does not depend on the build dependencies. argparse reads --city again later."""
+    argv = sys.argv[1:] if argv is None else argv
+    for i, arg in enumerate(argv):
+        if arg == "--city" and i + 1 < len(argv):
+            load(argv[i + 1], only)
+        elif arg.startswith("--city="):
+            load(arg.split("=", 1)[1], only)
 
 
 def prj_markers(crs):

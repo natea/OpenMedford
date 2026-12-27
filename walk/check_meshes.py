@@ -5,13 +5,15 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import numpy as np
-from check_facades import verify
+import sys
 
 ROOT = Path(__file__).resolve().parent
-import sys  # noqa: E402
 sys.path.insert(0, str(ROOT.parent))
 import cities  # noqa: E402
+if __name__ == "__main__":
+    cities.check_argv(only=("cambridge",))
+import numpy as np  # noqa: E402
+from check_facades import verify  # noqa: E402
 
 
 def audit(buildings, folder, attributes=None):

@@ -1,4 +1,5 @@
 """City profiles: the default city, the loader's errors and --city on every build and check command."""
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
@@ -25,6 +26,8 @@ COMMANDS = [
 # Checks that read the shipped Cambridge files and write nothing.
 CHECKS = [["baseline.py", "--check"], ["addresses.py", "--check"], ["layers/check.py"],
           ["layers/terrain.py", "--check"], ["check_streets.py"]]
+# Build dependencies a check needs beyond the standard library (requirements.txt).
+NEEDS = {"check_streets.py": ("numpy", "shapely")}
 
 
 def run(argv, city, tmp):
@@ -108,6 +111,8 @@ class SharedScripts(unittest.TestCase):
 
 class CityArgument(unittest.TestCase):
     def test_unknown_city_stops_every_command_and_writes_nothing(self):
+        # Each command rejects the city before importing numpy, pyshp or Shapely, so this
+        # also runs where requirements.txt is not installed, as in the contributor checks.
         before = stamps()
         with tempfile.TemporaryDirectory() as tmp:
             for argv in COMMANDS:
@@ -122,6 +127,9 @@ class CityArgument(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for argv in CHECKS:
                 with self.subTest(command=" ".join(argv)):
+                    missing = [m for m in NEEDS.get(argv[0], ()) if importlib.util.find_spec(m) is None]
+                    if missing:
+                        self.skipTest(f"{argv[0]} needs {', '.join(missing)} (requirements.txt)")
                     done = run(argv, "cambridge", tmp)
                     self.assertEqual(done.returncode, 0, done.stderr)
 
