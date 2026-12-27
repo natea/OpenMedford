@@ -18,6 +18,8 @@ import {viewerTerrain} from "./src/data.mjs";
 import {STYLES, roadWidth} from "./src/style.mjs";
 import {paintTile} from "./src/paint.mjs";
 import {boxOf, buildingMeshes, groundMesh, illustrationsIn, skyDome, stationMarkers, treeMarkers} from "./src/meshes.mjs";
+import {MAX_STOPS, NEAR_FT, STATION_FT, badge, boardKey, catalog, clock, countdown, delayStyle, departures, describe, near,
+  predictionUrl, stationBoard} from "./src/departures.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const json = p => JSON.parse(readFileSync(resolve(root, p), "utf8"));
@@ -939,4 +941,128 @@ test("a fitted road stops short of a City tree between its default edge and the 
   // A trunk inside the default half width is left where it is; the road keeps its default width.
   const inside = fitRoad([0, 0, 1000, 0], 24, g, () => [[500, 100]]);
   assert.equal(edgeAt(inside, 500, 1), edgeAt(plain, 500, 1));
+});
+
+// ---------- departures ----------
+
+const cat = catalog(json("data/medford/layers/service-shapes.json"), json("data/medford/layers/bus-routes.json"));
+const NOW = Date.parse("2026-12-27T01:41:00-05:00");
+const at = minutes => new Date(NOW + minutes * 60000).toISOString();
+const rel = (type, id) => ({data: id ? {type, id} : null});
+
+/** One prediction with the schedule, trip and stop it names, as the V3 API returns them. */
+function feed(list) {
+  const data = [], included = new Map();
+  for (const p of list) {
+    const key = p.trip + "-" + p.stop;
+    data.push({type: "prediction", id: "prediction-" + key,
+      attributes: {departure_time: p.departs === null ? null : at(p.departs), schedule_relationship: p.relationship ?? null,
+        stop_sequence: p.sequence ?? 10, revenue: p.revenue ?? "REVENUE", trip_headsign: p.sign ?? null},
+      relationships: {route: rel("route", p.route), trip: rel("trip", p.trip), stop: rel("stop", p.stop),
+        schedule: rel("schedule", p.scheduled === undefined ? null : "schedule-" + key)}});
+    if (p.scheduled !== undefined) included.set("schedule-" + key, {type: "schedule", id: "schedule-" + key,
+      attributes: {departure_time: at(p.scheduled), stop_sequence: p.scheduleSequence ?? p.sequence ?? 10, pickup_type: p.pickup ?? 0, stop_headsign: null},
+      relationships: {route: rel("route", p.route), trip: rel("trip", p.scheduleTrip ?? p.trip), stop: rel("stop", p.stop)}});
+    included.set("trip-" + p.trip, {type: "trip", id: p.trip, attributes: {headsign: p.headsign ?? "Somewhere"},
+      relationships: {route: rel("route", p.tripRoute ?? p.route)}});
+    included.set("stop-" + p.stop, {type: "stop", id: p.stop, attributes: {name: p.name ?? "A stop", platform_code: p.platform ?? null},
+      relationships: {parent_station: rel("stop", p.parent)}});
+  }
+  return {data, included: [...included.values()]};
+}
+
+test("the board lists the stops within reach of where you stand, nearest first", () => {
+  assert.equal(cat.stations.length, 4);
+  assert.equal(cat.stops.length, 216);
+  const [x, y] = [square.point[0] / 10, square.point[1] / 10];
+  const here = near(cat, x, y);
+  assert.equal(here.beyond, false);
+  assert.ok(here.places.length > 0 && here.places.length <= MAX_STOPS);
+  assert.ok(here.places.every((p, k) => p.d <= NEAR_FT && (k === 0 || here.places[k - 1].d <= p.d)));
+  assert.match(describe(here), /^\d+ bus stops? within 1,000 ft of you, straight line$/);
+  // Walking to another place gives another board.
+  const tufts = cat.stations.find(s => s.id === "place-mdftf");
+  const there = near(cat, ...tufts.point);
+  assert.equal(there.places[0].id, "place-mdftf");
+  assert.notEqual(boardKey(there), boardKey(here));
+  assert.match(describe(there), /^Medford\/Tufts station/);
+  // Far from every stop, the board names the nearest one and how far it is, and never widens silently.
+  const far = near(cat, 40000, 40000);
+  assert.deepEqual([far.beyond, far.places.length], [true, 1]);
+  assert.match(describe(far), /^No stop within 1,000 ft\. Nearest: .+, [\d,]+ ft away$/);
+});
+
+test("a station board is the station and the bus stops within 600 ft of its point", () => {
+  const b = stationBoard(cat, "place-welln");
+  assert.equal(b.places[0].id, "place-welln");
+  assert.ok(b.places.slice(1).every(p => !p.station && p.d <= STATION_FT));
+  assert.match(describe(b), /^Wellington station.* within 600 ft of the station, straight line$/);
+  assert.equal(stationBoard(cat, "place-cntsq"), null, "no Cambridge station is on the Medford list");
+});
+
+test("the request names only valid stop ids and asks for no vehicle position", () => {
+  const url = new URL(predictionUrl(["place-mdftf", "2379"]));
+  assert.equal(url.origin + url.pathname, "https://api-v3.mbta.com/predictions");
+  assert.equal(url.searchParams.get("filter[stop]"), "place-mdftf,2379");
+  assert.equal(url.searchParams.get("include"), "schedule,trip,stop");
+  assert.throws(() => predictionUrl([]));
+  assert.throws(() => predictionUrl(["2379&api_key=x"]));
+  assert.throws(() => predictionUrl(["a b"]));
+});
+
+test("departures are soonest first, one row a trip, with delay only against the matching schedule", () => {
+  const rows = departures(feed([
+    {trip: "t3", route: "CR-Lowell", stop: "NHRML-0055-02", parent: "place-NHRML-0055", name: "West Medford", platform: "2", departs: 31, scheduled: 31, headsign: "North Station"},
+    {trip: "t1", route: "Green-E", stop: "70511", parent: "place-mdftf", name: "Medford/Tufts", departs: 4, scheduled: 1, headsign: "Heath Street"},
+    {trip: "t1", route: "Green-E", stop: "70513", parent: "place-balsq", name: "Ball Square", departs: 6, scheduled: 3, headsign: "Heath Street"},
+    {trip: "t2", route: "96", stop: "2379", name: "Main St @ High St", departs: 9, headsign: "Harvard", sign: "Harvard via Davis"},
+    {trip: "t4", route: "95", stop: "2379", name: "Main St @ High St", departs: 12, scheduled: 14, headsign: "Sullivan"},
+  ]), {now: NOW});
+  assert.deepEqual(rows.map(r => r.tripId), ["t1", "t2", "t4", "t3"]);
+  assert.deepEqual(rows.map(r => r.delay), [3, null, -2, 0]);
+  assert.deepEqual([rows[0].stop, rows[0].parent, rows[0].headsign], ["Medford/Tufts", "place-mdftf", "Heath Street"]);
+  assert.equal(rows[1].headsign, "Harvard via Davis");
+  assert.equal(rows[3].platform, "2");
+  assert.deepEqual(rows.map(r => countdown(r.time, NOW)), ["4 min", "9 min", "12 min", "31 min"]);
+  assert.deepEqual([clock(rows[0].time), clock(NOW + 12 * 3600000)], ["1:45a", "1:41p"]);
+  assert.equal(countdown(NOW + 20000, NOW), "1 min");
+  assert.equal(countdown(NOW - 1, NOW), "Due");
+});
+
+test("an arrival, a cancelled trip, a past time or a mismatched record is never listed as a departure", () => {
+  const rows = departures(feed([
+    {trip: "ends", route: "Green-E", stop: "70512", departs: null},
+    {trip: "gone", route: "96", stop: "2379", departs: -5},
+    {trip: "cancelled", route: "96", stop: "2379", departs: 5, relationship: "CANCELLED"},
+    {trip: "skipped", route: "96", stop: "2379", departs: 5, relationship: "SKIPPED"},
+    {trip: "empty", route: "96", stop: "2379", departs: 5, revenue: "NON_REVENUE"},
+    {trip: "dropoff", route: "96", stop: "2379", departs: 5, scheduled: 5, pickup: 1},
+    {trip: "wrongroute", route: "96", stop: "2379", departs: 5, tripRoute: "95"},
+    {trip: "bad id!", route: "96", stop: "2379", departs: 5},
+    {trip: "kept", route: "96", stop: "2379", departs: 7, scheduled: 2, scheduleTrip: "another"},
+    {trip: "kept2", route: "96", stop: "2379", departs: 8, scheduled: 2, sequence: 4, scheduleSequence: 5},
+  ]), {now: NOW});
+  assert.deepEqual(rows.map(r => r.tripId), ["kept", "kept2"]);
+  assert.deepEqual(rows.map(r => r.delay), [null, null], "a schedule of another trip or stop sequence is not compared");
+  assert.throws(() => departures({data: "no"}));
+  assert.deepEqual(departures({data: []}), []);
+});
+
+test("delay words, colours and route badges", () => {
+  assert.equal(delayStyle(null).text, "No schedule to compare");
+  assert.deepEqual([0, 1, -3, 2, 5].map(m => delayStyle(m).text), ["On time", "1 min late", "3 min early", "2 min late", "5 min late"]);
+  assert.notEqual(delayStyle(1).color, delayStyle(2).color);
+  assert.notEqual(delayStyle(2).color, delayStyle(5).color);
+  assert.deepEqual(badge("Green-E", cat.routeNames), {text: "E", line: "Green"});
+  assert.deepEqual(badge("CR-Lowell", cat.routeNames), {text: "Lowell", line: "CR"});
+  assert.deepEqual(badge("Orange", cat.routeNames), {text: "Orange", line: "Orange"});
+  assert.deepEqual(badge("96", cat.routeNames), {text: "96", line: ""});
+});
+
+test("the walk asks no other server unless the board is opened", () => {
+  const src = f => readFileSync(resolve(root, "medford/walk/src/" + f), "utf8");
+  for (const f of ["app.mjs", "geo.mjs", "meshes.mjs", "paint.mjs", "style.mjs"]) assert.doesNotMatch(src(f), /https?:\/\/(?!www\.openstreetmap\.org)/, f);
+  assert.match(src("departures.mjs"), /export const API = "https:\/\/api-v3\.mbta\.com";/);
+  assert.equal(src("board.mjs").match(/fetcher\(/g).length, 1, "one request site, inside request()");
+  assert.match(src("board.mjs"), /if \(!open \|\| document\.hidden\) return;/);
 });

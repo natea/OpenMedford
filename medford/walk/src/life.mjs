@@ -133,8 +133,8 @@ export function createLife(ctx) {
       cells.get(k).push(p);
       parked.push(p);
     }
-    const busLines = features("mbta:bus").map(b => ({route: b.route, ...measure(Float64Array.from(b.g, v => v / 10))})).filter(m => m.len > 200);
-    const railLines = features("mbta:rail").map(r => ({route: r.route, ...measure(Float64Array.from(r.g, v => v / 10))})).filter(m => m.len > 400);
+    const busLines = features("mbta:bus").map(b => ({route: b.route, toward: b.toward, ...measure(Float64Array.from(b.g, v => v / 10))})).filter(m => m.len > 200);
+    const railLines = features("mbta:rail").map(r => ({route: r.route, name: r.name, ...measure(Float64Array.from(r.g, v => v / 10))})).filter(m => m.len > 400);
     for (const l of busLines) l.stops = stops.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 60).map(p => p.s).sort((a, b) => a - b);
     // One track bed for each line: a shape that runs along another already kept (the same line the other
     // way) is the same track.
@@ -976,12 +976,75 @@ export function createLife(ctx) {
     }
   }
 
-  function makeBus() {
+  // Each bus carries the route of the MBTA shape it follows, and at the front where that shape leads: both
+  // are schedule feed records. The bus itself, its position and its timing are illustration.
+  const busSigns = new Map();
+  let signPanels = null;
+  function litSign(text) {
+    if (typeof document === "undefined") return null;
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 96;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#101312";
+    g.fillRect(0, 0, 512, 96);
+    g.fillStyle = "#ffb84a";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = "700 68px 'Helvetica Neue', Arial, sans-serif";
+    const k = Math.min(1, 480 / Math.max(1, g.measureText(text).width));
+    g.translate(256, 51);
+    g.scale(k, Math.min(1, k * 1.5));
+    g.fillText(text, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return new THREE.MeshBasicMaterial({map: t});
+  }
+  function signPanel(geometry, material, x, y, z, turn, name) {
+    const panel = new THREE.Mesh(geometry, material);
+    panel.position.set(x, y, z);
+    panel.rotation.y = turn;
+    panel.userData = {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
+    panel.name = name;
+    panel.raycast = () => {};
+    return panel;
+  }
+  function busSign(line) {
+    const key = line.route + "|" + (line.toward || "");
+    if (!busSigns.has(key)) {
+      const head = line.toward ? line.route + "  " + line.toward.replace(/ Station$/, "").toUpperCase() : String(line.route);
+      const sign = {head: litSign(head), number: litSign(String(line.route))};
+      busSigns.set(key, sign.head && sign.number ? sign : null);
+    }
+    return busSigns.get(key);
+  }
+  // A train's end sign carries the line's name from the schedule feed. The feed shapes here give a
+  // direction number and no terminus, so no destination is shown.
+  const railSigns = new Map();
+  let railPanel = null;
+  function railSign(line) {
+    if (!railSigns.has(line.route)) railSigns.set(line.route, line.name ? litSign(line.name.toUpperCase()) : null);
+    return railSigns.get(line.route);
+  }
+  function makeBus(line) {
     if (!busShape) busShape = busGeometry();
     const mesh = new THREE.Mesh(busShape, vertexLambert(THREE));
     mesh.userData = {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
     mesh.name = "MBTA bus (illustration)";
     mesh.raycast = () => {};
+    const sign = line && line.route && busSign(line);
+    if (sign) {
+      // Panels in the bus model's own frame (front toward +z): over the windscreen, on the door side
+      // and on the rear sign box.
+      if (!signPanels) signPanels = {head: new THREE.PlaneGeometry(6.4, 1.2), side: new THREE.PlaneGeometry(2.7, 0.95), rear: new THREE.PlaneGeometry(2.6, 1.05)};
+      const name = "bus route sign (route " + line.route + ")";
+      mesh.add(signPanel(signPanels.head, sign.head, 0, 8.52, 20.0, 0, name),
+        signPanel(signPanels.side, sign.number, -4.47, 8.08, 11.34, -Math.PI / 2, name),
+        signPanel(signPanels.rear, sign.number, 0, 7.76, -19.95, Math.PI, name));
+      mesh.userData.route = line.route;
+    }
     return [mesh];
   }
 
@@ -996,6 +1059,14 @@ export function createLife(ctx) {
       mesh.name = line.route + " train (illustration)";
       mesh.castShadow = !ctx.phone();
       mesh.raycast = () => {};
+      // The sign box on each cab end (viewer/fleet-detail.mjs railGeometry: a 3.73 by 0.68 ft recess).
+      const sign = railSign(line), tram = !!spec.pantograph;
+      const half = (variant === "loco" ? spec.lead.length : spec.length) / 2, top = variant === "loco" ? 14.1 : tram ? 10.55 : 11.93;
+      const ends = variant === "loco" || variant === "head" ? [1] : variant === "tail" ? [-1] : [];
+      if (sign) for (const e of ends) {
+        if (!railPanel) railPanel = new THREE.PlaneGeometry(3.6, 0.62);
+        mesh.add(signPanel(railPanel, sign, 0, top - 1.13, e * (half + 0.012), e > 0 ? 0 : Math.PI, "train line sign (" + line.name + ")"));
+      }
       meshes.push(mesh);
     }
     return meshes;
@@ -1136,7 +1207,7 @@ export function createLife(ctx) {
       near.visible = illustrated();
     },
     stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
-      plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).
     near: (x, y, r) => plan ? {

@@ -56,7 +56,7 @@ export function viewerTerrain(t, normal) {
 export function createData(ctx) {
   const data = {
     manifest: null, terrain: null, viewerTerrain: null,
-    layers: {}, items: new Map(), heights: null, trees: [], stations: [], boundary: null,
+    layers: {}, items: new Map(), heights: null, trees: [], stations: [], transit: {}, boundary: null,
     streets: null, nav: null, tiles: new Map(),
   };
 
@@ -83,12 +83,15 @@ export function createData(ctx) {
     });
     const layers = Object.fromEntries(m.layers.map(r => [r.key, r]));
     tasks.push(getJSON(layers["service-shapes"].path).then(d => {
-      bucket(d.shapes.map(s => ({g: s.line.flat().map(v => Math.round(v * 10)), route: s.route})), items, "mbta:rail");
+      const names = new Map(d.routes.map(r => [r.id, r.name]));
+      bucket(d.shapes.map(s => ({g: s.line.flat().map(v => Math.round(v * 10)), route: s.route, name: names.get(s.route)})), items, "mbta:rail");
       stations = d.stations;
+      data.transit.rail = d;
     }));
     tasks.push(getJSON(layers["bus-routes"].path).then(d => {
       const lines = [];
-      for (const r of d.routes) for (const p of r.patterns) if (p.typicality === "typical") lines.push({g: p.line.flat().map(v => Math.round(v * 10)), route: r.name});
+      for (const r of d.routes) for (const p of r.patterns) if (p.typicality === "typical") lines.push({g: p.line.flat().map(v => Math.round(v * 10)), route: r.name, toward: p.toward});
+      data.transit.bus = d;
       bucket(lines, items, "mbta:bus");
       bucket(d.stops.map(s => ({g: s.point.map(v => Math.round(v * 10)), stop: s})), items, "mbta:stops");
     }));

@@ -4,12 +4,120 @@
 // Opens the walk at Medford Square on desktop (1400x900) and phone (390x844), checks the attribution,
 // the City notice, the place menu, picking and the address, that geometry mode holds no illustration,
 // takes same-camera screenshots of both modes, and measures the frame time while walking.
+// It then opens the departures board against a stubbed MBTA response: no request leaves the server
+// before the board is opened, only api-v3.mbta.com is asked while it is open, and none after it closes.
 const {chromium} = require("playwright-core");
 const assert = require("node:assert/strict");
 const {join} = require("node:path");
 const base = process.argv[2] || "http://127.0.0.1:8000/medford/walk/";
 const shots = process.argv[3];
 const VIEW = "#-1398.3,-325.6,90";
+const MBTA = "https://api-v3.mbta.com";
+
+/** A V3 API /predictions response: a Green Line train 3 min late and a bus with no schedule to compare. */
+function predictions() {
+  const at = m => new Date(Date.now() + m * 60000).toISOString();
+  const rel = (type, id) => ({data: id ? {type, id} : null});
+  return {data: [
+    {type: "prediction", id: "p1", attributes: {departure_time: at(4), schedule_relationship: null, stop_sequence: 1, revenue: "REVENUE", trip_headsign: null},
+      relationships: {route: rel("route", "Green-E"), trip: rel("trip", "t1"), stop: rel("stop", "70511"), schedule: rel("schedule", "s1")}},
+    {type: "prediction", id: "p2", attributes: {departure_time: at(9), schedule_relationship: "ADDED", stop_sequence: 5, revenue: "REVENUE", trip_headsign: null},
+      relationships: {route: rel("route", "96"), trip: rel("trip", "t2"), stop: rel("stop", "2379"), schedule: rel("schedule", null)}},
+    {type: "prediction", id: "p3", attributes: {departure_time: null, schedule_relationship: null, stop_sequence: 9, revenue: "REVENUE", trip_headsign: null},
+      relationships: {route: rel("route", "Green-E"), trip: rel("trip", "t3"), stop: rel("stop", "70512"), schedule: rel("schedule", null)}},
+  ], included: [
+    {type: "schedule", id: "s1", attributes: {departure_time: at(1), stop_sequence: 1, pickup_type: 0, stop_headsign: null},
+      relationships: {route: rel("route", "Green-E"), trip: rel("trip", "t1"), stop: rel("stop", "70511")}},
+    {type: "trip", id: "t1", attributes: {headsign: "Heath Street"}, relationships: {route: rel("route", "Green-E")}},
+    {type: "trip", id: "t2", attributes: {headsign: "Harvard <b>"}, relationships: {route: rel("route", "96")}},
+    {type: "trip", id: "t3", attributes: {headsign: "Medford/Tufts"}, relationships: {route: rel("route", "Green-E")}},
+    {type: "stop", id: "70511", attributes: {name: "Medford/Tufts", platform_code: null}, relationships: {parent_station: rel("stop", "place-mdftf")}},
+    {type: "stop", id: "70512", attributes: {name: "Medford/Tufts", platform_code: null}, relationships: {parent_station: rel("stop", "place-mdftf")}},
+    {type: "stop", id: "2379", attributes: {name: "Main St @ High St", platform_code: null}, relationships: {parent_station: rel("stop", null)}},
+  ]};
+}
+
+async function board(page, viewport, outside, shot) {
+  assert.deepEqual(outside, [], "no request leaves the server before the board is opened");
+  const asked = [];
+  await page.route(MBTA + "/**", route => {
+    asked.push(route.request().url());
+    return route.fulfill({contentType: "application/vnd.api+json", headers: {"access-control-allow-origin": "*"}, body: JSON.stringify(predictions())});
+  });
+  assert.equal(await page.locator("#board").isVisible(), false);
+  await page.locator("#display > summary").click();
+  await page.locator("#departures").click();
+  assert.equal(await page.locator("#displayPanel").isVisible(), false, "the Display menu closes behind the board");
+  await page.waitForSelector(".board-row");
+  assert.equal(await page.locator("#departures").getAttribute("aria-expanded"), "true");
+  assert.match(await page.locator("#board-caption").innerText(), /bus stops? within 1,000 ft of you, straight line/);
+  const rows = await page.locator(".board-row").allInnerTexts();
+  assert.equal(rows.length, 2, "the train ending its trip here is not a departure");
+  assert.match(rows[0], /E\s+Heath Street\s+Medford\/Tufts\s+3 min late\s+4 min/);
+  assert.match(rows[1], /96\s+Harvard <b>\s+Main St @ High St\s+No schedule to compare\s+9 min/);
+  assert.equal(await page.locator("#board-list b").count(), 0, "feed text is never read as markup");
+  assert.match(await page.locator(".board-foot").innerText(), /MBTA V3 API.*only while this board is open.*Checked \d+:\d\d[ap] ET/s);
+  const here = await page.evaluate(() => window.medfordWalk.board.state.stops);
+  assert.ok(asked.length >= 1 && asked.every(u => u.startsWith(MBTA + "/predictions?")));
+  assert.equal(new URL(asked[0]).searchParams.get("filter[stop]"), here.join(","));
+  // Nothing in the board runs off the screen, under the top row or over the Walk controls.
+  const box = await page.locator("#board").boundingBox();
+  const top = await page.locator("#searchbox").boundingBox(), nav = await page.locator("#nav").boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= viewport.width + 0.5, "board fits the width");
+  assert.ok(box.y >= top.y + top.height - 0.5 && box.y + box.height <= nav.y + 0.5, "board sits between the top row and the Walk controls");
+  await shot("departures");
+
+  // The board follows the walker: at a station the stop list changes and a new request names it.
+  const before = asked.length;
+  await page.evaluate(() => {
+    const W = window.medfordWalk, s = W.ctx.data.transit.rail.stations.find(x => x.id === "place-mdftf");
+    W.goTo(s.point[0], s.point[1], 0);
+  });
+  await page.waitForFunction(() => window.medfordWalk.board.state.stops[0] === "place-mdftf", null, {timeout: 10000});
+  await page.waitForFunction(() => /^Medford\/Tufts station/.test(document.querySelector("#board-caption").textContent));
+  await page.waitForSelector(".board-row");
+  await page.waitForFunction(() => window.medfordWalk.board.state.ready);
+  assert.ok(asked.length > before, "a new set of stops is asked for");
+  assert.match(new URL(asked.at(-1)).searchParams.get("filter[stop]"), /^place-mdftf(,|$)/);
+  // A row is a button to its stop; Rail and Bus filter the list.
+  await page.locator("#board-filters button", {hasText: "Bus"}).click();
+  assert.equal(await page.locator(".board-row").count(), 1);
+  await page.locator("#board-filters button", {hasText: "All"}).click();
+  // Pinning a station from the list keeps its board while walking away.
+  await page.selectOption("#board-stop", "place-welln");
+  await page.waitForFunction(() => window.medfordWalk.board.state.pinned === "place-welln" && window.medfordWalk.board.state.ready, null, {timeout: 15000});
+  assert.match(await page.locator("#board-caption").innerText(), /^Wellington station.*within 600 ft of the station/);
+  // Escape closes it, and no request follows.
+  await page.locator("#board-stop").press("Escape");
+  assert.equal(await page.locator("#board").isVisible(), false);
+  assert.equal(await page.locator("#departures").getAttribute("aria-expanded"), "false");
+  const closed = asked.length;
+  await page.evaluate(() => new Promise(r => setTimeout(r, 1500)));
+  assert.equal(asked.length, closed, "a closed board asks nothing");
+  assert.deepEqual(outside, [], "only api-v3.mbta.com was asked");
+  await page.unroute(MBTA + "/**");
+  return asked.length;
+}
+/** Buses and trains in view carry the route of the MBTA shape they follow (illustration around a record). */
+async function signs(page) {
+  await page.waitForFunction(() => {
+    let n = 0;
+    window.medfordWalk.scene.traverse(o => /^MBTA bus/.test(o.name) && n++);
+    return n > 0;
+  }, null, {timeout: 60000});
+  const found = await page.evaluate(() => {
+    const out = [];
+    window.medfordWalk.scene.traverse(o => {
+      if (/^MBTA bus/.test(o.name)) out.push({route: o.userData.route, signs: o.children.filter(c => /^bus route sign/.test(c.name)).map(c => c.name)});
+    });
+    return {out, routes: window.medfordWalk.ctx.data.transit.bus.routes.map(r => r.name)};
+  });
+  for (const b of found.out) {
+    assert.ok(found.routes.includes(b.route), "a bus is signed with a route in the MBTA layer");
+    assert.deepEqual(b.signs, Array(3).fill(`bus route sign (route ${b.route})`), "front, door side and rear");
+  }
+  return found.out.map(b => b.route);
+}
 
 async function settle(page) {
   await page.waitForFunction(() => window.medfordWalk && window.medfordWalk.ready, null, {timeout: 60000});
@@ -248,12 +356,15 @@ async function check(browser, phone) {
 
   const {frame, work, build} = await measure(page, 4000);
   assert.deepEqual(outside, [], "no request leaves the server");
+  const signed = await signs(page);
+  await shot("transit-signs");
+  const asked = await board(page, viewport, outside, shot);
   assert.deepEqual(errors, []);
   const all = await page.evaluate(() => window.medfordWalk.buildTimes);
   const near = all.filter(b => b.level === 3).map(b => b.ms).sort((a, b) => a - b);
   const q = p => near.length ? near[Math.min(near.length - 1, Math.floor(p * near.length))] : 0;
   await ctx.close();
-  return {name, frame, work, structures: s.structures, tiles: s.tiles, nearTiles: near.length, nearMedian: q(0.5), nearMax: near[near.length - 1] || 0};
+  return {name, frame, work, structures: s.structures, tiles: s.tiles, nearTiles: near.length, nearMedian: q(0.5), nearMax: near[near.length - 1] || 0, asked, signed};
 }
 
 (async () => {
@@ -263,6 +374,8 @@ async function check(browser, phone) {
   for (const phone of [false, true]) out.push(await check(browser, phone));
   await browser.close();
   for (const r of out) console.log(`${r.name}: ${r.structures} structures in ${r.tiles} tiles; frame interval median ${r.frame.median} ms (95th percentile ${r.frame.p95}) over ${r.frame.frames} frames; main-thread work a frame median ${r.work.median} ms (95th percentile ${r.work.p95}); near-field vector tile build median ${r.nearMedian} ms, longest ${r.nearMax} ms over ${r.nearTiles} builds`);
+  console.log(`Departures board: ${out.map(r => r.name + " " + r.asked + " stubbed MBTA requests").join(", ")}; none before it opened or after it closed.`);
+  console.log(`Signed buses seen: ${out.map(r => r.name + " routes " + r.signed.join(", ")).join("; ")}.`);
   console.log("Medford Walk browser checks passed.");
 })().catch(e => {
   console.error(e);

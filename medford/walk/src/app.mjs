@@ -23,6 +23,8 @@ import {createGreen} from "./green.mjs";
 import {createMovement} from "./movement.mjs";
 import {createLife} from "./life.mjs";
 import {createUI} from "./ui.mjs";
+import {catalog} from "./departures.mjs";
+import {createBoard} from "./board.mjs";
 
 const $ = s => document.querySelector(s);
 const phone = () => Math.min(innerWidth, innerHeight) < 640 || matchMedia("(pointer: coarse)").matches;
@@ -273,6 +275,9 @@ async function start() {
   requestAnimationFrame(frame);
   await data.loadLayers(ctx.state.city);
   ctx.emit("layers");
+  // Opt-in: the board asks the MBTA only while it is open. Nothing is requested here.
+  W.board = createBoard({catalog: catalog(data.transit.rail, data.transit.bus), position: () => [ctx.state.x, ctx.state.y],
+    goTo: (x, y) => modules.movement.goTo(x, y, ctx.state.heading)});
   W.ready = true;
   modules.ui.credits();
   modules.ui.legend();
