@@ -1,0 +1,190 @@
+// Paving materials for the illustrated street section, built from the shared Open Cambridge pieces:
+// viewer/grain.js (normal and roughness grain), viewer/paving-grain.mjs (the aggregate, binder and
+// fissure tile, leaf debris and worn paint), viewer/paving-stone.mjs (concrete slab joints, brick,
+// granite kerbs and the tagged street stone shader), viewer/memorial-lawn.mjs (mown turf),
+// viewer/finishes.js (base textures) and journey/central/sidewalk.mjs (the concrete panel texture).
+// Nothing Cambridge-authored comes in: the Medford road and sidewalk shaders below are written here,
+// keyed only to Medford's own surface kinds.
+//
+// Contact shade: one canvas a block, in world space, darkens the ground along walls (red) and marks
+// the gutter beside each kerb (green lowered); the road shader reads the difference as the gutter.
+//
+// Interface: createSurfaces(THREE, {pixels, anisotropy}) -> {mats, prepare(group, walls, kerbs, x, y)}
+//   mats       {pave, walk, grass, curb}: {mat, w, h} as viewer/ground.js Batch reads them
+//   prepare    adds the uv1 field coordinates to a block's meshes and returns a function that paints
+//              the field for that block; call it when the block is swapped in.
+import {materials as finishMaterials} from "../../../viewer/finishes.js";
+import {grainMaps} from "../../../viewer/grain.js";
+import {pavingGLSL, pavingGrain} from "../../../viewer/paving-grain.mjs";
+import {stoneGLSL, streetStone} from "../../../viewer/paving-stone.mjs";
+import {grassFinish} from "../../../viewer/memorial-lawn.mjs";
+import {sidewalk} from "../../../journey/central/sidewalk.mjs";
+
+// Kinds carried by the sidewalk batch (pavingType): see streets.mjs.
+export const KIND = {concrete: 1, brick: 2, asphalt: 3, earth: 4, loose: 5};
+
+// Asphalt: crushed stone, binder age, sealed cracks, a darker gutter with leaf litter beside the kerb,
+// and a lighter, polished wheel path is left out because the records do not say where lanes run.
+function roadFinish(shader) {
+  shader.uniforms.pvBed = {value: pavingGrain()};
+  shader.fragmentShader = pavingGLSL + shader.fragmentShader.replace("#include <color_fragment>", `
+    #include <color_fragment>
+    {
+      vec2 pointFt=(cameraPosition-vViewPosition*mat3(viewMatrix)).xz;
+      vec4 grit=texture2D(pvBed,pointFt*.089);
+      vec4 mottle=texture2D(pvBed,pointFt*.0157);
+      vec4 age=texture2D(pvBed,pointFt*.0023);
+      vec4 crack=texture2D(pvBed,pointFt*.0061);
+      float pixel=length(fwidth(pointFt));
+      float nearFt=1.-smoothstep(.06,.46,pixel);
+      vec2 shade=texture2D(aoMap,vAoMapUv).rg;
+      float gutter=clamp((shade.r-shade.g)*1.45,0.,1.);
+      vec3 binder=mix(vec3(.082,.09,.102),vec3(.196,.18,.166),clamp(age.b*1.32+mottle.b*.38-.35,0.,1.));
+      binder*=1.+.74*(grit.r-.46)+.21*(grit.g-.5)+.32*(mottle.r-.46);
+      // Sealed cracks: wide, soft tar bands at the larger scale, fine fissures close by.
+      float seam=smoothstep(.15,.81,mottle.a)*smoothstep(.16,.69,age.b);
+      float tar=smoothstep(.22,.7,crack.a)*(1.-smoothstep(.5,2.4,pixel));
+      binder=mix(binder,vec3(.033,.032,.03)*(.68+grit.r),max(seam*nearFt*.85,tar*.62));
+      binder=mix(binder,vec3(.195,.136,.083)*(.68+grit.r),gutter*mottle.b*.58);
+      binder*=1.-.46*gutter*gutter;
+      // Far away the grain averages to the same tone the far ground is painted in.
+      diffuseColor.rgb=mix(diffuseColor.rgb,pvDebris(binder,pointFt,gutter,pixel),1.-smoothstep(195.,510.,length(vViewPosition)));
+      diffuseColor.rgb*=1.-.42*(1.-shade.r);
+    }
+  `);
+}
+
+// Sidewalks and paths: five foot concrete slabs squared to each walk, brick in running bond, asphalt,
+// tree pit soil and loose gravel, by the kind each polygon carries.
+function walkFinish(shader) {
+  shader.uniforms.pvBed = {value: pavingGrain()};
+  shader.vertexShader = "attribute float pavingType; varying float pvKind;\n" +
+    shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\npvKind=pavingType;");
+  shader.fragmentShader = "varying float pvKind;\n" + pavingGLSL + stoneGLSL +
+    shader.fragmentShader.replace("#include <color_fragment>", `
+    #include <color_fragment>
+    {
+      vec2 p=(cameraPosition-vViewPosition*mat3(viewMatrix)).xz;
+      float pixel=length(fwidth(p));
+      vec4 grit=texture2D(pvBed,p*.092);
+      vec4 dust=texture2D(pvBed,p*.017);
+      vec3 c;
+      if(pvKind>4.5){
+        vec4 pebble=texture2D(pvBed,p*.31);
+        c=mix(vec3(.30,.27,.22),vec3(.52,.47,.39),pebble.r)*(.78+.4*dust.b)*(1.-.35*pebble.a);
+      }else if(pvKind>3.5){
+        vec3 earth=mix(vec3(.061,.032,.017),vec3(.18,.108,.052),dust.b);
+        c=pvDebris(earth*(.24+grit.r+grit.g*.64),p,1.,pixel);
+      }else if(pvKind>2.5){
+        vec3 asphalt=mix(vec3(.083,.084,.085),vec3(.196,.179,.157),dust.b);
+        c=asphalt*(.42+grit.r+grit.g*.24)*(1.-.56*dust.a);
+      }else if(pvKind>1.5){
+        c=pvClay(p,vMapUv*5.);
+      }else{
+        c=pvConcrete(p,vMapUv);
+      }
+      vec2 shade=texture2D(aoMap,vAoMapUv).rg;
+      diffuseColor.rgb=c*(1.-.42*(1.-shade.r));
+    }
+  `);
+}
+
+function chain(mat, key, ...steps) {
+  const before = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (before) before.call(mat, shader, renderer);
+    for (const s of steps) s(shader);
+  };
+  mat.customProgramCacheKey = () => "medford-ground-" + key;
+  mat.userData.shared = true;
+  return mat;
+}
+
+export function createSurfaces(THREE, {pixels = 1024, anisotropy = 4} = {}) {
+  const base = finishMaterials();
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = pixels;
+  const field = new THREE.CanvasTexture(canvas);
+  field.channel = 1;
+  field.anisotropy = 2;
+  const g2 = canvas.getContext("2d");
+  g2.fillStyle = "#fff";
+  g2.fillRect(0, 0, pixels, pixels);
+
+  const standard = (map, pavement) => {
+    const m = new THREE.MeshStandardMaterial({map, side: THREE.DoubleSide, vertexColors: true, ...grainMaps(pavement)});
+    for (const t of [m.normalMap, m.roughnessMap]) t.anisotropy = 2;
+    m.aoMap = field;
+    m.aoMapIntensity = 0.85;
+    return m;
+  };
+  const pave = chain(standard(base.pave.mat.map, false), "pave", roadFinish);
+  const walk = chain(standard(sidewalk(THREE, {size: 256, anisotropy}), true), "walk", walkFinish);
+  const grass = chain(base.grass.mat.clone(), "grass", grassFinish);
+  grass.aoMap = field;
+  const curb = chain(base.solid.mat.clone(), "curb", streetStone);
+  const mats = {
+    pave: {...base.pave, mat: pave},
+    walk: {...base.walk, mat: walk},
+    grass: {...base.grass, mat: grass},
+    curb: {...base.solid, mat: curb},
+  };
+  for (const v of Object.values(mats)) if (v.mat.map) v.mat.map.anisotropy = Math.min(8, anisotropy);
+
+  const size = 640, scale = pixels / size;
+
+  /** Field coordinates for the meshes of a block centred near (x, y); returns the painter for that block. */
+  function* prepare(group, walls, kerbs, x, y) {
+    const cx = Math.round(x * scale) / scale, cy = Math.round(y * scale) / scale;
+    for (const mesh of group.children) {
+      if (mesh.material.aoMap !== field) continue;
+      const pos = mesh.geometry.attributes.position;
+      const uv = new THREE.BufferAttribute(new Float32Array(2 * pos.count), 2);
+      for (let i = 0; i < pos.count; i++) {
+        if (i && i % 16384 === 0) yield;
+        uv.setXY(i, 0.5 + (pos.getX(i) - cx) / size, 0.5 + (-pos.getZ(i) - cy) / size);
+      }
+      mesh.geometry.setAttribute("uv1", uv);
+    }
+    return () => paint(walls, kerbs, cx, cy);
+  }
+
+  function paint(walls, kerbs, cx, cy) {
+    const c = g2;
+    c.resetTransform();
+    c.fillStyle = "#fff";
+    c.fillRect(0, 0, pixels, pixels);
+    c.save();
+    c.beginPath();
+    c.rect(3, 3, pixels - 6, pixels - 6);
+    c.clip();
+    c.setTransform(scale, 0, 0, -scale, pixels / 2 - cx * scale, pixels / 2 + cy * scale);
+    c.lineJoin = c.lineCap = "round";
+    const stroke = (path, width, alpha, color = "0,0,0") => {
+      c.lineWidth = width;
+      c.strokeStyle = "rgba(" + color + "," + alpha + ")";
+      c.stroke(path);
+    };
+    const wallPath = new Path2D();
+    for (const ring of walls) {
+      wallPath.moveTo(ring[0] / 10, ring[1] / 10);
+      for (let i = 2; i < ring.length; i += 2) wallPath.lineTo(ring[i] / 10, ring[i + 1] / 10);
+      wallPath.closePath();
+    }
+    for (const [w, a] of [[15, 0.07], [10, 0.1], [6.4, 0.16], [3.6, 0.24], [1.7, 0.42]]) stroke(wallPath, w, a);
+    const kerbPath = new Path2D();
+    for (const line of kerbs) {
+      kerbPath.moveTo(line[0] / 10, line[1] / 10);
+      for (let i = 2; i < line.length; i += 2) kerbPath.lineTo(line[i] / 10, line[i + 1] / 10);
+    }
+    for (const [w, a] of [[3, 0.08], [1.9, 0.14], [1.12, 0.35]]) stroke(kerbPath, w, a);
+    // The gutter: lower green only, so the road shader can tell it from wall shade.
+    c.globalCompositeOperation = "multiply";
+    for (const [w, a] of [[4.2, 0.21], [2.8, 0.45], [1.75, 0.94]]) stroke(kerbPath, w, a, "255,0,255");
+    c.restore();
+    c.globalCompositeOperation = "source-over";
+    field.needsUpdate = true;
+  }
+
+  return {mats, prepare, field};
+}

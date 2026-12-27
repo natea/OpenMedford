@@ -9,7 +9,8 @@ import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, step, terrain, tileKey, tileOf,
   tilesNear, treeRecords, writeState} from "./src/geo.mjs";
-import {kerbLines, polygonsOf, streetGraph, streetSection, widen} from "./src/streets.mjs";
+import {edgeGrid, fitRoad, kerbLines, paintMarkings, pairedLines, polygonsOf, streetGraph, streetSection, surfaceKind, walkKinds,
+  widen} from "./src/streets.mjs";
 import {viewerTerrain} from "./src/data.mjs";
 import {STYLES, roadWidth} from "./src/style.mjs";
 import {paintTile} from "./src/paint.mjs";
@@ -259,4 +260,55 @@ test("the walker cannot pass into a structure and slides along its wall", () => 
   assert.ok(x > sx + 5 || y !== cy, "moved up to the wall");
   const [ix, iy] = step(cx, cy, 3, 0, 1, [rec]);
   assert.deepEqual([ix, iy], [cx + 3, cy], "a walker who starts inside may walk out");
+});
+
+// ---- ground and street section finish (round 1, ground builder) ----
+test("roads reach the kerb, paint takes its kind of width and the finish is labelled", () => {
+  // A street 24 ft wide by default, with sidewalks whose kerbs lie 15 ft either side of the centerline.
+  const walksTwo = [[[0, 150, 1000, 150, 1000, 250, 0, 250]], [[0, -250, 1000, -250, 1000, -150, 0, -150]]];
+  const g = edgeGrid(walksTwo);
+  assert.equal(g.within(500, 200), 0);
+  assert.equal(g.within(500, 0), -1);
+  assert.equal(Math.round(g.ray(500, 0, 0, 1, 400)), 150);
+  const quads = fitRoad([0, 0, 1000, 0], 24, g);
+  const ys = quads.slice(0, 5).flatMap(q => q[0].filter((v, i) => i % 2 === 1));
+  assert.ok(Math.max(...ys) >= 150 && Math.min(...ys) <= -150, "both sides reach under the kerb");
+  assert.ok(Math.max(...ys) <= 160, "and stop just past it");
+  // No kerb within reach: the class default.
+  const lone = fitRoad([0, 0, 1000, 0], 24, edgeGrid([]));
+  assert.equal(Math.max(...lone[0][0].filter((v, i) => i % 2 === 1)), 120);
+  // Paint widths: crosswalk bars 1.5 ft, long crosswalk edges 6 in, a double centre line yellow.
+  const feature = (Type, g) => ({p: {Type}, g: [g]});
+  const p = paintMarkings([feature("CROSSWALK", [0, 0, 0, 110]), feature("CROSSWALK", [0, 0, 300, 0]),
+    feature("ROAD", [0, 500, 2000, 500]), feature("ROAD", [0, 508, 2000, 508]), feature("ROAD", [0, 900, 2000, 900])]);
+  const width = q => {
+    const r = q[0];
+    return Math.round(Math.hypot(r[2] - r[0], r[3] - r[1]));
+  };
+  assert.deepEqual(p.polys.map(width), [15, 5, 5, 5, 5]);
+  assert.deepEqual(p.paint, [0, 0, 1, 1, 0]);
+  assert.ok(p.pads.length === p.polys.length, "asphalt under every line");
+  assert.deepEqual(pairedLines([[0, 0, 100, 0], [0, 400, 100, 400]]), [0, 0]);
+  // Surface kinds come from OpenStreetMap surface tags only.
+  assert.deepEqual(["bricks", "asphalt", "gravel", "concrete", undefined].map(t => surfaceKind(t)), [2, 3, 5, 1, 1]);
+  const kinds = walkKinds(walksTwo, [{kind: "line", tags: {surface: "bricks"}, g: [[100, 200, 900, 200]]}]);
+  assert.deepEqual(kinds, [2, 1]);
+});
+
+test("the street section's finish pieces hold the shapes the ground reads", () => {
+  if (!manifest.city) return;
+  const trees = treeRecords(gz(manifest.city.trees.path));
+  const s = streetSection(rawLayers(), trees);
+  assert.equal(s.walkKinds.length, s.walks.length);
+  assert.equal(s.pathKinds.length, s.footpaths.length);
+  assert.equal(s.markingPaint.length, s.markings.length);
+  assert.ok(s.markingPaint.some(v => v === 1) && s.markingPaint.filter(v => v === 1).length < s.markings.length / 4);
+  assert.ok(s.wells.length > 1000 && s.wells.every(w => w[0].length === 8 && flatInts(w[0])));
+  const fitted = s.fitRoads(square.point[0] / 10, square.point[1] / 10, 300);
+  assert.ok(fitted.length > 50 && fitted.every(q => flatInts(q[0])));
+  assert.match(s.illustration.finish, /granite kerbs/);
+  // Paved lots come from the assessed use, a file the ground builder writes.
+  const lots = json("data/medford/walk/ground/parcel-ground.json");
+  assert.ok(lots.paved.length > 100 && lots.paved.every(id => typeof id === "string"));
+  assert.match(lots.illustration, /illustration/);
 });
