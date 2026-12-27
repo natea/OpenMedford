@@ -10,7 +10,7 @@ It is feasible. Someone could scan a room with an iPhone, clean it into a small 
 - **Alignment.** The Walk draws its doors as illustration. They are placed by `doorBay` in `medford/walk/src/fronts.mjs` and are not records. The scan's own door must be matched to a real door, not to the drawn one.
 - **File size.** A raw textured scan is too big for the web. It needs a fixed reduction step to stay well under the 25 MiB per-file limit on Cloudflare Pages.
 
-Recommended route: capture with Apple RoomPlan for the shell, through an app that exports glb, optionally with a Scaniverse mesh for one textured room. Reduce the result with `gltf-transform`. Open it as a separate study, the way the MIT indoor walk opens its separate 3D spaces.
+Recommended route: capture on the phone with an app that exports a textured glb. Modelar was tested and works (see [Local tests](#local-tests-after-the-research-december-27-2026)). Use Apple RoomPlan where only a plain shell is wanted. Compare against a Scaniverse Gaussian splat before choosing. Reduce the result with `gltf-transform`, and open it as a separate study, the way the MIT indoor walk opens its separate 3D spaces.
 
 ## What the MIT indoor walk already does
 
@@ -35,6 +35,7 @@ A scanned interior fits this shape. Add a `places.json`-like entry, a separate s
 | [Matterport](https://matterport.com/blog/verdict-iphone-users-embrace-3d-matterport-capture-app) | The free plan allows one active space. [MatterPak](https://matterport.com/add-ons/matterpak) (obj, xyz, plans) is "not available for Free plans". glb **unconfirmed** | 1 space | The [EULA](https://matterport.com/eula) defers to a services agreement. Ownership **unconfirmed** | Cloud, **unconfirmed** |
 | [Luma 3D Capture](https://apps.apple.com/us/app/id1615849914) | Export still works, but the app is winding down ("Sunset Genie since January 1, 2026"). Formats **unconfirmed** | n/a | [Terms §4.9.1](https://lumalabs.ai/legal/tos): the customer owns the output. Luma gets an AI-training licence on input. Free use adds public display rights | Cloud |
 | [KIRI Engine](https://www.kiriengine.app/pricing) | Free: obj, fbx, stl, glb. Splats are Pro only | Free exports | Not read (**unconfirmed**) | Cloud for Pro |
+| [Modelar](https://apps.apple.com/us/app/modelar-3d-lidar-scanner/id1572844190) (tested on the owner's phone, December 27, 2026) | Point cloud: binary PLY, CSV, E57, LAS, LAZ. Mesh, after **Build Mesh**: GLB, OBJ, PLY, SCN, STL, USDZ. All have an Up Axis and Origin setting. The App Store listing names OBJ, STL, USDZ and PLY but not GLB, so the app is ahead of its listing | Not checked | Terms not read (**unconfirmed**) | On device. Sketchfab upload is optional and needs a login |
 
 What this means for the project:
 
@@ -188,9 +189,10 @@ An interior scan is closer to a photograph of someone's life than to a façade. 
 ## 7. Recommended pilot
 
 - **Building.** One room the project owner controls in Medford, so the only consent is the owner's. Once that works end to end, a second pilot could be one public room, such as a library meeting room, with written permission from whoever runs it. I have not checked any specific building's policy.
-- **App.** Two paths, both on device:
-  - A RoomPlan export (usdz, `.mesh` option) through an app that supports it, converted to glb in Blender.
-  - Scaniverse's glb mesh export, with no cloud processing and no sharing, for the textured variant.
+- **App.** Three paths, all on device:
+  - Modelar's textured GLB mesh, with the settings in [Capture settings](#capture-settings-that-worked). This is the tested path.
+  - A Scaniverse Gaussian splat (SPZ) of the same room, for comparison.
+  - A RoomPlan export (usdz, `.mesh` option) where only an untextured shell is wanted, converted to glb in Blender.
   - Check free-tier export limits in the app before relying on them.
 - **Pipeline.** Use the commands in section 3: Blender to crop, set the origin at the door and scale, then `gltf-transform` weld, simplify, resize, uastc and meshopt. Add a check script that fails if the file is over 8 MiB, if `extras` hold anything but the generator, or if the placement record is missing.
 - **File budget.** Under 0.5 MB for the RoomPlan shell and under 6 MB for the textured room. Never near 25 MiB.
@@ -209,10 +211,9 @@ An interior scan is closer to a photograph of someone's life than to a façade. 
 
 - Which exports each app's free tier allows today.
 - Whether RoomPlan apps keep any texture.
-- Whether glb or usdz exports carry location.
-- Real file sizes for a cleaned room, because no real scan was made.
+- Whether glb or usdz exports from apps other than Modelar carry location. The one Modelar GLB checked carried none.
 
-Settle these with one scan of the owner's own room.
+One scan of the owner's own room has since settled the real file size. See below.
 
 ## Local tests after the research (December 27, 2026)
 
@@ -225,6 +226,35 @@ These ran on the owner's machine only. Nothing from them is in the repository.
   - Optimised, it came to 3.7 MB (2048 px WebP, half the triangles) or 6.3 MB (4096 px, all triangles).
   - The materials left metalness at the glTF default of 1 and drew black, so the loader sets metalness 0.
   - The scan has no ceiling and has stray patches, so the floor search failed. The start point is now the exported floor centre.
-- **Quality.** The room looked melted on clutter, windows and thin objects, and full detail looked the same. The limit is the phone mesh, not compression. For the next scan, try a 4K camera feed, JPEG 85%, slow overlapping passes, even light and cleared surfaces. A Gaussian splat (Scaniverse, SPZ) is the comparison to try next.
+- **Quality.** The room looked melted on clutter, windows and thin objects, and full detail looked the same. The limit is the phone mesh, not compression. See [Why the scan looked warped](#why-the-scan-looked-warped).
+- **Phone memory.** Nineteen 4096 px textures need about 1.7 GB of GPU memory uncompressed (`gltf-transform inspect` reports 89.5 MB each). Resizing to 2048 px cuts that to a quarter, and KTX2 cuts it further. Size on disk is not the limit on a phone. Texture memory is.
+- **Serving.** A local `python3 -m http.server` started from an agent session stops when the session's time limit is reached. Start it in your own terminal for longer tests.
+
+### Capture settings that worked
+
+| Screen | Setting | Why |
+| --- | --- | --- |
+| Capture | LiDAR range 5.0 m, resolution High | Reaches the far walls of a room. Finer geometry |
+| Capture | 4K camera feed on, JPEG 80 to 85% | Sharper texture frames, less blockiness before our compression. Not yet retested |
+| Capture | Distance 0.1 m, rotation 8°, high-res snapshots off | The defaults are fine. Snapshots are stills and the model doesn't need them |
+| Capture | Blend, wireframe | Display only while scanning. No effect on the model |
+| Viewer | 3D Layer Settings (point size, lighting, floor grid) | Display only on the phone. No effect on exports |
+| Scan | **Build Mesh** before sharing | Without it only point clouds can be exported |
+| Share Mesh | **GLB**, Up Axis **+Y**, Origin **Floor Center** | three.js loads it directly. Y up. The walker can start at (0,0,0) |
+| Share | Not Sketchfab, not a point cloud | Sketchfab publishes online. A 21.7 million point PLY is far too big for a browser |
+
+Technique for the next scan: move slowly, pass over each area twice from different angles, keep 1 to 2 m from surfaces, use even light (blinds closed at dusk), and clear clutter from tables and sills.
+
+### Why the scan looked warped
+
+- **Geometry.** iPhone LiDAR resolves roughly centimetres. Thin, cluttered and hanging objects melt, and glass and reflections bend the windows.
+- **Texture.** The app blends many video frames onto the mesh. Where the shape is slightly off, the pictures smear. A 4K feed sharpens each frame but not the shape.
+- **Not compression.** The full-detail version (every triangle, 4096 px) looked the same as the reduced one.
+
+A better mesh needs better technique. A splat would look far more real on clutter and glass, but it does not collide, edits poorly, and keeps every detail legible.
+
+### Privacy lesson from a real room
+
+The scan picked up a framed photograph of a person, papers and items on a table, all readable from the walk. Scans of homes pick up the occupants' lives without anyone noticing during capture. This confirms the rules in section 6: clear the room first, review every view before export, delete rather than blur, and publish nothing of a home that is not the owner's own, and even then only after a second person has reviewed it.
 
 The plan that follows from this is the OpenSpec change `openspec/changes/medford-lidar-interiors/`.
