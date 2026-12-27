@@ -10,25 +10,36 @@ from pathlib import Path
 
 import shapely as geo
 from shapely.affinity import translate
+import cities
 from layers.glb import Scene, packed
 
 ROOT = Path(__file__).resolve().parents[1]
 FOOT = 1200 / 3937
 STEP = 256
-DEFAULT_LOT = "F_766939_2960510"
-BASE = ["walk/sites.dat", "walk/streets.json.gz", "data/cambridge-parcels-fy2027.csv",
-        "data/building-parcel-overlaps.csv", "data/building-dates.csv", "data/source-dates.csv"]
-# Offsets are paint order for a level display. All elevations here are illustrative.
-SURFACES = {
-    "water": ("HYDRO_WaterBodies", "609da6", .01),
-    "roads": ("BASEMAP_Roads", "687583", .02),
-    "parking": ("BASEMAP_ParkingLots", "96a1a4", .03),
-    "drives": ("BASEMAP_Driveways", "b3b8b7", .04),
-    "footpaths": ("BASEMAP_PublicFootpaths", "e2dcca", .05),
-    "walks": ("BASEMAP_Sidewalks", "d5d3c9", .06),
-    "islands": ("BASEMAP_Roads", "acbf99", .07),
-    "markings": ("TRAFFIC_PavementMarkings", "fff9e8", .08),
-}
+
+
+def use(city):
+    """Point the module at one city's tables, street layers and grid."""
+    global CITY, DEFAULT_LOT, BASE, SURFACES
+    CITY = city
+    DEFAULT_LOT = city.scene_lot
+    BASE = ["walk/sites.dat", "walk/streets.json.gz", "data/" + city.parcels.table,
+            "data/building-parcel-overlaps.csv", "data/building-dates.csv", "data/source-dates.csv"]
+    # Offsets are paint order for a level display. All elevations here are illustrative.
+    layer = {role: l.name for role, l in city.streets.items()}
+    SURFACES = {
+        "water": (layer["water"], "609da6", .01),
+        "roads": (layer["roads"], "687583", .02),
+        "parking": (layer["parking"], "96a1a4", .03),
+        "drives": (layer["driveways"], "b3b8b7", .04),
+        "footpaths": (layer["footpaths"], "e2dcca", .05),
+        "walks": (layer["sidewalks"], "d5d3c9", .06),
+        "islands": (layer["roads"], "acbf99", .07),
+        "markings": (layer["markings"], "fff9e8", .08),
+    }
+
+
+use(cities.load())
 
 
 def cell(x, z):
@@ -144,7 +155,7 @@ class Region:
     def tile(self, i, j):
         ox, oz = i*STEP, j*STEP
         frame = {"tile": [i, j], "offset_m": [ox, 0, oz], "axes": ["east", "up", "south"],
-                 "crs": "EPSG:2249", "origin_ft": [761000 + ox/FOOT, 2963000 - oz/FOOT],
+                 "crs": CITY.grid.crs, "origin_ft": [CITY.grid.origin[0] + ox/FOOT, CITY.grid.origin[1] - oz/FOOT],
                  "ground": "level, no measured elevation"}
         scene = Scene(frame)
         bounds = geo.box(ox-STEP/2, oz-STEP/2, ox+STEP/2, oz+STEP/2)
@@ -206,10 +217,10 @@ def tile_bounds(scene, info):
 
 def export(region, cells, out):
     out.mkdir(exist_ok=True, parents=True)
-    sources = {"Assessing parcels FY2027", "BASEMAP_Buildings", "ENVIRONMENTAL_StreetTrees",
-               "INFRA_StreetLights", *(s[0] for s in SURFACES.values())}
+    sources = {CITY.parcels.layers["parcels"].title, CITY.footprints.name, CITY.streets["trees"].name,
+               CITY.streets["lights"].name, *(s[0] for s in SURFACES.values())}
     index = {"schema_version": 1, "cell_size_m": STEP, "axes": ["east", "up", "south"],
-             "crs": "EPSG:2249", "origin_ft": [761000, 2963000], "metres_per_foot": FOOT,
+             "crs": CITY.grid.crs, "origin_ft": list(CITY.grid.origin), "metres_per_foot": FOOT,
              "ground": "Level display only. Footprint prisms use the mapped peak above local ground.",
              "sources": [s for s in records(BASE[5]) if s["layer"] in sources],
              "inputs_sha256": {path: digest(path) for path in BASE}, "tiles": []}
@@ -240,17 +251,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Directory for index.json and GLB/JSON pairs")
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--lot", default=DEFAULT_LOT, help="Parcel loc_id (default: 112 Berkshire St)")
+    selection.add_argument("--lot", help="Parcel loc_id (default: the city profile's scene_lot, 112 Berkshire St in Cambridge)")
     selection.add_argument("--all", action="store_true", help="Export the full mapped extent")
     parser.add_argument("--neighbors", type=int, default=0, help="Additional rings of 256 m cells")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
+    args.lot = args.lot or DEFAULT_LOT
     if args.neighbors < 0 or (args.all and args.neighbors):
         parser.error("Use nonnegative --neighbors with a location only")
     region = Region()
     cells = region.cells
     if not args.all:
         if args.lot not in region.centers:
-            parser.error("Unknown loc_id. See data/cambridge-parcels-fy2027.csv")
+            parser.error("Unknown loc_id. See " + BASE[2])
         i, j = region.centers[args.lot]
         cells = {(a, b) for a, b in cells if max(abs(a-i), abs(b-j)) <= args.neighbors}
     export(region, cells, args.out)

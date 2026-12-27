@@ -3,7 +3,7 @@
 Every value here was moved unchanged from the build scripts. Do not edit one without
 rebuilding and reviewing the outputs that depend on it.
 """
-from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry
+from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry, Terrain
 
 GIS = "https://www.cambridgema.gov/gis/gisdatadictionary/"
 DOWNLOAD = "https://gis.cambridgema.gov/download/shp/"
@@ -106,6 +106,16 @@ PROFILE = Profile(
         corridor_coverage="Central Square corridor",
         buildings=18234,
         models=13567,
+    ),
+    scene_lot="F_766939_2960510",  # 112 Berkshire St
+    terrain=Terrain(
+        project="MA_CentralEastern_2021_B21",
+        acquired=("2021-03-20", "2021-04-24"),
+        # The raster: pixel centres every 10 ft, local east and north feet, first row in the north.
+        raster={"west": -13800, "north": 10200, "step": 10, "cols": 2731, "rows": 2041},
+        # The grid: every street in the walk plus the ground seen past the last one.
+        grid={"west": -13500, "north": 9750, "step": 125, "cols": 207, "rows": 157},
+        pit_ft=-0.5,  # land below this is under the level of the Charles River
     ),
     # The two Carleton studies drawn at the Kendall station.
     walk_studies=(18211, 18213),

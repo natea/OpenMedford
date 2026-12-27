@@ -3,10 +3,14 @@ import csv
 import json
 from graphlib import TopologicalSorter
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 KINDS = {"geometry", "observation", "service", "scenario", "presentation"}
 STATUS = ("published", "probe", "planned")
+sys.path.insert(0, str(ROOT))
+import cities  # noqa: E402
+CITY = cities.load()
 
 
 def load():
@@ -27,8 +31,8 @@ def validate(catalog, root=ROOT):
     if catalog.get("schema_version") != 1:
         raise ValueError("Unsupported layer catalog version")
     grid = catalog.get("city_grid", {})
-    if (grid.get("crs") != "EPSG:2249" or grid.get("unit") != "US survey foot"
-            or grid.get("origin_east_north") != [761000, 2963000]
+    if (grid.get("crs") != CITY.grid.crs or grid.get("unit") != CITY.grid.unit
+            or grid.get("origin_east_north") != list(CITY.grid.origin)
             or grid.get("scene_axes") != ["east", "up", "south"]):
         raise ValueError("City grid does not match the current viewer")
     layers = catalog.get("layers")

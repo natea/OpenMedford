@@ -96,6 +96,16 @@ class Register:
 
 
 @dataclass(frozen=True)
+class Terrain:
+    """The ground grid layers/terrain.py requests from the USGS 3DEP image service."""
+    project: str                    # lidar project name the request is pinned to
+    acquired: tuple[str, str]       # first and last flight dates of that project
+    raster: dict                    # west, north, step, cols, rows of the requested raster, local feet
+    grid: dict                      # west, north, step, cols, rows of the shipped grid, local feet
+    pit_ft: float                   # ground below this is treated as an open excavation
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     title: str
@@ -107,6 +117,8 @@ class Profile:
     atlas: str                 # self-contained atlas page written by atlas.py at the repository root
     addresses: Addresses | None = None
     register: Register | None = None
+    scene_lot: str | None = None         # parcel loc_id that layers.scene exports by default
+    terrain: Terrain | None = None
     walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
     traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
 
