@@ -361,7 +361,7 @@ const PARK_CLASSES = new Set(["secondary", "tertiary", "unclassified", "resident
  * blades [{x, y, names: [a, b], angle}]. `avoid` lists [x, y, r] points to keep clear (crossings,
  * signals, stops); `drives` is a drivewayIndex.
  */
-export function furniturePlan(g, {avoid = [], drives = null, signals = []} = {}) {
+export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks = null} = {}) {
   const lamps = [], parked = [], names = [];
   const clear = clearance(avoid);
   const signalAt = clearance(signals.map(s => [s.x, s.y, 120]));
@@ -452,7 +452,7 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = []} = {})
       along(e, s, p);
       const nx = p.dy * side, ny = -p.dx * side, off = e.width / 2 + 1.6;
       const x = p.x + nx * off, y = p.y + ny * off;
-      if (clear(x, y) || (drives && drives.hit(x, y, 3)) || onRoad(g, x, y, -0.8)) continue;
+      if (clear(x, y) || (drives && drives.hit(x, y, 3)) || onRoad(g, x, y, -0.8) || (walks && !walks.hit(x, y, 2.5))) continue;
       fittings.push({kind: "hydrant", x, y, axis: Math.atan2(-ny, -nx)});
     }
   }
@@ -460,7 +460,7 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = []} = {})
     for (const a of sg.approaches) {
       const t = [-a.d[0], -a.d[1]];
       const x = a.post[0] - t[0] * 5 + t[1] * 1.5, y = a.post[1] - t[1] * 5 - t[0] * 1.5;
-      if (onRoad(g, x, y, -0.8) || (drives && drives.hit(x, y, 1))) continue;
+      if (onRoad(g, x, y, -0.8) || (drives && drives.hit(x, y, 1)) || (walks && !walks.hit(x, y, 2.5))) continue;
       fittings.push({kind: "bin", x, y, axis: Math.atan2(a.d[1], a.d[0])});
     }
   return {lamps, parked, names, fittings};

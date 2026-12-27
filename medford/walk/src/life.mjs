@@ -79,7 +79,8 @@ export function createLife(ctx) {
       ...(layers["osm:crossings"] || []).filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10, 14]),
       ...stops.map(s => [s.point[0], s.point[1], 40]),
     ];
-    const f = furniturePlan(g, {avoid, drives, signals});
+    const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
+    const f = furniturePlan(g, {avoid, drives, signals, walks});
     const key = (x, y) => tileKey(...tileOf(x, y));
     // Signal centres near each node, so a car can find the intersection it is approaching.
     const signalOf = new Map();
@@ -99,7 +100,6 @@ export function createLife(ctx) {
     const railLines = features("mbta:rail").map(r => ({route: r.route, ...measure(Float64Array.from(r.g, v => v / 10))})).filter(m => m.len > 400);
     for (const l of busLines) l.stops = stops.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 60).map(p => p.s).sort((a, b) => a - b);
     for (const l of railLines) l.stops = data.stations.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 300).map(p => p.s).sort((a, b) => a - b);
-    const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
     // Bus stop poles at the kerb nearest each MBTA stop point, and a bench beside those on main streets.
     const placed = stops.map(st => ({...st, ...kerbAt(g, st.point[0], st.point[1])}));
     const fittings = [...f.fittings];
@@ -192,7 +192,7 @@ export function createLife(ctx) {
         for (const c of plan.parkedCells.get(i + "," + j) || []) {
           const d = Math.hypot(c.x - x, c.y - y);
           // Never park on the walker.
-          if (d > r || d < 13) continue;
+          if (d > r || d < 24) continue;
           const k = c.seed % parkedMeshes.length, mesh = parkedMeshes[k];
           if (counts[k] >= mesh.instanceMatrix.count) continue;
           q.setFromAxisAngle(up, -c.h);

@@ -23,6 +23,7 @@ The OpenStreetMap attribution "(c) OpenStreetMap contributors" is always visible
 ## Two modes
 
 - **Illustrated** (default): one coherent daylight (sky with clouds, sun, hemisphere fill and fog from one look) with sun shadows; near the walker a street section of asphalt roads, raised sidewalks with paving, driveways, paths, lawns, water, lane paint and stone kerbs; wall colours, a roof edge band and window rows on mapped structures; signal posts at mapped signals; and canopy markers on tree records. A banner and the legend name all of it as illustration.
+- **Street life** (Illustrated only; Geometry mode draws none of it). Records give positions only where named: mast-arm signals with cycling heads at each cluster of mapped OpenStreetMap signals (the arms, heads, approach placement and phases are illustration); street-name blades at junctions of differently named OpenStreetMap streets; bus stop poles at the kerb nearest each MBTA stop point, with a bench on main streets. Illustration with no record: street lamps and wooden utility poles with wires (Medford maps no street lights), hydrants, litter bins, parked cars along the kerbs (kept clear of City driveways, mapped crossings, signals and stops), cars, riders and people that follow the street graph (cars stop for the drawn signal phases and for the walker), and buses and trains on MBTA route shapes that pause at stops and stations. None of it is a live position.
 - **Geometry only**: draws only what the records give, in flat colours keyed by source (MassGIS blue-grey, OpenStreetMap orange, City teal, MBTA purple, terrain neutral), with flat light and no shadow. Near the walker every mapped line and area is draped on the terrain as a vector shape, so it stays sharp. Every three.js object drawn as illustration carries `userData.illustration`; `walk.test.mjs` and `walk.e2e.cjs` check that geometry mode shows none.
 
 What Medford does not map is drawn as illustration and said so: road edges (roads are OpenStreetMap centerlines widened to their mapped `width`, else a class default), kerb lines (a kerb is drawn along a City sidewalk edge that faces a street), paint line width, roof forms, wall materials and street lights (none are drawn).
@@ -73,12 +74,12 @@ The modules:
 | `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()` |
 | `green.mjs` | trees and greenery | |
 | `movement.mjs` | movement and collisions | `goTo(x, y, heading)`, `setWalking(on)`, `walking()`, `inside(x, y)` |
-| `life.mjs` | street life and transit | |
+| `life.mjs` | street life and transit (with `life-streets.mjs`, the pure plan, and `life-props.mjs`, the furniture meshes) | `stats()` |
 | `ui.mjs` | controls, place menu, minimap, inspector, display switches, Geometry toggle | `wire()`, `credits()`, `legend()`, `pick(x, y)` |
 
 Shared helpers: `geo.mjs` (terrain, tiles, address, collisions), `style.mjs` (the two styles and their illustration labels), `paint.mjs` (the tile painter), `drape.mjs` (geometry mode vector ground), `meshes.mjs` (structure, marker and post meshes).
 
-Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Street life adds `furniture.js` (`drawFurniture`: signal mast arms and heads, hydrants, bins, benches), `vehicles.js` (`createActor`, `poseActor`: cars, trucks, riders and people) and `fleet-detail.mjs` (`busGeometry`, `railGeometry`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
 
 ## Capture
 
