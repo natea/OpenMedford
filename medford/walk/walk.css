@@ -297,6 +297,45 @@ body[data-mode=geometry] #liveChip{display:none}
 @media (max-width:790px){#liveChip{left:11px;bottom:calc(var(--foot,24px) + 186px);max-width:min(240px,calc(100vw - 150px));font-size:11px;padding:5px 9px}}
 @media (max-height:530px){#liveChip{bottom:calc(var(--foot,24px) + 110px)}}
 /* --- end live vehicles --- */
+/* --- ride along (src/ride-panel.mjs): the panel while the camera follows a live vehicle --- */
+.ride[hidden]{display:none!important}
+.ride{position:fixed;left:50%;bottom:calc(var(--foot,24px) + 16px);transform:translateX(-50%);width:min(440px,calc(100vw - 380px));
+  background:var(--paper);border-radius:15px;box-shadow:var(--shade);overflow:hidden;z-index:5}
+.ride-head{padding:9px 14px 10px;background:#12474f;color:#fffdf6}
+.ride-kicker{display:block;font:700 10.5px/1.3 system-ui,sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:#ffdc8f}
+.ride-title{display:block;font:21px/1.2 Georgia,serif;margin-top:2px;overflow-wrap:anywhere}
+.ride-meta{display:block;margin-top:3px;font-size:12px;color:#dbe9e6}
+.ride-stops{list-style:none;margin:0;padding:6px 14px;display:flex;flex-wrap:wrap;gap:4px 14px;border-bottom:1px solid var(--edge)}
+.ride-stops li{display:flex;gap:6px;align-items:baseline;font-size:13px}
+.ride-stops li::before{content:"";width:8px;height:8px;border-radius:50%;border:2px solid var(--pine);flex:none;align-self:center}
+.ride-stops li.ride-none::before{display:none}
+.ride-stops small{color:var(--quiet);font-variant-numeric:tabular-nums}
+.ride-tools{display:flex;gap:8px;padding:8px 14px}
+.ride-tools button{flex:1;min-height:40px;padding:8px 10px;font-weight:650;border:1px solid var(--edge);border-radius:10px}
+.ride-tools .pine{background:var(--pine);border-color:var(--pine);color:#fff}
+.ride-tools kbd{font:600 10px/1 system-ui,sans-serif;padding:2px 4px;margin-left:4px;border:1px solid #ffffff88;border-radius:4px}
+.ride-note{margin:0;padding:0 14px 9px;font-size:11px;color:var(--quiet)}
+body[data-riding] #nav,body[data-riding] #junction,body[data-riding] #placeBar{display:none}
+.board-list li.rideable{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;border-bottom:1px solid var(--edge)}
+.board-list li.rideable .board-row{border-bottom:0}
+.board-ride{margin:8px 10px 8px 0;padding:0 12px;font:700 12px/1 system-ui,sans-serif;color:#fff;background:var(--pine);border-radius:8px}
+.board-ride:hover{background:var(--ink)}
+.ride-tools #ride-view:hover{background:#dceae3}
+@media (max-width:1050px){.ride{width:min(420px,calc(100vw - 300px))}}
+@media (max-width:790px){
+  .ride{left:10px;right:10px;transform:none;width:auto;bottom:calc(var(--foot,24px) + 8px)}
+  .ride-head{padding:7px 12px 8px}
+  .ride-title{font-size:18px}
+  .ride-meta{font-size:11px}
+  .ride-stops{padding:5px 12px;gap:2px 12px}
+  .ride-stops li{font-size:12px}
+  .ride-tools{padding:6px 12px}
+  .ride-tools button{min-height:44px}
+  .ride-note{padding:0 12px 7px;font-size:10.5px}
+  body[data-riding] #map,body[data-riding] #liveChip{display:none}
+}
+@media (pointer:coarse){.ride-tools kbd{display:none}}
+/* --- end ride along --- */
 @media (prefers-reduced-motion:reduce){#cover{transition:none}}
 /* [gauntlet feel r3] The last frame, held over the view while the other drawing is built. */
 #hold{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}

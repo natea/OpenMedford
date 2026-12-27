@@ -489,6 +489,7 @@ export function createUI(ctx) {
     $("#info").addEventListener("click", e => {
       if (e.target.closest(".close")) hideInfo();
       else if (e.target.dataset.departures && ctx.W.board) ctx.W.board.open(e.target.dataset.departures);
+      else if (e.target.dataset.ride && ctx.W.ride) ctx.W.ride.start(e.target.dataset.ride);
     });
     ctx.on("pick", ({x, y}) => pick(x, y));
     ctx.on("moved", () => {
@@ -818,6 +819,13 @@ export function createUI(ctx) {
     const hits = castAt(cx, cy, r, ctx.world.children), hit = hits[0];
     closeMenus();
     if (!hit) return hideInfo();
+    // A live MBTA vehicle is what was tapped, even in front of a building: its card offers Ride along.
+    for (let o = hit.object; o && o !== ctx.world; o = o.parent) {
+      if (o.userData.live && ctx.W.ride) {
+        ctx.W.selected = {live: o.userData.live.id};
+        return showInfo(ctx.W.ride.card(o.userData.live.id));
+      }
+    }
     const near = structureNear(cx, cy, r, hits);
     if (near) {
       ctx.W.selected = near;
