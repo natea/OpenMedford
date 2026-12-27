@@ -11,7 +11,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from layers.mbta import records
-from layers.shapes import (BOUNDARY_COMMIT, BOUNDARY_URL, SIMPLIFY_FT, cumulative, inside, load_boundary, local, near,
+import cities
+from layers import shapes
+from layers.shapes import (SIMPLIFY_FT, boundary_record, cumulative, inside, load_boundary, local, near,
                              simplify, snap)
 
 RECORDS = Path(__file__).with_name("rail_history_records.json")
@@ -113,12 +115,11 @@ def build(feed, boundary, records_path=RECORDS):
         "geometry": ("Lines follow the most frequent outbound shape in the MBTA schedule feed below, cut between "
                      "the named stations and clipped to the City boundary. Today's shape stands in for older "
                      "alignments. Estimated station points are marked."),
-        "grid": {"crs": "EPSG:2249", "unit": "US survey foot", "origin_east_north": [761000, 2963000],
+        "grid": {"crs": shapes.CITY.grid.crs, "unit": shapes.CITY.grid.unit, "origin_east_north": list(shapes.CITY.grid.origin),
                  "order": ["east", "north"], "precision_ft": 0.1},
         "feed": {"url": "https://cdn.mbta.com/MBTA_GTFS.zip", "feed_version": info["feed_version"],
                  "sha256": feed_digest},
-        "boundary": {"url": BOUNDARY_URL, "publisher": "City of Cambridge GIS", "license": "PDDL 1.0",
-                     "commit": BOUNDARY_COMMIT[0], "commit_date": BOUNDARY_COMMIT[1], "sha256": boundary_digest},
+        "boundary": boundary_record(boundary_digest),
         "records": out,
         "events": data.get("events", []),
         "not_yet_covered": data["not_yet_covered"],
@@ -166,7 +167,9 @@ def main():
     parser.add_argument("boundary", type=Path, nargs="?", help="Local BOUNDARY_CityBoundary.geojson")
     parser.add_argument("--write", type=Path, help="Write the JSON record here")
     parser.add_argument("--markdown", type=Path, help="Write the readable page of records and sources here")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    shapes.use(cities.load(args.city))
     if args.markdown:
         args.markdown.write_text(markdown())
         if not args.feed:

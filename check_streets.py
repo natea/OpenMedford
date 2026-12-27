@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
 import numpy as np
 import shapely as geom
+import cities
 
 
 def line_points(coords, ring=False):
@@ -30,7 +31,9 @@ def main():
     parser.add_argument("directory", nargs="?", type=Path, default=ROOT / "walk",
                         help="Directory with streets.json.gz and street-sources.json (default walk/)")
     parser.add_argument("--reference", type=Path, help="Compare decoded JSON with another street-sources.json")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    cities.load(args.city, only=("cambridge",))  # the walk/ default holds Cambridge
     root = args.directory
     raw = gzip.decompress((root / "streets.json.gz").read_bytes())
     data = json.loads(raw)

@@ -15,7 +15,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from layers.mbta import feed_date, records
-from layers.shapes import (BOUNDARY_COMMIT, BOUNDARY_URL, SIMPLIFY_FT, cumulative, inside, load_boundary,
+import cities
+from layers import shapes
+from layers.shapes import (SIMPLIFY_FT, boundary_record, cumulative, inside, load_boundary,
                            local, near, simplify)
 
 TYPICALITY = {1: "typical", 2: "deviation", 3: "atypical"}
@@ -37,7 +39,7 @@ def build(feed, boundary, checked=None):
         if info.get("feed_id") != "mbta-ma-us":
             raise ValueError("Expected the MBTA schedule feed (mbta-ma-us)")
         stops = {s["stop_id"]: s for s in records(archive, "stops")}
-        cambridge = {k for k, s in stops.items() if s.get("municipality") == "Cambridge"}
+        cambridge = {k for k, s in stops.items() if s.get("municipality") == shapes.CITY.transit.municipality}
         routes = {r["route_id"]: r for r in records(archive, "routes")
                   if r["route_type"] == "3" and not r["route_id"].startswith("Shuttle")}
         directions = {(d["route_id"], d["direction_id"]): d for d in records(archive, "directions")}
@@ -109,12 +111,11 @@ def build(feed, boundary, checked=None):
                     "on which the feed schedules any trip of that variant during its coverage. Paths are GTFS "
                     "service shapes clipped to the boundary plus margin: drawing aids, not surveyed lanes. No "
                     "trips or times are kept."),
-        "grid": {"crs": "EPSG:2249", "unit": "US survey foot", "origin_east_north": [761000, 2963000],
+        "grid": {"crs": shapes.CITY.grid.crs, "unit": shapes.CITY.grid.unit, "origin_east_north": list(shapes.CITY.grid.origin),
                  "order": ["east", "north"], "precision_ft": 0.1},
         "feed": {"url": "https://cdn.mbta.com/MBTA_GTFS.zip", "feed_id": info["feed_id"], "feed_version": info["feed_version"],
                  "start": feed_date(info["feed_start_date"]), "end": feed_date(info["feed_end_date"]), "sha256": digest},
-        "boundary": {"url": BOUNDARY_URL, "publisher": "City of Cambridge GIS", "license": "PDDL 1.0",
-                     "commit": BOUNDARY_COMMIT[0], "commit_date": BOUNDARY_COMMIT[1], "sha256": boundary_digest},
+        "boundary": boundary_record(boundary_digest),
         "routes": sorted(out_routes.values(), key=lambda r: (len(r["name"]), r["name"])),
         "stops": sorted(out_stops.values(), key=lambda s: s["id"]),
     }
@@ -125,7 +126,9 @@ def main():
     parser.add_argument("feed", type=Path, help="Local MBTA_GTFS.zip")
     parser.add_argument("boundary", type=Path, help="Local BOUNDARY_CityBoundary.geojson")
     parser.add_argument("--write", type=Path, help="Write the JSON record here")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    shapes.use(cities.load(args.city))
     data = build(args.feed, args.boundary)
     if args.write:
         args.write.write_text(json.dumps(data, separators=(",", ":")) + "\n")

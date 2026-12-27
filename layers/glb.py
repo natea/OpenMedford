@@ -9,10 +9,9 @@ def packed(value):
 
 
 class Scene:
-    def __init__(self, extras):
+    def __init__(self, extras, copyright):
         self.doc = {
-            "asset": {"version": "2.0", "generator": "Open Cambridge",
-                      "copyright": "Source geometry: City of Cambridge, Massachusetts. See index.json."},
+            "asset": {"version": "2.0", "generator": "Open Cambridge", "copyright": copyright},
             "scene": 0, "scenes": [{"nodes": [], "extras": extras}],
             "nodes": [], "meshes": [], "materials": [], "accessors": [], "bufferViews": []
         }

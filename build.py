@@ -1,29 +1,27 @@
-"""Reproduce the Cambridge FY2027 inventory from four public City GIS downloads."""
+"""Reproduce a city's parcel and zoning inventory from its public GIS downloads. Cambridge by default."""
 from collections import Counter, defaultdict
 from pathlib import Path
 from io import BytesIO
 from urllib.request import urlopen
 from hashlib import sha256
 from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
-import json,re,csv,sys
+import argparse,json,re,csv,sys
 ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'vendor'))
 import numpy as np, shapefile, shapely as shp
 from shapely.geometry import shape
+import cities
 SOURCES=ROOT/'sources'
 OUT=ROOT/'data'
-P='ASSESSING_ParcelsFY2027'
-L='CDD_LandUseFY2027'
-Z='CDD_ZoningDistricts'
-O='CDD_ZoningOverlayDistricts'
-M={
-P:('2026-09-29','assessing/fy2027/assessing_parcelsfy2027',12920,'2d3d76a4f2427822d7eec21e41af977de5c1698a3611d9dff10c567721b02f51'),
-L:('2026-07-28','cdd/cdd_landusefy2027',12806,'eb701071df6e22658c58038aff40927f329e0cb57af2c1767b9668e88101dcb3'),
-Z:('2026-10-05','cdd/cdd_zoningdistricts',260,'78a12ad7335177b2586b5692715f44b8d2318ba99e933a821745aaf1a8788879'),
-O:('2026-03-02','cdd/cdd_zoningoverlaydistricts',53,'6a246ecd59ca55991e60ed046cc607c867f76af9497a3cdeea000d2d2949a1b2')}
+def use(city):
+    """Point the module at one city's profile. The layer names stay the dictionary keys."""
+    global CITY,M,P,L,Z,O
+    CITY=city;M={l.name:l for l in city.parcels.layers.values()}
+    P,L,Z,O=(city.parcels.layers[k].name for k in ('parcels','land_use','zoning','overlays'))
+use(cities.load())
 def info(layer):
-    date,slug,n,digest=M[layer]
-    return dict(layer=layer,city_last_modified=date,rows=n,metadata='https://www.cambridgema.gov/gis/gisdatadictionary/'+slug,download=f'https://gis.cambridgema.gov/download/shp/{layer}.shp.zip',sha256_selected_members=digest)
+    l=M[layer]
+    return dict(layer=layer,city_last_modified=l.date,rows=l.rows,metadata=l.metadata,download=l.download,sha256_selected_members=l.sha256)
 def archive(layer):
     # Keep the five components of each shapefile. Ignore CSVs and unrelated members.
     f=SOURCES/(layer+'.shp.zip')
@@ -33,9 +31,9 @@ def archive(layer):
     with ZipFile(raw) as z:
         fields={layer+s:z.read(layer+s) for s in ['.cpg','.dbf','.prj','.shp','.shx']}
     digest=sha256(b''.join(fields[k] for k in sorted(fields))).hexdigest()
-    if digest!=M[layer][3]:raise RuntimeError(f'{layer} source changed. Review new metadata before updating the snapshot.')
+    if digest!=M[layer].sha256:raise RuntimeError(f'{layer} source changed. Review new metadata before updating the snapshot.')
     prj=fields[layer+'.prj'].decode()
-    if 'NAD_1983_StatePlane_Massachusetts_Mainland_FIPS_2001_Feet' not in prj or 'UNIT["Foot_US",0.3048006096' not in prj:
+    if not all(m in prj for m in cities.prj_markers(M[layer].crs)):
         raise RuntimeError('Unexpected CRS')
     if not f.is_file():
         with ZipFile(f,'w') as z:
@@ -44,7 +42,7 @@ def archive(layer):
 def read(layer,fields):
     data=[]; polys=[]; repaired=[]
     with shapefile.Reader(str(archive(layer))) as r:
-        assert len(r)==M[layer][2]
+        assert len(r)==M[layer].rows
         for row in r.iterShapeRecords(fields=fields):
             p=shape(row.shape.__geo_interface__)
             bad=not p.is_valid
@@ -71,6 +69,8 @@ def store(name,d):
     (OUT/name).write_text(json.dumps(d,indent=2,ensure_ascii=False,sort_keys=True)+'\n',encoding='utf-8')
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__);cities.add_argument(parser)
+    use(cities.load(parser.parse_args().city))
     SOURCES.mkdir(exist_ok=True);OUT.mkdir(exist_ok=True)
     pr,pg,pbad=read(P,['GlobalID','LOC_ID','ML','MAP','LOT','POLY_TYPE','SOURCE'])
     lr,lg,lbad=read(L,['ml','location','land_area','use_code','use_catego','general_us','residentia'])
@@ -140,9 +140,9 @@ def main():
           all_base_zones='|'.join(codes),screened_base_zones='|'.join(mat),base_coverage_pct=round(100*cover/area,6),
           pud_field_values=join(puds),overlay_names=join(overlays),flags=join(flags),parcel_source_url=info(P)['metadata']))
     assert len(out)==n and all(float(r['gis_area_sqft'])>0 for r in out)
-    csvwrite('cambridge-parcels-fy2027.csv',out)
-    csvwrite('parcel-district-intersections.csv',crosses)
-    store('sources.json',dict(publisher='City of Cambridge, Massachusetts GIS',retrieved='2026-12-23',license='https://opendatacommons.org/licenses/pddl/1.0/',
+    csvwrite(CITY.parcels.table,out)
+    csvwrite(CITY.parcels.intersections,crosses)
+    store('sources.json',dict(publisher=CITY.parcels.publisher,retrieved=CITY.parcels.retrieved,license=CITY.parcels.license,
         sha256_method='Concatenate the uncompressed .cpg, .dbf, .prj, .shp and .shx member bytes in that order. Compute SHA-256.',
         layers=[info(s) for s in M]))
     checks=dict(parcel_rows=n,unique_globalids=len({r['parcel_globalid'] for r in out}),unique_loc_ids=len({r['loc_id'] for r in out}),distinct_ml=len(pc),
@@ -152,7 +152,7 @@ def main():
         flags=dict(fc),base_intersection_rows=sum(len(h) for h in base),overlay_intersection_rows=sum(len(h) for h in overlay),
         parcels_with_base_intersection=sum(bool(h) for h in base),parcels_with_more_than_one_base_code=sum('|' in r['all_base_zones'] for r in out),
         parcel_type_counts=dict(Counter(r['poly_type'] or 'blank' for r in out)),base_codes=sorted({z['ZONE_TYPE'] for z in zr}),
-        file_sha256={f:sha256((OUT/f).read_bytes()).hexdigest() for f in ['cambridge-parcels-fy2027.csv','parcel-district-intersections.csv','sources.json']})
+        file_sha256={f:sha256((OUT/f).read_bytes()).hexdigest() for f in [CITY.parcels.table,CITY.parcels.intersections,'sources.json']})
     store('validation.json',checks)
     print(json.dumps(checks,indent=2))
 if __name__=='__main__':main()

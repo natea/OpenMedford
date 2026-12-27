@@ -1,4 +1,4 @@
-"""Convert Cambridge GIS's building shapefile to an array of compact, unclosed 2D rings."""
+"""Convert a city's building footprint shapefile to an array of compact, unclosed 2D rings. Cambridge by default."""
 import argparse
 import hashlib
 import io
@@ -15,16 +15,23 @@ sys.path.insert(0, str(ROOT / "vendor"))
 import shapefile
 from shapely import set_precision
 from shapely.geometry import shape
+import cities
 
 OUT = ROOT / "buildings.json"
-BUILDINGS = "BASEMAP_Buildings"
-# Digest the five required shapefile members in filename order. Ignore archive
-# timestamps, optional indexes, and the City's administrative metadata.
-DIGESTS = {
-    BUILDINGS: "eda4cc484d1bf1695363c5d62d50713c3adcac7eac0a06eebfe199ce532db07a",
-    "HYDRO_WaterBodies": "6589a8b6773d6326e86f7b229098e5ab7157c402fb28e57776e41910d0510249",
-    "TRANS_Centerlines": "0ad6890f293ee5199a4387030626ff25160cd280d4343df510b0d37824c3dd71",
-}
+
+
+def use(city):
+    """Point the module at one city's footprints and the two context layers atlas.py draws."""
+    global CITY, BUILDINGS, LAYERS, DIGESTS
+    CITY = city
+    LAYERS = {l.name: l for l in (city.footprints, city.streets["water"], city.streets["centerlines"])}
+    BUILDINGS = city.footprints.name
+    # Digest the five required shapefile members in filename order. Ignore archive
+    # timestamps, optional indexes, and the City's administrative metadata.
+    DIGESTS = {name: l.sha256 for name, l in LAYERS.items()}
+
+
+use(cities.load())
 
 
 def get_archive(layer, refresh=False):
@@ -32,7 +39,7 @@ def get_archive(layer, refresh=False):
     path = ROOT / "sources" / (layer + ".shp.zip")
     download = refresh or not path.is_file()
     if download:
-        url = "https://gis.cambridgema.gov/download/shp/" + path.name
+        url = LAYERS[layer].download
         with urllib.request.urlopen(url, timeout=90) as response:
             source = io.BytesIO(response.read())
     else:
@@ -45,9 +52,9 @@ def get_archive(layer, refresh=False):
     if digest != expected:
         raise ValueError(f"{layer} source changed. Review the new data before updating this snapshot.")
     prj = files[layer + ".prj"].decode("ascii")
-    if ("NAD_1983_StatePlane_Massachusetts_Mainland_FIPS_2001_Feet" not in prj
-            or 'UNIT["Foot_US",0.3048006096' not in prj):
-        raise ValueError("Unexpected projection. Verify EPSG:2249 before proceeding.")
+    crs = LAYERS[layer].crs
+    if not all(marker in prj for marker in cities.prj_markers(crs)):
+        raise ValueError(f"Unexpected projection. Verify {crs} before proceeding.")
     if download or needs_repack:
         path.parent.mkdir(exist_ok=True)
         tmp = path.with_suffix(".part")
@@ -137,4 +144,7 @@ def convert(archive):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--refresh", action="store_true", help="Re-fetch and verify this city snapshot.")
-    convert(get_archive(BUILDINGS, parser.parse_args().refresh))
+    cities.add_argument(parser)
+    args = parser.parse_args()
+    use(cities.load(args.city))
+    convert(get_archive(BUILDINGS, args.refresh))

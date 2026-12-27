@@ -1,20 +1,27 @@
 """Build the offline citywide viewer and the overlap crosswalk with cached municipal data."""
 from pathlib import Path
 from collections import Counter
-import json,gzip,base64,os,subprocess,sys,csv
-from buildings import BUILDINGS, get_archive
-from build import ROOT, OUT, read,P,shapefile,shp,shape,np,cross,csvwrite,store
+import argparse,json,gzip,base64,os,subprocess,sys,csv
+import buildings
+from buildings import get_archive
+import build
+from build import ROOT, OUT, read,shapefile,shp,shape,np,cross,csvwrite,store
+import cities
 os.chdir(ROOT)
 V=ROOT/'viewer'
-ORIGIN=(761000,2963000)
+def use(city):
+    global CITY,ORIGIN
+    build.use(city);buildings.use(city)
+    CITY=city;ORIGIN=city.grid.origin
+use(cities.load())
 def xy(x,y):
     return (round((x-ORIGIN[0])*10),round((y-ORIGIN[1])*10))
 def geo(g):
     polys=list(g.geoms) if g.geom_type=='MultiPolygon' else [g]
     return [[[v for p in list(r.coords)[:-1] for v in xy(*p)] for r in [s.exterior,*s.interiors]] for s in polys]
 def context():
-    streets=[];water=[]
-    for name in ("TRANS_Centerlines", "HYDRO_WaterBodies"):
+    streets=[];water=[];hydro=CITY.streets['water'].name
+    for name in (CITY.streets['centerlines'].name, hydro):
         path=get_archive(name)
         with shapefile.Reader(str(path)) as reader:
             for i in range(len(reader)):
@@ -24,7 +31,7 @@ def context():
                     print(name,'empty row',i+1)
                     continue
                 g=shape(row.shape.__geo_interface__); d=row.record.as_dict()
-                if name.startswith('HYDRO'):
+                if name==hydro:
                     if d['TYPE'] not in ['WETAREA','FWETAREA']:water.extend(geo(g))
                 elif d['Street'] and g.length>75:
                     m=g.length/2; a=g.interpolate(m-25);b=g.interpolate(m+25)
@@ -32,8 +39,8 @@ def context():
     streets.sort(key=lambda t:(-t[-1],-t[-2]))
     return streets,water
 def assemble():
-    rec={r['parcel_globalid']:r for r in csv.DictReader((OUT/'cambridge-parcels-fy2027.csv').open())}
-    raw,parcels,_=read(P,['GlobalID'])
+    rec={r['parcel_globalid']:r for r in csv.DictReader((OUT/CITY.parcels.table).open())}
+    raw,parcels,_=read(build.P,['GlobalID'])
     sites=[]
     for r,g in zip(raw,parcels):
         id=r['GlobalID']; row=rec[id]
@@ -42,7 +49,7 @@ def assemble():
     # Raw, unrounded footprints for the intersection table. Keep every positive overlap.
     drawings=json.loads((ROOT/'buildings.json').read_text())
     fp=[]
-    with shapefile.Reader(str(get_archive(BUILDINGS))) as r:
+    with shapefile.Reader(str(get_archive(buildings.BUILDINGS))) as r:
         for id,h,ty,geom,n in drawings:
             row=r.shapeRecord(n-1)
             assert row.record['BldgID']==id
@@ -69,8 +76,12 @@ def assemble():
     store('viewer-validation.json',dict(parcels=len(sites),street_labels=len(streets),water_polygons=len(water),buildings=dict(stats)))
     return dict(p=sites,b=drawings,w=water,s=streets)
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ui-only',action='store_true',help='Rebundle the viewer around the existing atlas.b64')
+    cities.add_argument(parser);args=parser.parse_args()
+    use(cities.load(args.city))
     tmp=ROOT/'atlas.b64'
-    if '--ui-only' not in sys.argv:
+    if not args.ui_only:
         raw=json.dumps(assemble(),separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
         tmp.write_bytes(base64.b64encode(gzip.compress(raw,compresslevel=6,mtime=0)))
         subprocess.run([sys.executable,'seed.py'],check=True)
@@ -80,5 +91,5 @@ def main():
     # Linked by addresses.py. Embedded so that search works offline.
     found=base64.b64encode((ROOT/'walk/addresses.json.gz').read_bytes()).decode()
     html=(V/'page.html').read_text().replace('@@JS@@',script).replace('@@LICENSE@@',lic).replace('@@ADDRESSES@@',found).replace('@@B64@@',tmp.read_text())
-    (ROOT/'Cambridge.html').write_text(html)
+    (ROOT/CITY.atlas).write_text(html)
 if __name__=='__main__':main()

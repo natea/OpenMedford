@@ -1,8 +1,9 @@
-"""Bundle the Open Cambridge walk after atlas.py and the three municipal imports."""
-import base64,csv,gzip,json,subprocess,hashlib
+"""Bundle the street walk after atlas.py and the three municipal imports. Cambridge by default."""
+import argparse,base64,csv,gzip,json,subprocess,hashlib
 from pathlib import Path
 import re
 
+import cities
 from layers.observations import exteriors
 
 root=Path(__file__).parent.resolve()
@@ -26,6 +27,9 @@ def walk_notes(notes, styles):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    cities.add_argument(parser)
+    city = cities.load(parser.parse_args().city)
     if not (root / "atlas.b64").is_file():
         raise SystemExit("Missing atlas.b64. Follow README.md → Rebuild the snapshot. "
                          "Run build.py, buildings.py and atlas.py before street_build.py.")
@@ -62,7 +66,7 @@ def main():
     # Reuse the two existing Carleton studies at the Kendall station without
     # loading the whole river inventory inland or duplicating their heights.
     carleton = [b for b in json.loads((output/'memorial-buildings.json').read_bytes())
-                if b[0] in (18211, 18213)]
+                if b[0] in city.walk_studies]
     subprocess.run([str(viewer/'node_modules/.bin/esbuild'), 'walk.js', '--minify',
                     '--bundle', '--platform=browser', '--outfile=../walk/app.js',
                     '--define:OC_CARLETON=' + json.dumps(carleton, separators=(',', ':'))],
@@ -91,7 +95,7 @@ def main():
     bundle=output/'traffic.js'
     bundle.write_bytes(bundle.read_bytes().replace(b'@@SITES@@',sites_version.encode()))
     v=hashlib.sha256((output/'traffic.js').read_bytes()).hexdigest()[:10]
-    for page in ('streets.html', 'central-traffic.html'):
+    for page in city.traffic_pages:
         (root/page).write_text((viewer/page).read_text().replace('@@TRAFFIC@@','walk/traffic.js?v='+v))
     print(len(parcels),len(atlas['b']),len(models),len(facades))
 if __name__=='__main__':main()

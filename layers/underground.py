@@ -17,6 +17,8 @@ from pathlib import Path
 import struct
 from zipfile import ZipFile
 
+import cities
+from layers import shapes
 from layers.mbta import records
 from layers.shapes import cumulative, snap, local
 
@@ -30,7 +32,15 @@ PLATFORM_ABOVE_RAIL_FT = {"Red": 4.0, "Green-D": 0.67, "Green-E": 0.67}   # assu
 BEYOND_FT = 3000.0   # a platform past the end of a clipped shape still counts, measured from that end
 MATCH_FT = 150.0
 METRE_TO_US_FOOT = 3937 / 1200
-ORIGIN = (761000.0, 2963000.0)
+
+
+def use(city):
+    global ORIGIN
+    shapes.use(city)
+    ORIGIN = shapes.ORIGIN
+
+
+use(cities.load())
 
 
 def read_arcs(zip_path):
@@ -229,7 +239,9 @@ def main():
     parser.add_argument("massgis", type=Path, help="Local mbta_rapid_transit.zip from MassGIS")
     parser.add_argument("--shapes", type=Path, default=Path("data/service-shapes.json"))
     parser.add_argument("--write", type=Path, help="Write the JSON record here")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
     data = build(args.feed, args.massgis, args.shapes)
     if args.write:
         args.write.write_text(json.dumps(data, separators=(",", ":")) + "\n")

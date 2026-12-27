@@ -18,9 +18,11 @@ from shapely.geometry import shape
 from shapely.affinity import translate
 from shapely.ops import transform
 
+import cities
+
 ROOT = Path(__file__).resolve().parents[1]
 WIDTH = 256 * 3937 / 1200
-E, N = 761000, 2963000
+E, N = cities.load().grid.origin  # the Walk origin
 BASE = "https://gisserver.cambridgema.gov/arcgis/rest/services/"
 GUIDE = ROOT / "examples/river-pleasant/sources.json"
 STAMP = "2026-12-25"
@@ -423,7 +425,9 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work",required=True,type=Path)
     parser.add_argument("--out",type=Path,default=ROOT/"grid")
+    cities.add_argument(parser)
     opts=parser.parse_args()
+    E,N=cities.load(opts.city).grid.origin
     atlas=Grid(opts.work,opts.out)
     atlas.gis()
     atlas.wet()

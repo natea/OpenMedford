@@ -1,4 +1,5 @@
 """Create dated source and building crosswalks from the pinned local release."""
+import argparse
 import csv
 from datetime import date
 import gzip
@@ -6,16 +7,25 @@ import json
 from pathlib import Path
 import sys
 
+import cities
 from layers.observations import exteriors
 
 ROOT = Path(__file__).resolve().parent
 CHECK = '--check' in sys.argv
 WALK = ROOT / 'walk'
 DATA = ROOT / 'data'
-EDITION = '2026-12-23'
-ONLINE = 'https://burhanazeem.github.io/open-cambridge/baseline.html#'
-GIS = 'https://www.cambridgema.gov/gis/gisdatadictionary/'
-ARCGIS = 'https://gisserver.cambridgema.gov/arcgis/rest/services/Images/'
+
+
+def use(city):
+    """Point the module at one city's register values."""
+    global CITY, REGISTER, EDITION, ONLINE
+    if city.register is None:
+        raise SystemExit(f"No source register values in the {city.name} profile.")
+    CITY, REGISTER = city, city.register
+    EDITION, ONLINE = REGISTER.edition, REGISTER.inspect_url
+
+
+use(cities.load())
 
 
 def output(file, rows):
@@ -38,29 +48,18 @@ def sources():
     def add(name, when, meaning, url, scope='city', digest='', checked=EDITION):
         table.append(dict(layer=name, date=when, date_type=meaning, coverage=scope,
                           checked=checked, source=url, selected_members_sha256=digest))
-    for name, when, page in [
-        ('Assessing parcels FY2027', '2026-09-29', 'assessing/fy2027/assessing_parcelsfy2027'),
-        ('CDD land use FY2027', '2026-07-28', 'cdd/cdd_landusefy2027'),
-        ('Base zoning districts', '2026-10-05', 'cdd/cdd_zoningdistricts'),
-        ('Zoning overlay districts', '2026-03-02', 'cdd/cdd_zoningoverlaydistricts'),
-    ]:
-        add(name, when, 'layer revision', GIS + page)
+    for layer in CITY.parcels.layers.values():
+        add(layer.title, layer.date, 'layer revision', layer.metadata)
     for group, key in [('street','layers'),('porch','sources'),('furniture','layers')]:
         for item in json.loads((WALK / (group+'-sources.json')).read_text())[key]:
             stamp = item.get('last_modified') or item['city_last_modified']
             date.fromisoformat(stamp)
             add(item['layer'], stamp, 'layer revision', item['metadata'],
-                'Hampshire corridor' if group=='furniture' else 'city',
+                REGISTER.furniture_coverage if group=='furniture' else 'city',
                 item['sha256_selected_members'])
-    add('Municipal 3D models', '2010-2023', 'per-model source dates in walk/tiles/models.csv',
-        'https://www.cambridgema.gov/gis/3d/3ddata')
-    add('Property records', 'FY2027', 'fiscal year',
-        'https://data.cambridgema.gov/Assessing/Cambridge-Property-Database-FY2016-FY2027/eey2-rv59')
-    for year in [1916,1947,1978,2010,2018,2023,2026]:
-        ident = {1916:'Bromley_1916',2023:'Bluesky_2023'}.get(year,'Cambridge_'+str(year))
-        add(ident, str(year), 'atlas publication' if year==1916 else 'city service year label',
-            ARCGIS + ident + '/MapServer', 'city, live request')
-    # The citywide street export above already records TRANS_Centerlines.
+    for entry in REGISTER.entries:
+        add(entry.layer, entry.date, entry.date_type, entry.source, entry.coverage)
+    # The citywide street export above already records the street centerline layer.
     # The corridor snapshot keeps hashes of full responses, not selected ZIP members.
     corridor = json.loads((DATA / 'central-transit.json').read_text(encoding='utf-8'))
     for key in ('Intersections', 'Subway_Headhouses', 'Bus_Shelters', 'rail_context'):
@@ -73,7 +72,7 @@ def sources():
         else:
             stamp, kind = source['dictionary_modified'], 'layer revision'
         add(source['layer'], stamp, kind, source['dictionary'],
-            'Central Square corridor', checked=corridor['checked'])
+            REGISTER.corridor_coverage, checked=corridor['checked'])
     output('source-dates.csv',table)
 
 
@@ -81,9 +80,10 @@ def building_dates():
     data = json.loads(gzip.decompress((WALK / 'sites.dat').read_bytes()))
     identities = {b[4]: (b[0], data['P'][b[5][0][0]][2] if b[5] else '')
                   for b in data['B'] if b[2] == 'BLDG'}
-    observed = exteriors(DATA / 'exterior-observations.json', 'cambridge-' + EDITION, identities)
+    observed = exteriors(DATA / 'exterior-observations.json', REGISTER.snapshot, identities)
     models = {int(r['row']):r for r in csv.DictReader((WALK/'tiles'/'models.csv').open())}
-    assert len(data['P'])==12920 and len(data['B'])==18234 and len(models)==13567
+    assert (len(data['P']), len(data['B']), len(models)) == (
+        CITY.parcels.layers['parcels'].rows, REGISTER.buildings, REGISTER.models)
     rows=[]
     for bid, peak, kind, _, key, lots, mesh, assessment, _, _ in data['B']:
         p = data['P'][lots[0][0]] if lots else None
@@ -115,7 +115,7 @@ def building_dates():
         rows.append(dict(building_row=key,building_id=bid,kind=kind,
                          primary_loc_id=p[2] if p else '',map_lot=p[1] if p else '',
                          parcel_share_pct=lots[0][1] if lots else '',
-                         footprint_layer_revision='2026-10-28',model_id=model.get('model_id',''),
+                         footprint_layer_revision=CITY.footprints.date,model_id=model.get('model_id',''),
                          model_source_date=when,model_source=model.get('source',''),
                          assessed_year_built=built,project_completed=completed,
                          review_flags='|'.join(flags),source_checked=site.get('reviewed',''),
@@ -129,5 +129,9 @@ def building_dates():
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='Compare the tables with data/. Write nothing')
+    cities.add_argument(parser)
+    use(cities.load(parser.parse_args().city))
     sources()
     building_dates()
