@@ -48,7 +48,7 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 - [x] 4.2 Sidewalks lane: draw mapped sidewalks, crossings and signals only, and write a coverage report by street; verify an unmapped street draws no sidewalk and is counted
 - [x] 4.3 Transit lane: add MBTA rail and bus features for Medford with publisher, edition and approximate labels; verify against the published stop list
 - [x] 4.4 Terrain lane: build Medford terrain from the registered LiDAR edition; verify elevations at three benchmark points
-- [ ] 4.5 Walk lane: open the walkable view on Medford streets with box buildings and a geometry mode; verify it opens at Medford Square on desktop and phone and that geometry mode removes illustrative detail
+- [x] 4.5 Walk lane: open the walkable view on Medford streets with box buildings and a geometry mode; verify it opens at Medford Square on desktop and phone and that geometry mode removes illustrative detail
 - [x] 4.6 Parks lane: draw parks, playgrounds and reservations from the registered OpenStreetMap extract and compare names with the City's Parks and Playgrounds list (24 parks, names only), recording matches and differences in `docs/medford/parks.md` without merging the two; verify every City-listed park is marked matched, renamed or missing
 - [x] 4.7 Add OpenStreetMap attribution wherever its layer is drawn and a places list for Medford; verify attribution is visible in each view
 - [ ] 4.8 Review gate: report coverage numbers and a same-camera comparison of illustrated and geometry modes; verify the owner has reviewed it
