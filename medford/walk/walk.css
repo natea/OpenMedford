@@ -46,6 +46,7 @@ h1,h2,p{margin:0}
   .switch{font-size:13px}
   .illustration{font-size:11px;padding:4px 8px;max-width:calc(100% - 136px)}
   .overview{top:calc(var(--bar,56px) + 6px);bottom:auto;right:8px;width:112px}
+  .overview figcaption{display:none}
   .card{top:auto;bottom:calc(var(--foot,72px) + 112px);max-height:45%}
   .legend{max-width:calc(100% - 180px);font-size:12px}
   .foot{padding:4px 8px calc(4px + env(safe-area-inset-bottom))}

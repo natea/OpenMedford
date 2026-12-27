@@ -114,11 +114,12 @@ export function parseHeights(text) {
 export function treeRecords(json) {
   const F = json.fields, S = json.strings;
   const col = name => F.indexOf(name);
-  const [id, e, n, cn] = ["OBJECTID", "east", "north", "Common_Name"].map(col);
+  const [id, e, n, cn, dbh] = ["OBJECTID", "east", "north", "Common_Name", "Diameter_at_Breast_Height"].map(col);
   return json.trees.map(t => {
     const name = t[cn] == null ? "" : S[t[cn]];
     const kind = /^vacant site/i.test(name) ? "vacant" : /^stump/i.test(name) ? "stump" : "tree";
-    return {id: t[id], x: t[e] / 10, y: t[n] / 10, name, kind};
+    // Diameter at breast height in inches as the City records it; 0 when not recorded.
+    return {id: t[id], x: t[e] / 10, y: t[n] / 10, name, kind, dbh: dbh >= 0 && t[dbh] > 0 ? t[dbh] : 0};
   });
 }
 

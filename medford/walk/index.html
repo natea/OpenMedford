@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=d84c1f1ef08e"></script>
+<script defer src="app.js?v=9046e6263233"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look, W A S D or the arrow keys to walk, click a structure or the ground to read its record."></canvas>
@@ -14,11 +14,12 @@
   <a class="back" href="../index.html">← Medford</a>
   <h1>Medford Walk</h1>
   <select id="place" aria-label="Go to a place"></select>
+  <button id="walk" type="button" aria-pressed="false" title="Follow the street: the walker moves along the mapped street and takes the straightest way at each junction">Walk</button>
   <button id="mode" type="button" aria-pressed="false" title="Geometry mode draws only what the records give">Geometry only: off</button>
   <label id="city-label" class="switch"><input id="city" type="checkbox" checked> City of Medford layers</label>
 </header>
 <p id="loading" class="loading">Loading Medford…</p>
-<p id="illustration" class="illustration">Illustrated: sky, surface colours, street widths, wall colours, windows and tree canopies are illustration, not records. Turn on Geometry only to see the records alone.</p>
+<p id="illustration" class="illustration">Illustrated: the sky, light, surfaces, street widths, kerbs, wall colours, windows, posts and trees are illustration, not records. Turn on Geometry only to see the records alone.</p>
 <section id="info" class="card" hidden aria-live="polite"></section>
 <details id="legend" class="legend">
   <summary>Legend and sources</summary>

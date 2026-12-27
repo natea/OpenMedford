@@ -275,10 +275,10 @@ export function skyDome(THREE) {
   return m;
 }
 
-/** Every object under root that is marked as illustration, as [name, label]. */
+/** Every visible object under root that is marked as illustration, as [name, label]. A hidden object draws nothing. */
 export function illustrationsIn(root) {
   const out = [];
-  root.traverse(o => {
+  root.traverseVisible(o => {
     if (o.userData && o.userData.illustration) out.push([o.name, o.userData.illustration]);
   });
   return out;
