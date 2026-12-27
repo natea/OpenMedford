@@ -8,7 +8,7 @@ Medford is built from MassGIS statewide layers, not from City downloads like Cam
 
 ## Run a build for a city
 
-The commands in the [rebuild sequence](../README-Cambridge.md#rebuild-the-snapshot), `streets.py`, `addresses.py`, `baseline.py`, `check_project.py`, `walk/make_meshes.py` and the builders and checks in `layers/` take `--city`. Without it the city is `cambridge`. Other scripts in the repository do not take it yet.
+The commands in the [rebuild sequence](../README.md#rebuild-the-snapshot), `streets.py`, `addresses.py`, `baseline.py`, `check_project.py`, `walk/make_meshes.py` and the builders and checks in `layers/` take `--city`. Without it the city is `cambridge`. Other scripts in the repository do not take it yet.
 
 ```sh
 python3 build.py --city cambridge

@@ -76,7 +76,7 @@ Boston Drive’s shop schedule was a secondary visual reference. No game models,
 
 ## Reproduce the checks
 
-Follow the [snapshot build](../README-Cambridge.md#rebuild-the-snapshot), then run the following commands from the project root.
+Follow the [snapshot build](../README.md#rebuild-the-snapshot), then run the following commands from the project root.
 
 ```sh
 python3 street_build.py

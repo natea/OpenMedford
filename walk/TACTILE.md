@@ -28,4 +28,4 @@ python3 walk/approach_signs.py --check
 node --test viewer/tactile.test.mjs
 ```
 
-Run `python3 walk/tactile.py` to regenerate the layout. Recheck the STOP sign positions afterward because their fit depends on ramp clearance. Rebuild Walk using [the project instructions](../README-Cambridge.md#rebuild-the-snapshot) after changing the layout or renderer.
+Run `python3 walk/tactile.py` to regenerate the layout. Recheck the STOP sign positions afterward because their fit depends on ramp clearance. Rebuild Walk using [the project instructions](../README.md#rebuild-the-snapshot) after changing the layout or renderer.

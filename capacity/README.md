@@ -34,7 +34,7 @@ Read the [City ordinance](https://www.cambridgema.gov/cdd/zoninganddevelopment/z
 
 ## Reproduce
 
-Use Python 3.13 with the repository requirements for spatial work, and Node 24. After changing parcel measurements rebuild Every Lot. After changing Walk rules rebuild the envelopes and regenerate the Walk bundle as described in [the project README](../README-Cambridge.md). Then run these commands from the repository root.
+Use Python 3.13 with the repository requirements for spatial work, and Node 24. After changing parcel measurements rebuild Every Lot. After changing Walk rules rebuild the envelopes and regenerate the Walk bundle as described in [the project README](../README.md). Then run these commands from the repository root.
 
 ```sh
 python3 capacity/build_capacity.py

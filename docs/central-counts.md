@@ -39,7 +39,7 @@ Each tuple in [the replay data](../walk/central-counts.json) contains entrance, 
 
 ## Replay a moment
 
-Serve the project [locally](../README-Cambridge.md#try-it-locally). [Open the busiest interval](http://127.0.0.1:8000/central-traffic.html#at=23:15:17&view=aerial&paused=1) or [see the bike peak from above](http://127.0.0.1:8000/central-traffic.html#at=14:00:53&view=plan&paused=1). The clock, camera preset and selected direction are captured in the URL when you pause. Drag the chart to seek. Page Up and Page Down move by 15 minutes when the chart has focus. Space plays or pauses from the scene.
+Serve the project [locally](../README.md#try-it-locally). [Open the busiest interval](http://127.0.0.1:8000/central-traffic.html#at=23:15:17&view=aerial&paused=1) or [see the bike peak from above](http://127.0.0.1:8000/central-traffic.html#at=14:00:53&view=plan&paused=1). The clock, camera preset and selected direction are captured in the URL when you pause. Drag the chart to seek. Page Up and Page Down move by 15 minutes when the chart has focus. Space plays or pauses from the scene.
 
 The [scheduler](../viewer/central-playback.mjs) assigns each recorded movement one crossing in its quarter hour. It shuffles a fixed sequence per approach and vehicle group, then splits it over ten illustrative 90-second cycles. Opposing approaches take turns, with bikes starting first. Length and spacing determine queue positions. Waiting vehicles can extend beyond the drawn area or into the preceding interval. A car counted just before the end of a bin can still be visible in the next. The last bin stops at day’s end.
 
@@ -64,7 +64,7 @@ python3 -m unittest test_central_counts
 For an optional online comparison, run `python3 central_counts.py --check --verify-city`. A discrepancy requires review before replacing the dated snapshot.
 
 
-After the [snapshot build prerequisites](../README-Cambridge.md#rebuild-the-snapshot), run `python3 street_build.py` to bundle both traffic pages. Run the focused viewer tests with Node 24. Set `CHECK_CENTRAL_DAY=1` to sample rectangular model clearances at 20 Hz for all 24 hours instead of just the regression windows. These checks apply to the drawing only.
+After the [snapshot build prerequisites](../README.md#rebuild-the-snapshot), run `python3 street_build.py` to bundle both traffic pages. Run the focused viewer tests with Node 24. Set `CHECK_CENTRAL_DAY=1` to sample rectangular model clearances at 20 Hz for all 24 hours instead of just the regression windows. These checks apply to the drawing only.
 
 ```sh
 node --test viewer/central-*.test.mjs

@@ -49,3 +49,23 @@ Do you know a building, a street or a tree in Medford? One dated, sourced observ
 ## Credits and limits
 
 Data: MassGIS, City of Medford GIS (reuse terms unconfirmed), OpenStreetMap contributors (ODbL), USGS 3DEP and the MBTA. OpenMedford is an independent project. The City of Medford and MassGIS did not produce it and do not endorse it. Parcel lines are for planning. They are not legal or surveyed boundaries. The code keeps the Open Cambridge [MIT License](LICENSE).
+
+## Cambridge instructions
+
+Older Cambridge docs link to sections of this README that now live in [README-Cambridge.md](README-Cambridge.md). The headings below catch those links.
+
+### Rebuild the snapshot
+
+See [Rebuild the snapshot](README-Cambridge.md#rebuild-the-snapshot) in the Cambridge README.
+
+### Try it locally
+
+See [Try it locally](README-Cambridge.md#try-it-locally) in the Cambridge README. For Medford, see [Run it locally](#run-it-locally) above.
+
+### Sources and reuse
+
+See [Sources and reuse](README-Cambridge.md#sources-and-reuse) in the Cambridge README. For Medford, see [Credits and limits](#credits-and-limits) above.
+
+### How the drawing works
+
+See [How the drawing works](README-Cambridge.md#how-the-drawing-works) in the Cambridge README.

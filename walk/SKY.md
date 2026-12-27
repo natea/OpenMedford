@@ -44,4 +44,4 @@ for body in (ephem.Sun(site), ephem.Moon(site), ephem.star("Polaris", site)):
     print(body.name, math.degrees(body.alt), math.degrees(body.az))
 ```
 
-After a viewer change, rebuild from source with `python3 street_build.py` as described in the [build instructions](../README-Cambridge.md#rebuild-the-snapshot). For a visual check, load the same links on desktop and phone, scrub across dusk, copy a time, reopen it in a different browser time zone and switch back to a static preset.
+After a viewer change, rebuild from source with `python3 street_build.py` as described in the [build instructions](../README.md#rebuild-the-snapshot). For a visual check, load the same links on desktop and phone, scrub across dusk, copy a time, reopen it in a different browser time zone and switch back to a static preset.
