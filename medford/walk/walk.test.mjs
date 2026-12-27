@@ -307,6 +307,28 @@ test("the address list holds parcel addresses and label points only", () => {
     assert.match(a[3], /^[FM]_\d+_\d+/);
   }
 });
+
+test("each place's opening view stands on the street it names, near its place, facing a real heading", async () => {
+  const {VIEWS} = await import("./src/views.mjs");
+  const trees = manifest.city ? treeRecords(gz(manifest.city.trees.path)) : [];
+  const paths = streetSection(rawLayers(), trees).paths;
+  for (const [key, v] of Object.entries(VIEWS)) {
+    const place = manifest.places.find(p => p.key === key);
+    assert.ok(place, key + " is a manifest place");
+    assert.ok(Math.hypot(place.point[0] / 10 - v.x, place.point[1] / 10 - v.y) < 1500, key + " opens within the place bar's reach");
+    assert.ok(v.heading >= 0 && v.heading < 360);
+    let best = Infinity;
+    for (const [name, line] of paths) {
+      if (name !== v.street) continue;
+      for (let i = 0; i + 3 < line.length; i += 2) {
+        const [ax, ay, bx, by] = [line[i] / 10, line[i + 1] / 10, line[i + 2] / 10, line[i + 3] / 10];
+        const t = Math.max(0, Math.min(1, ((v.x - ax) * (bx - ax) + (v.y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+        best = Math.min(best, Math.hypot(ax + t * (bx - ax) - v.x, ay + t * (by - ay) - v.y));
+      }
+    }
+    assert.ok(best < 6, `${key} stands ${best.toFixed(1)} ft from ${v.street}`);
+  }
+});
 // --- end walk-feel ---
 // ---- ground and street section finish (round 1, ground builder) ----
 test("roads reach the kerb, paint takes its kind of width and the finish is labelled", () => {

@@ -30,7 +30,9 @@ export function createPace(ctx) {
     left = budget();
   }
 
-  const budget = () => Math.min(5, Math.max(1.5, target() - spent));
+  // [gauntlet feel] While the opening cover hides the scene (ui.mjs sets W.covered), nothing on screen can
+  // hitch, so the first blocks build in larger slices and the cover lifts sooner.
+  const budget = () => (W.covered ? 40 : Math.min(5, Math.max(1.5, target() - spent)));
 
   function run(it) {
     const t0 = performance.now(), until = (deadline = t0 + Math.max(0, left));

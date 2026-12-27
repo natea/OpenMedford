@@ -109,7 +109,8 @@ async function check(browser, phone) {
   await page.mouse.click(viewport.width / 2, viewport.height * 0.62);
   await page.waitForSelector("#info:not([hidden])");
   const info = await page.locator("#info").innerText();
-  assert.match(info, /Structure|Parcel LOC_ID/);
+  // [gauntlet feel r2] A structure card leads with its parcel's address and folds the record details.
+  assert.match(info, /Structure|Parcel LOC_ID|Record details/);
   const links = await page.locator("#info a").evaluateAll(as => as.map(a => a.getAttribute("href")));
   assert.ok(links.some(h => /^\.\.\/map\/#(struct|lot)=/.test(h)), "links the parcel map selection");
 
