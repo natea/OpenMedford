@@ -403,7 +403,7 @@ export function drivewayIndex(features) {
 }
 
 /** Points to keep clear of, by a radius each: [[x, y, r], ...] in feet. */
-function clearance(list) {
+export function clearance(list) {
   const idx = grid(100);
   for (const p of list) idx.add(p, p[0] - p[2], p[1] - p[2], p[0] + p[2], p[1] + p[2]);
   return (x, y) => {
@@ -609,6 +609,54 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
       fittings.push({kind: "bin", x, y, axis: Math.atan2(a.d[1], a.d[0])});
     }
   return {lamps, parked, names, fittings};
+}
+
+/**
+ * Parked cars in the parking stalls the City paints. `ticks` are the City's short road-paint lines
+ * ([x0, y0, x1, y1] feet): a stall line runs square to the kerb, about 7 ft long, and the stalls of a
+ * block side are the gaps between consecutive lines. A car (illustration) stands in most stalls, facing
+ * the traffic on its side. Returns [{x, y, h, seed}] like furniturePlan's parked list.
+ */
+export function stallPlan(g, ticks, {fill = 0.85} = {}) {
+  const marks = [];
+  const p = {x: 0, y: 0, dx: 1, dy: 0};
+  for (const [x0, y0, x1, y1] of ticks) {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 5.5 || len > 9.5) continue;
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const hit = nearestEdge(g, mx, my, 70, e => e.rank >= 1);
+    if (!hit) continue;
+    along(hit.e, hit.s, p);
+    // Square to the street, and out at the kerb side of it, not a lane line down the middle.
+    if (Math.abs(((x1 - x0) * p.dx + (y1 - y0) * p.dy) / len) > 0.35) continue;
+    const lat = (mx - p.x) * p.dy - (my - p.y) * p.dx; // right of the edge's a-to-b direction: > 0
+    if (Math.abs(lat) < 8) continue;
+    marks.push({x: mx, y: my, dx: p.dx, dy: p.dy, e: hit.e, side: Math.sign(lat)});
+  }
+  // A stall is the gap between a line and the next one along the kerb (the edge it falls on may change
+  // between them).
+  const idx = grid(60);
+  for (const m of marks) idx.add(m, m.x, m.y, m.x, m.y);
+  const out = [];
+  for (const m of marks) {
+    let next = null, best = Infinity;
+    idx.near(m.x, m.y, 28, o => {
+      if (o === m) return;
+      const fwd = (o.x - m.x) * m.dx + (o.y - m.y) * m.dy, off = Math.abs((o.x - m.x) * m.dy - (o.y - m.y) * m.dx);
+      if (fwd >= 16 && fwd <= 27 && off < 4 && Math.abs(o.dx * m.dx + o.dy * m.dy) > 0.9 && fwd < best) {
+        best = fwd;
+        next = o;
+      }
+    });
+    if (!next || hash(Math.round(m.x), Math.round(m.y), 31) > fill) continue;
+    const x = (m.x + next.x) / 2, y = (m.y + next.y) / 2, e = m.e;
+    // A line the City drew twice makes one stall.
+    if (out.some(o => Math.abs(o.x - x) < 6 && Math.abs(o.y - y) < 6)) continue;
+    // Facing the way traffic runs on that side (on the right of a one-way street, its own way).
+    const dir = e.oneway ? e.oneway : m.side > 0 ? 1 : -1;
+    out.push({x, y, h: Math.atan2(m.dx * dir, m.dy * dir) + (hash(x, y, 5) - 0.5) * 0.03, seed: Math.floor(hash(x, y, 9) * 1e6), stall: true});
+  }
+  return out;
 }
 
 /**

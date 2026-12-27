@@ -16,7 +16,7 @@ import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
-  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan} from "./life-streets.mjs";
+  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
 import {TRACK, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, trackMeshes, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
@@ -98,9 +98,15 @@ export function createLife(ctx) {
       g.nodes.forEach((n, i) => {
         if (Math.hypot(n.x - s.x, n.y - s.y) < 75) signalOf.set(i, s);
       });
+    // Cars in the stalls the City paints come first; a kerbside car planned on top of one gives way.
+    const ticks = [];
+    for (const f of layers["city:asphalt-paint"] || [])
+      if (f.p && f.p.Type === "ROAD") for (const l of f.g) if (l.length === 4) ticks.push([l[0] / 10, l[1] / 10, l[2] / 10, l[3] / 10]);
+    const stalls = stallPlan(g, ticks);
+    const stallAt = clearance(stalls.map(p => [p.x, p.y, 14]));
     const parked = [];
     const cells = new Map();
-    for (const p of f.parked) {
+    for (const p of [...stalls, ...f.parked.filter(p => !stallAt(p.x, p.y))]) {
       const k = Math.floor(p.x / 200) + "," + Math.floor(p.y / 200);
       if (!cells.has(k)) cells.set(k, []);
       cells.get(k).push(p);
@@ -159,7 +165,7 @@ export function createLife(ctx) {
       signalsByTile: byTile(signals, key), lamper, namesByTile: byTile(f.names, key),
       stopsByTile: byTile(placed, key), fittingsByTile: byTile(fittings, key),
       parked, parkedCells: cells, busLines, railLines, tracks,
-      counts: {signals: signals.length, lamps: 0, parked: parked.length, names: f.names.length, kerbside: 0},
+      counts: {signals: signals.length, lamps: 0, parked: parked.length, stalls: stalls.length, names: f.names.length, kerbside: 0},
     };
   }
 
@@ -1085,6 +1091,7 @@ export function createLife(ctx) {
       signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
       cars: cars.filter(c => c.at && Math.hypot(c.at.x - x, c.at.y - y) < r).map(c => ({x: Math.round(c.at.x), y: Math.round(c.at.y), v: Math.round(c.v), kind: c.kind})),
       people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
+      stalls: plan.parked.filter(p => p.stall && Math.hypot(p.x - x, p.y - y) < r).map(p => [Math.round(p.x), Math.round(p.y)]),
       edges: (() => {
         const list = [];
         plan.g.index.near(x, y, r, e => list.push(e));
