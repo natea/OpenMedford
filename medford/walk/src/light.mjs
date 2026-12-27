@@ -21,11 +21,13 @@ import {art, shadeArchitecture} from "../../../viewer/architecture.js";
 import {reflectSky} from "../../../viewer/window-sky.js";
 import {streetContact} from "../../../viewer/street-contact.mjs";
 
-// The Cambridge walk's display curve (viewer/walk.html #filmCurve): a slight saturation lift and a
-// gentle toe and shoulder, applied by the browser to the canvas only, never to the map or interface.
+// The Cambridge walk's display curve (viewer/walk.html #filmCurve): a gentle toe and shoulder, applied
+// by the browser to the canvas only, never to the map or interface. Cambridge's matrix lifts
+// saturation; Medford's wall and lawn textures are stronger, so here the matrix takes a tenth of the
+// colour out and warms it slightly, which sits brick, paint and grass in one muted grade.
 const FILM = `<svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none">
 <defs><filter id="medfordFilm" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="linearRGB">
-<feColorMatrix type="matrix" values="1.03937 -0.03576 -0.00361 0 0 -0.01063 1.01424 -0.00361 0 0 -0.01063 -0.03576 1.04639 0 0 0 0 0 1 0"/>
+<feColorMatrix type="matrix" values="0.9351 0.0726 0.0073 0 0 0.02126 0.97152 0.00722 0 0 0.0207 0.0697 0.8845 0 0 0 0 0 1 0"/>
 <feComponentTransfer>${["R", "G", "B"].map(c => `<feFunc${c} type="table" tableValues="0 0.0529 0.1188 0.18858 0.2596 0.33053 0.40058 0.46924 0.53621 0.6013 0.66439 0.72543 0.7844 0.8413 0.89617 0.94905 1"/>`).join("")}</feComponentTransfer>
 </filter></defs></svg>`;
 
@@ -44,16 +46,42 @@ function addFilm(canvas) {
 // and the Fells to stay readable as pale silhouettes, so the curve rises like the Cambridge one near
 // the walker and levels off at 90% haze: the remaining tenth is what makes a skyline against the sky.
 const EXP2 = "float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );";
-export const HAZE = {max: 0.9, scale: 0.87, power: 1.35};
+// Past a few hundred feet light is rolled off smoothly below the haze it stands in (ceiling), so a
+// sunlit pale wall stays darker than the horizon and still brighter than its own shaded side: far
+// blocks read as buildings in mist, not white cut-outs.
+export const HAZE = {max: 0.9, scale: 0.87, power: 1.35, ceiling: 0.9};
 export const hazeAt = (density, d) => HAZE.max * (1 - Math.exp(-Math.pow(density * HAZE.scale * d, HAZE.power)));
 
 function aerial(THREE) {
   const chunk = THREE.ShaderChunk.fog_fragment;
   if (!chunk.includes(EXP2)) return false;
   THREE.ShaderChunk.fog_fragment = chunk.replace(EXP2,
-    `float fogFactor = ${HAZE.max.toFixed(2)} * (1.0 - exp(-pow(fogDensity * ${HAZE.scale.toFixed(2)} * vFogDepth, ${HAZE.power.toFixed(2)})));`);
+    `float fogFactor = ${HAZE.max.toFixed(2)} * (1.0 - exp(-pow(fogDensity * ${HAZE.scale.toFixed(2)} * vFogDepth, ${HAZE.power.toFixed(2)})));
+    vec3 fogCap = fogColor * ${HAZE.ceiling.toFixed(2)};
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogCap * (1.0 - exp(-gl_FragColor.rgb / fogCap)), smoothstep(0.15, 0.6, fogFactor));`);
   return true;
 }
+
+// The Cambridge light menu's static looks (viewer/walk.html #lightMenu), offered in the Display menu.
+// Live Cambridge and Time Machine need Cambridge's weather and date feeds, so they are left out.
+export const LOOKS = [["springAfterRain", "Spring mist"], ["morning", "Morning"], ["day", "Daylight"], ["autumn", "Autumn sun"],
+  ["golden", "Golden hour"], ["blueHourEmber", "Blue hour"], ["rain", "After rain"]];
+
+function lightMenu(current, choose) {
+  const holder = typeof document !== "undefined" && document.getElementById("displaySwitches");
+  if (!holder) return null;
+  const label = document.createElement("label");
+  label.title = "Illustrated light only. Shadows are approximate.";
+  const select = document.createElement("select");
+  select.id = "lightLook";
+  for (const [value, text] of LOOKS) select.append(new Option(text, value, false, value === current()));
+  select.addEventListener("change", () => choose(select.value));
+  label.append("Light ", select);
+  holder.append(label);
+  return select;
+}
+
+export const TUNE = {offset: [225, 100, 175], strength: 3.1, fill: 1.0, haze: 0xd5e0e9};
 
 export function createLight(ctx) {
   const {THREE, scene, renderer, camera} = ctx;
@@ -79,7 +107,39 @@ export function createLight(ctx) {
   const contact = streetContact(renderer, {highDensityLimit: 2100000});
   const canvas = renderer.domElement;
   addFilm(canvas);
-  const look = lightName(new URLSearchParams(location.search).get("light"));
+  const query = new URLSearchParams(location.search);
+  let look = lightName(query.get("light")), tune = null;
+  // Medford's own sun for the default look. The shared spring look is tuned for Cambridge's close
+  // street walls, which shade each other; Medford's detached houses stand apart on lawns, so the same
+  // high sun and strong sky fill leave every yard lit. A lower sun from the south-east throws house
+  // shadows across the yards and into the road, and a weaker fill makes the shaded wall read as shade.
+  // ?sun=east,up,south,strength,fill overrides it for tuning.
+  const retune = () => {
+    tune = look === "springAfterRain" ? {...TUNE, offset: [...TUNE.offset]} : null;
+    if (tune && query.get("sun")) [tune.offset[0], tune.offset[1], tune.offset[2], tune.strength, tune.fill] = query.get("sun").split(",").map(Number);
+  };
+  retune();
+  if (ctx.state) ctx.state.light = look;
+  // Leaf cards carry the look's tint and sun side; remember them so a new look reaches trees already built.
+  const leaves = new Set();
+  const inScene = o => {
+    while (o.parent) o = o.parent;
+    return o === scene;
+  };
+  function tint(group) {
+    lighting.tintTrees(group);
+    if (tune) for (const mesh of group.children) mesh.material.userData?.crownSun?.fromArray(tune.offset).normalize();
+  }
+  const menu = lightMenu(() => look, name => {
+    look = name;
+    retune();
+    ctx.state.light = name;
+    ctx.save();
+    mode();
+    const g = {children: []};
+    for (const m of leaves) inScene(m) ? g.children.push(m) : leaves.delete(m);
+    tint(g);
+  });
   // The shadow square leans ahead of the walker, where the eye is, so shadows reach about 270 ft down
   // the street instead of 155. It is redrawn after 25 ft or a 20 degree turn, and two frames after a
   // new tile or block arrives, so the redraw never lands in the frame that uploads the new geometry.
@@ -99,6 +159,13 @@ export function createLight(ctx) {
     if (illustrated) {
       // Phones get the desktop light and shadows, with the lighter sky shader (lighting.js lite).
       shadows = lighting.set(look, false, false);
+      if (tune) {
+        sun.intensity = tune.strength;
+        fill.intensity = tune.fill;
+        fog.color.setHex(tune.haze);
+        lighting.windowSky.towardSun.value.fromArray(tune.offset).normalize();
+        art.sun.value.copy(lighting.windowSky.towardSun.value);
+      }
       if (ctx.phone()) {
         lighting.windowSky.lite.value = true;
         art.lite.value = true;
@@ -121,6 +188,7 @@ export function createLight(ctx) {
       scene.fog = new THREE.Fog(st.background, ctx.phone() ? st.fog[0] * 0.75 : st.fog[0], ctx.phone() ? 1400 : st.fog[1]);
     }
     dome.visible = illustrated;
+    if (menu) menu.disabled = !illustrated;
     // The street dome with clouds, as on Cambridge streets; Geometry keeps the plain background.
     lighting.corridor(illustrated);
     art.on.value = illustrated ? 1 : 0;
@@ -140,6 +208,7 @@ export function createLight(ctx) {
     // Forward on the ground: three.js cameras look down -z, turned by rotation.y.
     const ax = x - Math.sin(turn) * AHEAD, ay = y + Math.cos(turn) * AHEAD;
     lighting.aim(ax, ay);
+    if (tune) sun.position.fromArray(tune.offset).add(sun.target.position);
     const z = ctx.data.terrain.surface(x, y);
     sun.position.y += z;
     sun.target.position.y += z;
@@ -165,7 +234,11 @@ export function createLight(ctx) {
     shade: (m, kind) => shadeArchitecture(m, kind),
     glass: m => reflectSky(m, lighting.windowSky),
     // --- green.mjs (trees): the look's foliage tint and sun side for the leaf cards ---
-    tintTrees: group => lighting.tintTrees(group),
+    tintTrees: group => {
+      tint(group);
+      for (const m of leaves) if (!inScene(m) && m.parent !== group) leaves.delete(m);
+      for (const m of group.children) leaves.add(m);
+    },
     // --- end green.mjs ---
   };
 }
