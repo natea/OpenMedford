@@ -33,6 +33,9 @@ export function createLight(ctx) {
   let shadowAt = [Infinity, Infinity], shadows = false, stale = true;
   ctx.on("tile", () => (stale = true));
   ctx.on("block", () => (stale = true));
+  // --- green.mjs (trees): refresh the shadow map when the trees are swapped ---
+  ctx.on("green", () => (stale = true));
+  // --- end green.mjs ---
 
   function mode() {
     const st = ctx.style();
@@ -79,5 +82,8 @@ export function createLight(ctx) {
     frame,
     render: () => renderer.render(scene, camera),
     stats: () => ({look, shadows}),
+    // --- green.mjs (trees): the look's foliage tint and sun side for the leaf cards ---
+    tintTrees: group => lighting.tintTrees(group),
+    // --- end green.mjs ---
   };
 }

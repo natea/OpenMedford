@@ -186,7 +186,11 @@ if (window.ResizeObserver) new ResizeObserver(() => resize()).observe(document.q
 // ---------- test hooks and the frame time report ----------
 
 W.stats = () => ({mode: ctx.state.mode, city: ctx.state.city, tiles: W.tiles.size, loading: W.loading,
-  structures: modules.buildings.count(), settled: W.ready && W.loading === 0 && modules.ground.settled(),
+  structures: modules.buildings.count(), settled: W.ready && W.loading === 0 && modules.ground.settled() &&
+    // --- green.mjs (trees): settled waits for the trees; stats report them ---
+    (!modules.green.settled || modules.green.settled()),
+  green: modules.green.stats ? modules.green.stats() : null,
+  // --- end green.mjs ---
   block: modules.ground.stats().block, light: modules.light.stats(),
   illustrations: illustrationsIn(scene), frame: frameStats(W.frameTimes.slice(-300)), work: frameStats(W.workTimes.slice(-300)),
   calls: renderer.info.render.calls, triangles: renderer.info.render.triangles});
