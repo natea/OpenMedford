@@ -71,3 +71,58 @@ node viewer/coverage.cjs --check
 ```
 
 Future work can attach ordinance versions to parcels, fiscal-year valuation and levy assumptions to assessment records, and measured turn restrictions and signal plans to a directed network. These are separate analyses. The [intersection study](walk/STREETS-PILOT.md) gives a small example. A game or other reuse should draw from a versioned export with appropriate attribution and permission for every included asset.
+
+## Medford in 2026
+
+The same repository builds an open-records model of Medford, Massachusetts, under [medford/](medford/index.html). Snapshot `medford-2026-12-27` was downloaded on December 27, 2026. Its tables, sources and limits are described in [data/medford/README.md](data/medford/README.md). Every count below is printed by the command above it, and `python3 medford/check_pages.py --docs` reruns them.
+
+Parcels come from the MassGIS Level 3 parcels for fiscal year 2026 (parcels dated 2026-03-04), with the FY2026 assessor table:
+
+```console
+$ python3 medford/counts.py data/medford/parcels.csv
+14823 rows
+$ python3 medford/counts.py data/medford/assessor.csv
+18570 rows
+```
+
+Structures come from MassGIS Building Structures (updated 2026-05-20). Each outline keeps the date of the imagery it was traced from, which is not a construction date. Most are from 2011:
+
+```console
+$ python3 medford/counts.py data/medford/footprints.csv
+17942 rows
+$ python3 medford/counts.py data/medford/footprints.csv --by imagery_date
+2011 16873
+2016-05-11 646
+2023-04 176
+2013-04 79
+2021-04 55
+2025-04 45
+2019-04 32
+2018-08 16
+2016-03-09 9
+2017-04 7
+2015-04 2
+2012 1
+2017-04-15 1
+```
+
+MassGIS publishes no heights for Medford. Heights come from City of Medford GIS, kept in their own files and removable with one switch. **City of Medford GIS: reuse terms unconfirmed.** The City states no unit, method or capture date.
+
+```console
+$ python3 medford/counts.py data/medford/footprints.csv --filled height_ft
+13458 with height_ft
+```
+
+What differs from Cambridge:
+
+- There is no City model of building masses and no measured roof height, so Medford has no shadow study or zoning envelope tool. Its heights are one number per outline, not a roof shape.
+- No Medford zoning map with a stated license has been found, so there is no lot checker.
+- Medford's footprints are identified by snapshot and source row with the MassGIS `STRUCT_ID`, and its parcels by `LOC_ID`. The identifiers of the two cities are unrelated.
+
+To reproduce the snapshot, put the source archives named in [cities/medford.py](cities/medford.py) under `sources/medford/` and run:
+
+```sh
+python3 -m massgis.build --city medford
+python3 medford/map/build.py
+python3 medford/check_pages.py --docs
+```
