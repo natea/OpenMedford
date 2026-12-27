@@ -13,18 +13,38 @@ import math
 from pathlib import Path
 from zipfile import ZipFile
 
+import cities
+from layers import mbta
 from layers.mbta import feed_date, records
 
-ORIGIN = (761000.0, 2963000.0)
-ROUTES = ("Red", "Green-D", "Green-E", "CR-Fitchburg", "CR-Lowell")
 # Lines are kept inside the City boundary plus this margin, so a train can be
 # seen entering and leaving. Stations are listed only inside the boundary.
 MARGIN_FT = 800.0
-BOUNDARY_URL = ("https://raw.githubusercontent.com/cambridgegis/cambridgegis_data/main/"
-                "Boundary/City_Boundary/BOUNDARY_CityBoundary.geojson")
-# Last commit to that file when checked. The repository gives no survey date for the boundary itself.
-BOUNDARY_COMMIT = ("9a0a1c731dccf2e916142cac045397c12e2c3d77", "2020-06-15")
 SIMPLIFY_FT = 2.0
+
+
+def use(city):
+    """Point the module, and layers.mbta, at one city's grid, routes and boundary."""
+    global CITY, ORIGIN, ROUTES, BOUNDARY_URL, BOUNDARY_COMMIT
+    if city.transit is None:
+        raise SystemExit(f"No transit values in the {city.name} profile.")
+    CITY = city
+    ORIGIN = tuple(float(v) for v in city.grid.origin)  # written as floats in data/service-shapes.json
+    ROUTES = city.transit.rail_routes
+    BOUNDARY_URL = city.transit.boundary.url
+    # Last commit to that file when checked.
+    BOUNDARY_COMMIT = (city.transit.boundary.commit, city.transit.boundary.commit_date)
+    mbta.use(city)
+
+
+def boundary_record(digest, dated=True, **after):
+    """The boundary entry the transit layers write, keys in their published order."""
+    b = CITY.transit.boundary
+    return {"url": b.url, "publisher": b.publisher, "license": b.license, "commit": b.commit,
+            **({"commit_date": b.commit_date} if dated else {}), "sha256": digest, **after}
+
+
+use(cities.load())
 
 # Massachusetts State Plane, Mainland zone (EPSG:2249): Lambert Conformal Conic
 # on GRS 1980, in US survey feet. Checked against City centerline exports.
@@ -250,14 +270,12 @@ def build(path, boundary, day=None, checked=None):
         "layer": "service-shapes",
         "checked": checked or date.today().isoformat(),
         "service_date": day.isoformat(),
-        "grid": {"crs": "EPSG:2249", "unit": "US survey foot", "origin_east_north": list(ORIGIN),
+        "grid": {"crs": CITY.grid.crs, "unit": CITY.grid.unit, "origin_east_north": list(ORIGIN),
                  "order": ["east", "north"], "precision_ft": 0.1},
         "feed": {"url": "https://cdn.mbta.com/MBTA_GTFS.zip", "feed_id": info["feed_id"],
                  "feed_version": info["feed_version"], "start": feed_date(info["feed_start_date"]),
                  "end": feed_date(info["feed_end_date"]), "sha256": digest},
-        "boundary": {"url": BOUNDARY_URL, "publisher": "City of Cambridge GIS", "license": "PDDL 1.0",
-                     "commit": BOUNDARY_COMMIT[0], "commit_date": BOUNDARY_COMMIT[1],
-                     "sha256": boundary_digest, "margin_ft": MARGIN_FT},
+        "boundary": boundary_record(boundary_digest, margin_ft=MARGIN_FT),
         "meaning": ("GTFS service shapes in use on service_date, clipped to the City boundary plus margin_ft, with "
                     "the stations on them. A shape is a drawing aid, not a surveyed track centerline. The Red Line "
                     "runs underground through Cambridge; data/rail-depth.json estimates where and how deep. No trips "
@@ -285,7 +303,9 @@ def main():
     parser.add_argument("boundary", type=Path, help="Local BOUNDARY_CityBoundary.geojson")
     parser.add_argument("--date", help="Service date YYYY-MM-DD (default: first Wednesday in the feed)")
     parser.add_argument("--write", type=Path, help="Write the JSON record here")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
     day = date.fromisoformat(args.date) if args.date else None
     data = build(args.feed, args.boundary, day)
     if args.write:

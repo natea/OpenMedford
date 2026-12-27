@@ -106,6 +106,24 @@ class Terrain:
 
 
 @dataclass(frozen=True)
+class Boundary:
+    """The city boundary file the transit layers clip to."""
+    url: str
+    commit: str          # last commit to that file when checked
+    commit_date: str
+    publisher: str
+    license: str
+
+
+@dataclass(frozen=True)
+class Transit:
+    """What the MBTA layers keep for this city."""
+    municipality: str            # stops.txt municipality value of stops in the city
+    rail_routes: tuple[str, ...] # GTFS route ids drawn by layers.shapes, in display order
+    boundary: Boundary
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     title: str
@@ -119,6 +137,7 @@ class Profile:
     register: Register | None = None
     scene_lot: str | None = None         # parcel loc_id that layers.scene exports by default
     terrain: Terrain | None = None
+    transit: Transit | None = None
     walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
     traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
 

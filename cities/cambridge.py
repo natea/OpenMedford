@@ -3,7 +3,7 @@
 Every value here was moved unchanged from the build scripts. Do not edit one without
 rebuilding and reviewing the outputs that depend on it.
 """
-from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry, Terrain
+from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry, Terrain, Transit, Boundary
 
 GIS = "https://www.cambridgema.gov/gis/gisdatadictionary/"
 DOWNLOAD = "https://gis.cambridgema.gov/download/shp/"
@@ -116,6 +116,17 @@ PROFILE = Profile(
         # The grid: every street in the walk plus the ground seen past the last one.
         grid={"west": -13500, "north": 9750, "step": 125, "cols": 207, "rows": 157},
         pit_ft=-0.5,  # land below this is under the level of the Charles River
+    ),
+    transit=Transit(
+        municipality="Cambridge",
+        rail_routes=("Red", "Green-D", "Green-E", "CR-Fitchburg", "CR-Lowell"),
+        boundary=Boundary(
+            url=("https://raw.githubusercontent.com/cambridgegis/cambridgegis_data/main/"
+                 "Boundary/City_Boundary/BOUNDARY_CityBoundary.geojson"),
+            # The repository gives no survey date for the boundary itself.
+            commit="9a0a1c731dccf2e916142cac045397c12e2c3d77", commit_date="2020-06-15",
+            publisher="City of Cambridge GIS", license="PDDL 1.0",
+        ),
     ),
     # The two Carleton studies drawn at the Kendall station.
     walk_studies=(18211, 18213),
