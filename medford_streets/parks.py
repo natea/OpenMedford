@@ -16,7 +16,14 @@ For each City park name:
   old_name, and that feature lies inside or within 150 m of the City outline.
 - missing: neither. OpenStreetMap features that lie inside the City outline under another name
   are listed as leads for a person to check.
+
+When the City's 24-park list page is saved under sources/medford/parks/, its entries are compared
+with OpenStreetMap the same way, using the City GIS outline of the same name for the distance test,
+and the page records which list names the GIS layer lacks. Only park names and streets are taken
+from that page.
 """
+import hashlib
+import html
 import json
 import math
 import re
@@ -129,11 +136,115 @@ def compare(city, parks):
     return rows
 
 
+def one_edit(a, b):
+    """True when a and b differ by at most one inserted, deleted or changed letter."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)):] == b[i + 1:]
+
+
+def close(cn, other):
+    """True when the first distinctive word of a name is within one letter of a distinctive word of other."""
+    first = cn.split()[0] if cn else ""
+    return len(first) >= 4 and any(one_edit(first, w) for w in core(other).split())
+
+
+def page_parks():
+    """Return [(entry, street)] from the saved City list page, or None when it is not saved."""
+    path = sources.CITY_PARKS_PAGE
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != sources.CITY_PARKS_PAGE_SHA256:
+        raise SystemExit(f"{path.name} differs from the registered copy ({sources.CITY_PARKS_PAGE_ID}).")
+    text = re.sub(r"<(script|style|nav|header|footer)[^>]*>.*?</\1>", "", raw.decode("utf-8"), flags=re.S | re.I)
+    lines = [l.strip() for l in html.unescape(re.sub(r"<[^>]+>", "\n", text)).splitlines() if l.strip()]
+    out = [(lines[i - 1], lines[i + 1]) for i, l in enumerate(lines) if l in ("is located on", "are located on")]
+    if len(out) != 24:
+        raise SystemExit(f"Expected 24 parks on the City list page, found {len(out)}.")
+    return out
+
+
+def compare_list(entries, city, gis_rows, parks):
+    """Compare each name on the City list with OpenStreetMap, one row per named place."""
+    by_gis = {r["name"]: r for r in gis_rows}
+    rows = []
+    for n, (entry, street) in enumerate(entries, 1):
+        for part in entry.split(" and "):
+            cn = core(part)
+            gis = [g for g in city if norm(g) == norm(part)] or [g for g in city if cn and core(g) == cn]
+            exact = [p for p in parks if p["name"] and norm(p["name"]) == norm(part)]
+            if exact:
+                status, hits, how = "matched", exact, "same name"
+            elif gis and by_gis[gis[0]]["hits"]:
+                status, hits = "renamed", by_gis[gis[0]]["hits"]
+                how = f"same feature as the City GIS name \"{gis[0]}\" above"
+            else:
+                hits = [p for p in parks if cn and p["name"] and core(p["name"]) == cn]
+                status = "renamed" if hits else "missing"
+                how = (f"shares the name part \"{cn.title()}\"; no City outline to check the location"
+                       if hits else "no OpenStreetMap park, playground, pitch or reservation with this name")
+            leads = [] if hits else [p for p in parks if p["name"] and close(cn, p["name"])]
+            rows.append(dict(n=n, entry=entry, part=part, street=street, gis=gis[0] if gis else "",
+                             status=status, hits=hits, how=how, leads=leads))
+    return rows
+
+
+def list_section(entries, rows, city):
+    count = lambda s: sum(r["status"] == s for r in rows)
+    on_list = {r["gis"] for r in rows if r["gis"]}
+    gis_only = [g for g in city if g not in on_list]
+    out = [f"""
+## The City's 24-park list
+
+Source: City of Medford, "Parks and Playgrounds" ({sources.CITY_PARKS_PAGE_URL}, linked as `/fs/pages/580` from the Recreation page). Scripts are refused, so the project owner saved the page in a browser on {sources.CITY_PARKS_PAGE_SAVED[:10]}. Register row `{sources.CITY_PARKS_PAGE_ID}`, SHA-256 `{sources.CITY_PARKS_PAGE_SHA256[:16]}`. Only each park's name and street are used here.
+
+The page has {len(entries)} entries. One entry names two places, so there are {len(rows)} names. Each name is compared with OpenStreetMap as above. When the City GIS layer has an outline with the same name, or the same distinctive part of the name, its OpenStreetMap match is used. Otherwise a shared name part counts as renamed without a location check.
+
+| Status | Names on the City list |
+| --- | ---: |
+| Matched | {count('matched')} |
+| Renamed | {count('renamed')} |
+| Missing from OpenStreetMap | {count('missing')} |
+| Total | {len(rows)} |
+
+| No. | City list name | Street | City GIS name | Status | OpenStreetMap feature | OpenStreetMap name | Note |
+| ---: | --- | --- | --- | --- | --- | --- | --- |
+"""]
+    for r in rows:
+        name = r["part"] if r["part"] == r["entry"] else f"{r['part']} (entry: {r['entry']})"
+        feats = "; ".join(f"{osm_link(p)} ({p['kind']})" for p in r["hits"]) or "none"
+        names = "; ".join(sorted({p["name"] for p in r["hits"]})) or ""
+        note = r["how"] + "."
+        if r["leads"]:
+            note += " Lead for a person to check: " + "; ".join(f"{osm_link(p)} {p['name']}" for p in r["leads"]) + "."
+        out.append(f"| {r['n']} | {name} | {r['street']} | {r['gis'] or 'none'} | {r['status']} | {feats} | {names} | {note} |\n")
+    list_only = [r["part"] for r in rows if not r["gis"]]
+    pairs = [(a, g) for a in list_only for g in gis_only if close(core(a), g)]
+    out.append(f"""
+### The two City sources
+
+City list names with no City GIS name: {", ".join(list_only) or "none"}. City GIS park names that are not on the City list: {", ".join(gis_only) or "none"}.
+
+""")
+    out += [f"- \"{a}\" on the list and \"{g}\" in the GIS layer differ by one letter. They may be the same park. A City document or a visit would settle it.\n"
+            for a, g in pairs]
+    out.append("""
+The two City sources are not merged and neither spelling is corrected. A list name with no GIS outline has no location in this project, so its OpenStreetMap leads are found by name alone.
+""")
+    return "".join(out)
+
+
 def osm_link(p):
     return f"[{p['id']}](https://www.openstreetmap.org/{p['id']})"
 
 
-def markdown(meta, total, unnamed, rows, parks):
+def markdown(meta, total, unnamed, rows, parks, listed=""):
     count = lambda s: sum(r["status"] == s for r in rows)
     used = {p["id"] for r in rows for p in r["hits"]}
     named = [p for p in parks if p["name"]]
@@ -146,9 +257,9 @@ Task 4.6 of the OpenSpec change `port-to-medford`. Built by `python3 -m medford_
 
 ## Which City list
 
-The City's Recreation page says it links "a list of all the 24 passive and active parks in Medford" (Wayback copy of 2026-08-19, register row `wayback-medford-recreation`). That list page (`/fs/pages/580`) is refused to scripts and has no Wayback copy, so its names are not held. It was tried again on 2026-12-27 and refused (HTTP 403).
+The City's Recreation page says it links "a list of all the 24 passive and active parks in Medford" (Wayback copy of 2026-08-19, register row `wayback-medford-recreation`). That list page (`/fs/pages/580`) is refused to scripts and has no Wayback copy. {"The project owner saved it in a browser, and it is compared below under The City's 24-park list." if listed else "Its names are not held. It was tried again on 2026-12-27 and refused (HTTP 403)."}
 
-This comparison uses the City's own park names from its Parks and Recreation GIS layer instead: {len(rows)} distinct names on {total - unnamed} of its {total} outlines. The other {unnamed} outlines have no name. When the owner saves the 24-park page in a browser, compare its names the same way and record any park this layer lacks.
+The first comparison uses the City's park names from its Parks and Recreation GIS layer, because that layer has outlines: {len(rows)} distinct names on {total - unnamed} of its {total} outlines. The other {unnamed} outlines have no name.{"" if listed else " When the owner saves the 24-park page in a browser, compare its names the same way and record any park this layer lacks."}
 
 ## Result
 
@@ -176,6 +287,7 @@ Matched means the same name after folding case and apostrophes. Renamed means no
                              for p in r["leads"])
             lines.append(f"| {r['name']} | {ids} | missing | none | | | {r['note']}."
                          f"{' Lead for a person to check: ' + lead + '.' if lead else ''} |\n")
+    lines.append(listed)
     others = sorted((p for p in named if p["id"] not in used), key=lambda p: (p["name"].casefold(), p["id"]))
     lines.append(f"""
 ## OpenStreetMap parks with no City name here
@@ -186,13 +298,13 @@ OpenStreetMap has {len(named)} named parks, playgrounds, pitches and reservation
 | --- | --- | --- |
 """)
     lines += [f"| {osm_link(p)} | {p['name']} | {p['kind']} |\n" for p in others]
-    lines.append("""
+    lines.append(("""
 ## What would settle the open rows
 
-- The City's 24-park list page, saved with its date. It would show whether the City counts parks this GIS layer does not name, and the City's own spelling of each.
-- For a renamed row, a sign or a City document naming the park. OpenStreetMap names such as "Gillis Field" and City names such as "Gillis Park" may both be in use.
+""" + ("" if listed else """- The City's 24-park list page, saved with its date. It would show whether the City counts parks this GIS layer does not name, and the City's own spelling of each.
+""") + """- For a renamed row, a sign or a City document naming the park. OpenStreetMap names such as "Gillis Field" and City names such as "Gillis Park" may both be in use.
 - For a missing row, a visit or a City document giving the park's location, so a mapper can add it to OpenStreetMap with a source note. This project does not edit OpenStreetMap.
-""")
+"""))
     return "".join(lines)
 
 
@@ -201,7 +313,9 @@ def build(verbose=True):
     meta, total, unnamed, city = city_parks()
     parks = osm_parks(els)
     rows = compare(city, parks)
-    DOC.write_text(markdown(meta, total, unnamed, rows, parks), encoding="utf-8")
+    entries = page_parks()
+    listed = list_section(entries, compare_list(entries, city, rows, parks), city) if entries else ""
+    DOC.write_text(markdown(meta, total, unnamed, rows, parks, listed), encoding="utf-8")
     for r in rows if verbose else ():
         print(f"{r['status']:<8} {r['name']:<24} {', '.join(p['name'] or '' for p in r['hits'])}"
               f"{' leads: ' + ', '.join(p['name'] or p['id'] for p in r['leads']) if r['leads'] else ''}")
