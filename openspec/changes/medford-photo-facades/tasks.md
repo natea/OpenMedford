@@ -2,11 +2,11 @@
 
 ## 1. Gate: terms and coverage
 
-- [ ] 1.1 Owner registers a Mapillary developer application and puts the token in a file outside the repository; verify the token is read from the environment, `git grep` finds no token, and no script logs it
-- [ ] 1.2 Read Mapillary's current developer terms on derived data and attribution, and KartaView's terms, and write `docs/medford/photo-facades-gate.md`; verify each claim has a URL and a UTC check date, and that the note says yes, no or unclear for each service
-- [ ] 1.3 Measure Mapillary coverage of Medford by street length (photo within 25 m of each OSM street segment) and by capture year, keeping only ids, positions, angles and dates under `sources/medford/imagery/`; verify the numbers in the gate note reproduce from the saved responses
-- [ ] 1.4 Count MassGIS structures with a street-facing edge within 40 m of a photo that faces it, for Mapillary and KartaView; verify the count and the method are in the gate note
-- [ ] 1.5 Amend `docs/medford/street-imagery.md` rule 5 to name the separate photo layer as the one exception; verify the claims check in that file still passes
+- [x] 1.1 Owner registers a Mapillary developer application and puts the token in a file outside the repository; verify the token is read from the environment, `git grep` finds no token, and no script logs it
+- [x] 1.2 Read Mapillary's current developer terms on derived data and attribution, and KartaView's terms, and write `docs/medford/photo-facades-gate.md`; verify each claim has a URL and a UTC check date, and that the note says yes, no or unclear for each service
+- [x] 1.3 Measure Mapillary coverage of Medford by street length (photo within 25 m of each OSM street segment) and by capture year, keeping only ids, positions, angles and dates under `sources/medford/imagery/`; verify the numbers in the gate note reproduce from the saved responses
+- [x] 1.4 Count MassGIS structures with a street-facing edge within 40 m of a photo that faces it, for Mapillary and KartaView; verify the count and the method are in the gate note
+- [x] 1.5 Amend `docs/medford/street-imagery.md` rule 5 to name the separate photo layer as the one exception; verify the claims check in that file still passes
 - [ ] 1.6 Review gate: owner reads the gate note and decides go, KartaView only, or stop, and decides where extraction runs (design decision 5); leave unticked until the owner answers
 
 ## 2. One sample block
