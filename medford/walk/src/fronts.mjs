@@ -176,6 +176,8 @@ export function roofOf(cls, info, box, seed) {
   if (/Cape/i.test(style)) pitch = 0.92;
   else if (/Ranch|Split/i.test(style)) pitch = 0.42;
   else if (/Bungalow/i.test(style)) pitch = 0.62;
+  // An irregular outline under one ridge would make a steep tower of a roof: keep it low.
+  if (!rect) pitch *= 0.6;
   const hip = rect && ((/Ranch|Bungalow/i.test(style) && seed % 3 === 0) || (/Col|Convent|Family/i.test(style) && seed % 7 === 0));
   return {form: hip ? "hip" : "gable", pitch};
 }
@@ -198,12 +200,15 @@ export function plan(b, box, info, ground) {
   const main = shapes[0];
   const area = shapes.reduce((a, s) => a + s.area, 0);
   const cls = classOf(info, area);
-  let top = box.top, drawnFrom = 0;
+  let top = box.top, drawnFrom = 0, shed = false;
   if (box.height === null) {
     // Height not recorded: only the largest structure on its parcel, with assessor storeys, is raised.
     const st = info && info.main && info.stories > 0 && area >= 250 ? info.stories : 0;
-    if (!st) return null;
-    drawnFrom = st;
+    // A small outbuilding with neither (a garage or shed) is drawn as one low storey under a roof, as
+    // labelled illustration, rather than as a pale sheet on the lawn.
+    if (!st && cls === "outbuilding" && area >= 60 && area <= 900) shed = true;
+    else if (!st) return null;
+    else drawnFrom = st;
   }
   const obb = orientedBox(main.pts, main.area);
   let hiGround = -Infinity, loGround = Infinity;
@@ -214,14 +219,17 @@ export function plan(b, box, info, ground) {
       loGround = Math.min(loGround, g);
     }
   const look = lookOf(b[0], cls, info);
-  const low = look.kind === "wood" ? 1.75 : COMMERCIAL.has(cls) || cls === "industrial" ? 0.35 : 0.9;
+  const low = shed || cls === "outbuilding" ? 0.35 : look.kind === "wood" ? 1.75 : COMMERCIAL.has(cls) || cls === "industrial" ? 0.35 : 0.9;
   // A wood house sits on a foundation above its highest ground; a masonry or commercial block steps
   // down to its street, so its ground storey starts near the low side (the uphill side is set into the
   // slope). Where a wall still stands well above its ground, shell.mjs draws a lower storey of windows.
   const sill = look.kind === "wood" ? hiGround : Math.min(hiGround, loGround + 2.5);
   const floor = Math.max(box.base + 0.3, sill + low);
   let roof = roofOf(cls, info, obb, look.seed);
-  if (drawnFrom) {
+  if (shed) {
+    const eave = floor + 8.5;
+    top = roof.form !== "flat" ? eave + Math.min(obb.W * roof.pitch, 5) : eave + 1;
+  } else if (drawnFrom) {
     const levels = Math.max(1, Math.floor(drawnFrom + 0.01));
     const attic = drawnFrom - levels > 0.2;
     const eave = floor + levels * (cls === "shop" || cls === "industrial" ? 12 : 10);
@@ -280,12 +288,12 @@ export function plan(b, box, info, ground) {
       if (len < 0.05) continue;
       // Counter-clockwise ring: the outward normal is to the right of the direction of travel.
       walls.push({x0, y0, x1, y1, len, nx: (y1 - y0) / len, ny: -(x1 - x0) / len, z0: tops[i], z1: tops[j],
-        body: len >= 5.5 && wallH >= 6.5, g: Math.min(ground(x0, y0), ground(x1, y1)), ring: rings.length - 1});
+        body: !shed && len >= 5.5 && wallH >= 6.5, g: Math.min(ground(x0, y0), ground(x1, y1)), ring: rings.length - 1});
     }
-    facets(walls.filter(w => w.ring === rings.length - 1), wallH);
+    if (!shed) facets(walls.filter(w => w.ring === rings.length - 1), wallH);
   }
   return {row: b[0], cls, look, roof: {...roof, rise, box: obb}, base: box.base, floor, eave, top, levels, storey,
-    ground: groundH, wallH, rings, walls, drawnFrom, area, info};
+    ground: groundH, wallH, rings, walls, drawnFrom, shed, area, info};
 }
 
 /** Classes whose street walls carry shopfronts on a tall ground storey. */
@@ -416,9 +424,68 @@ export function frontWall(p, index) {
  * walls and the near relief, so a window sits in the same place in both.
  */
 export function bays(w) {
-  const len = w.run ? w.run[1] : w.len;
-  const n = Math.max(1, Math.round(len / BAY_FT));
-  return {n, slot: len / n};
+  if (w.run) {
+    const n = Math.max(1, Math.round(w.run[1] / BAY_FT));
+    return {n, slot: w.run[1] / n, inset: 0};
+  }
+  // Keep windows clear of the corners: a margin at each end, and no window at all on a wall too short
+  // to hold a whole one (no slivers against a corner board or a step in the outline).
+  const inset = w.len >= 12 ? 0.9 : 0.55, usable = w.len - 2 * inset;
+  if (usable < 4.4) return {n: 0, slot: w.len, inset: 0};
+  const n = Math.max(1, Math.round(usable / BAY_FT));
+  return {n, slot: usable / n, inset};
+}
+
+// ---------- commercial frontage: a row of storefront buildings (illustration) ----------
+
+const SEG_BRICK = ["#ffffff", "#e9d3c6", "#d7b9a8", "#f6e5d6", "#cfae9b", "#fff2e6"];
+const SEG_PAINT = ["#e6dcc6", "#d2c6ae", "#c9d1c6", "#e8e0cf", "#b9c3c6", "#ddc9a9", "#cbbfae", "#efe7d6"];
+const SEG_ACCENT = ["#23392f", "#5b1f22", "#1f2f45", "#2c2b29", "#4a3a26", "#33473d", "#6b4a1f", "#3b2a3a", "#1d4746"];
+const SEG_TRIM = ["#e9e1cf", "#d8cfbf", "#c9c0b0", "#efe9dc"];
+
+/**
+ * A long street wall of a shop or office record drawn as a row of storefront buildings, 25 to 40 ft
+ * each: its own finish and tone, shop colour, cornice profile and parapet step, with a pier between.
+ * The two end segments keep the structure's own finish so the corners match its side walls. Returns
+ * [{u0, u1, finish, wall, accent, trim, cornice, parapet, awning, seed}]; illustration throughout.
+ */
+export function frontSegments(p, w, wi) {
+  const L = p.look;
+  const seed0 = hash(p.row * 131 + wi * 7 + 3);
+  const target = 25 + (seed0 % 16);
+  const m = w.len < 34 ? 1 : Math.max(1, Math.round(w.len / target));
+  // Uneven widths: each cut moves up to a fifth of a segment.
+  const cuts = [0];
+  for (let i = 1; i < m; i++) cuts.push((i + (((hash(seed0 + i) % 1000) / 1000) - 0.5) * 0.4) * w.len / m);
+  cuts.push(w.len);
+  const out = [];
+  for (let i = 0; i < m; i++) {
+    const h = hash(seed0 * 17 + i * 101);
+    const end = i === 0 || i === m - 1;
+    const r = h % 100;
+    const finish = end && m > 1 ? L.finish : m === 1 ? L.finish : r < 45 ? "brick" : r < 62 ? "tan" : r < 90 ? "stucco" : "block";
+    const masonry = finish === "brick" || finish === "tan";
+    out.push({
+      u0: cuts[i], u1: cuts[i + 1], finish, seed: h,
+      wall: finish === L.finish && end ? L.wall : masonry ? SEG_BRICK[(h >>> 5) % SEG_BRICK.length] : SEG_PAINT[(h >>> 5) % SEG_PAINT.length],
+      accent: SEG_ACCENT[(h >>> 9) % SEG_ACCENT.length],
+      trim: SEG_TRIM[(h >>> 13) % SEG_TRIM.length],
+      cornice: p.roof.form === "flat" ? (h >>> 17) % 3 : 1,
+      parapet: p.roof.form === "flat" && m > 1 ? [0, 1, 2, 3, 1.5][(h >>> 19) % 5] : 0,
+      awning: (h >>> 21) % 5 < 2,
+      shape: end ? L.shape : ["paired", "single", "modern", "paired"][(h >>> 23) % 4],
+    });
+  }
+  return out;
+}
+
+/** Upper-storey window bays inside one shop-row segment (fronts.mjs frontSegments): shared by the
+ * painted mask in the shell and the relief windows so the two line up. */
+export const SEG_INSET = 0.9;
+export function segBays(sg) {
+  const usable = sg.u1 - sg.u0 - 2 * SEG_INSET;
+  const n = Math.max(1, Math.round(usable / BAY_FT));
+  return {n, slot: usable / n};
 }
 
 /**
@@ -447,4 +514,47 @@ export function doorBay(p, w) {
   if (n <= 1) return 0;
   if (n === 3 && /COLONIAL|CAPE/.test(p.look.style)) return 1;
   return p.look.seed % 2 ? 0 : n - 1;
+}
+
+/** Interior kind of a shopfront from the OpenStreetMap tag of its sign: 0 home-like (a cafe or
+ * restaurant), 1 shop, 2 office. Illustration steered by a record. */
+export function signRoom(tag) {
+  if (/^amenity=(restaurant|cafe|fast_food|bar|pub|ice_cream)/.test(tag)) return 0;
+  if (/^(office=|amenity=(bank|dentist|clinic|doctors|post_office|library))/.test(tag)) return 2;
+  return 1;
+}
+
+/**
+ * Business names recorded in OpenStreetMap, each on the shop-row segment nearest its point: a segment
+ * of a street wall of a shop or office record within 70 ft, one name per segment (the nearest wins).
+ * signs: [[x, y, name, tag, osm]] in tenths of a foot (data/medford/walk/fronts/signs.json.gz).
+ * Sets p.signs, a Map from "wall:segment" to {name, tag, osm}, on each plan and returns the count.
+ */
+export function matchSigns(plans, signs, keep = () => true) {
+  const segs = [];
+  for (const p of plans) {
+    p.signs = new Map();
+    for (const wi of p.shopWalls || []) {
+      const w = p.walls[wi], ex = (w.x1 - w.x0) / w.len, ey = (w.y1 - w.y0) / w.len;
+      frontSegments(p, w, wi).forEach((sg, si) => {
+        if (sg.u1 - sg.u0 < 9) return;
+        segs.push({p, key: wi + ":" + si, ax: w.x0 + ex * sg.u0, ay: w.y0 + ey * sg.u0, bx: w.x0 + ex * sg.u1, by: w.y0 + ey * sg.u1});
+      });
+    }
+  }
+  const best = new Map();
+  for (const s of signs) {
+    const x = s[0] / 10, y = s[1] / 10;
+    if (!keep(x, y)) continue;
+    let pick = null, d = 70;
+    for (const g of segs) {
+      const dx = g.bx - g.ax, dy = g.by - g.ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - g.ax) * dx + (y - g.ay) * dy) / l2)) : 0;
+      const e = Math.hypot(x - g.ax - dx * t, y - g.ay - dy * t);
+      if (e < d) [d, pick] = [e, g];
+    }
+    if (pick && !(best.get(pick)?.d <= d)) best.set(pick, {d, name: s[2], tag: s[3], osm: s[4]});
+  }
+  for (const [g, v] of best) g.p.signs.set(g.key, {name: v.name, tag: v.tag, osm: v.osm});
+  return best.size;
 }

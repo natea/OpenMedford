@@ -2,7 +2,7 @@
 // foundation course, gables, pitched, hipped and flat roofs with eaves, and cornices. One mesh per
 // material; each mesh carries kind "structures" with starts and records, so the inspector picks a
 // structure from any of them. THREE is passed in, so Node tests can build it without a browser.
-import {bays, doorBay, COMMERCIAL} from "./fronts.mjs";
+import {bays, doorBay, frontSegments, segBays, SEG_INSET, COMMERCIAL} from "./fronts.mjs";
 
 const OVERHANG = 0.9;
 
@@ -74,6 +74,58 @@ export function shellMeshes(THREE, plans, mats, name = "") {
     }
   }
 
+  // A shop or office street wall as a row of storefront buildings (fronts.mjs frontSegments): each
+  // with its own finish and tone, shop colour, upper windows, cornice profile and parapet step, a
+  // storefront cornice over the shops and a pier between buildings.
+  function shopRow(p, w, wi, zG, zBody) {
+    const segs = frontSegments(p, w, wi);
+    const paint = cur.col, frame = cur.frame;
+    const tb = get("trim");
+    const tops = segs.map(sg => p.top + sg.parapet);
+    segs.forEach((sg, i) => {
+      const len = sg.u1 - sg.u0, masonry = sg.finish === "brick" || sg.finish === "tan";
+      const wallCol = new THREE.Color(sg.wall), stone = new THREE.Color(masonry ? "#d8cfbf" : sg.trim);
+      cur.col = wallCol;
+      // Shopfronts seen from afar, in this building's shop colour.
+      const m = Math.max(1, Math.round(len / 13)), s13 = len / m;
+      cur.frame = new THREE.Color(sg.accent);
+      wallQuad(get("mask:" + sg.finish + ":shop"), w, sg.u0, sg.u1, p.floor, p.floor, zG, zG, (u, z) => [(u - sg.u0) / s13, (z - p.floor) / p.ground]);
+      cur.frame = new THREE.Color(sg.trim);
+      const shape = sg.shape;
+      const {n, slot} = segBays(sg);
+      if (p.levels > 1)
+        wallQuad(get("mask:" + sg.finish + ":" + shape), w, sg.u0, sg.u1, zG, zG, zBody, zBody, (u, z) => [(u - sg.u0 - SEG_INSET) / slot, (z - zG) / p.storey]);
+      const top = tops[i];
+      if (top > zBody + 0.02)
+        wallQuad(get("plain:" + sg.finish), w, sg.u0, sg.u1, zBody, zBody, top, top, (u, z) => [u / 8.1, (z - zG) / p.storey]);
+      // Storefront cornice between the shops and the storeys over them.
+      cur.col = stone;
+      if (p.levels > 1) prism(tb, w, sg.u0, sg.u1, zG - 0.55, zG + 0.2, 0.85, "ftb");
+      // The top: a heavy cornice with a frieze, a plain coping, or corbelled brick courses.
+      if (sg.cornice === 0) {
+        prism(tb, w, sg.u0, sg.u1, top - 1.0, top + 0.35, 1.5, "ftb");
+        prism(tb, w, sg.u0, sg.u1, top - 1.35, top - 1.0, 0.8, "fb");
+        cur.col = q.copy(wallCol).multiplyScalar(masonry ? 0.8 : 0.9);
+        prism(tb, w, sg.u0, sg.u1, top - 2.3, top - 1.35, 0.15, "fb");
+      } else if (sg.cornice === 1) {
+        prism(tb, w, sg.u0, sg.u1, top - 0.3, top + 0.25, 0.5, "ftb");
+      } else {
+        cur.col = q.copy(wallCol).multiplyScalar(0.88);
+        prism(tb, w, sg.u0, sg.u1, top - 1.7, top - 1.25, 0.22, "fb");
+        prism(tb, w, sg.u0, sg.u1, top - 1.25, top - 0.7, 0.45, "fb");
+        cur.col = stone;
+        prism(tb, w, sg.u0, sg.u1, top - 0.7, top + 0.2, 0.7, "ftb");
+      }
+      // A pier between this building and the next, up past the higher of their tops.
+      if (i > 0) {
+        cur.col = masonry ? q.set("#cbbfae") : q.copy(wallCol).multiplyScalar(0.85);
+        prism(tb, w, sg.u0 - 0.7, sg.u0 + 0.7, p.floor - 0.2, Math.max(top, tops[i - 1]) + 0.45, 0.45, "ftse");
+      }
+    });
+    cur.col = paint;
+    cur.frame = frame;
+  }
+
   for (const p of plans) {
     k++;
     const L = p.look;
@@ -104,45 +156,42 @@ export function shellMeshes(THREE, plans, mats, name = "") {
       wallQuad(get("plain:stucco"), w, 0, w.len, p.base, p.base, foot, foot, feet);
       cur.col = paint;
       const top0 = w.z0, top1 = w.z1;
-      if (w.body) {
-        const {slot} = bays(w);
+      const shop = shopWalls.has(wi);
+      const B = w.body ? bays(w) : null;
+      if (w.body && (B.n > 0 || shop)) {
+        const {slot, inset} = B;
         const off = w.run ? w.run[0] : 0;
+        const bu = u => (u - inset + off) / slot;
         // A facet of a curved run keeps its painted windows close up too: the relief draws no bays there.
         if (w.facet) [cur.cx, cur.cy] = [1e7, 1e7];
         const mask = "mask:" + L.finish + ":" + L.shape;
         if (foot < p.floor)
-          wallQuad(get(mask), w, 0, w.len, foot, foot, p.floor, p.floor, (u, z) => [(u + off) / slot, (z - p.floor) / p.storey]);
-        if (shopWalls.has(wi)) {
-          // Shopfront bays seen from afar: glass over a low base, piers and a sign band in the shop colour.
-          const m = Math.max(1, Math.round(w.len / 13)), s13 = w.len / m;
-          cur.frame = accent;
-          wallQuad(get("mask:" + L.finish + ":shop"), w, 0, w.len, p.floor, p.floor, zG, zG, (u, z) => [u / s13, (z - p.floor) / p.ground]);
-          cur.frame = trimCol;
-        } else if (big) {
-          // A base storey in a lighter stone under a tall block.
-          cur.col = q.set("#d6cdbd");
-          wallQuad(get("mask:stucco:" + L.shape), w, 0, w.len, p.floor, p.floor, zG, zG, (u, z) => [(u + off) / slot, (z - p.floor) / p.ground]);
-          cur.col = paint;
-        } else if (Math.abs(p.ground - p.storey) < 1e-6) {
-          // Even storeys: one quad for the whole body.
-          wallQuad(get(mask), w, 0, w.len, p.floor, p.floor, zBody, zBody, (u, z) => [(u + off) / slot, (z - p.floor) / p.storey]);
-        } else wallQuad(get(mask), w, 0, w.len, p.floor, p.floor, zG, zG, (u, z) => [(u + off) / slot, (z - p.floor) / p.ground]);
-        if (p.levels > 1 && (shopWalls.has(wi) || big || Math.abs(p.ground - p.storey) >= 1e-6)) wallQuad(get(mask), w, 0, w.len, zG, zG, zBody, zBody, (u, z) => [(u + off) / slot, (z - zG) / p.storey]);
-        // Above the window storeys: the parapet strip of a flat roof or the gable of a pitched one.
-        if (top0 > zBody + 0.02 || top1 > zBody + 0.02)
-          wallQuad(get("plain:" + L.finish), w, 0, w.len, zBody, zBody, top0, top1, (u, z) => [(u + off) / slot, (z - zG) / p.storey]);
+          wallQuad(get(mask), w, 0, w.len, foot, foot, p.floor, p.floor, (u, z) => [bu(u), (z - p.floor) / p.storey]);
+        if (shop) shopRow(p, w, wi, zG, zBody);
+        else {
+          if (big) {
+            // A base storey in a lighter stone under a tall block.
+            cur.col = q.set("#d6cdbd");
+            wallQuad(get("mask:stucco:" + L.shape), w, 0, w.len, p.floor, p.floor, zG, zG, (u, z) => [bu(u), (z - p.floor) / p.ground]);
+            cur.col = paint;
+          } else if (Math.abs(p.ground - p.storey) < 1e-6) {
+            // Even storeys: one quad for the whole body.
+            wallQuad(get(mask), w, 0, w.len, p.floor, p.floor, zBody, zBody, (u, z) => [bu(u), (z - p.floor) / p.storey]);
+          } else wallQuad(get(mask), w, 0, w.len, p.floor, p.floor, zG, zG, (u, z) => [bu(u), (z - p.floor) / p.ground]);
+          if (p.levels > 1 && (big || Math.abs(p.ground - p.storey) >= 1e-6))
+            wallQuad(get(mask), w, 0, w.len, zG, zG, zBody, zBody, (u, z) => [bu(u), (z - zG) / p.storey]);
+          // Above the window storeys: the parapet strip of a flat roof or the gable of a pitched one.
+          if (top0 > zBody + 0.02 || top1 > zBody + 0.02)
+            wallQuad(get("plain:" + L.finish), w, 0, w.len, zBody, zBody, top0, top1, (u, z) => [u / 8.1, (z - zG) / p.storey]);
+        }
         [cur.cx, cur.cy] = site;
-        // Trim that reads from down the street: corner boards on wood, a cornice over shopfronts, a stone
-        // belt over a tall block's base and piers up its face.
+        // Trim that reads from down the street: corner boards on wood, a stone belt over a tall block's
+        // base and piers up its face.
         const tb = get("trim");
         if (wood && !w.facet && w.len >= 6) {
           // One board at the start of each wall; its end face shows on the wall before it.
           cur.col = trimCol;
           prism(tb, w, 0, 0.5, p.floor - 0.2, zBody, 0.12, "fs");
-        }
-        if (shopWalls.has(wi) && p.levels > 1) {
-          cur.col = masonry ? q.set("#d8cfbf") : trimCol;
-          prism(tb, w, -0.3, w.len + 0.3, zG - 0.55, zG + 0.2, 0.85, "ftbse");
         }
         if (big && !w.facet) {
           cur.col = q.set("#d6cdbd");
@@ -150,12 +199,17 @@ export function shellMeshes(THREE, plans, mats, name = "") {
           if (w.len >= 20) {
             cur.col = q.copy(paint).multiplyScalar(0.86);
             const step = 2 * slot;
-            for (let u = step; u < w.len - slot * 0.9; u += step) prism(tb, w, u - 0.6, u + 0.6, zG + 0.15, zBody, 0.3, "fse");
+            for (let u = inset + step; u < w.len - slot * 0.9; u += step) prism(tb, w, u - 0.6, u + 0.6, zG + 0.15, zBody, 0.3, "fse");
           }
         }
         cur.col = paint;
       } else {
         wallQuad(get("plain:" + L.finish), w, 0, w.len, p.floor, p.floor, top0, top1, (u, z) => [u / 8.1, (z - p.floor) / 10.5]);
+        if (wood && w.len >= 6) {
+          cur.col = trimCol;
+          prism(get("trim"), w, 0, 0.5, p.floor - 0.2, Math.min(top0, top1, zBody), 0.12, "fs");
+          cur.col = paint;
+        }
       }
     });
     // ---- roofs ----
@@ -210,15 +264,43 @@ export function shellMeshes(THREE, plans, mats, name = "") {
         }
         cur.col = paint;
       } else {
-        // An irregular outline: two planes clipped to the outline itself, no eaves.
+        // An irregular outline: two planes over the outline pushed out by the eave overhang (each point
+        // where the outline crosses the ridge slides along the ridge), with a fascia or rake board on
+        // every roof edge.
         const ring = p.rings.find(r => r.main);
         const side = ([x, y]) => -(x - cx) * ay + (y - cy) * ax;
+        const zOf = pt => p.eave + R.rise * (1 - Math.abs(side(pt)) / hw);
+        const pts = ring.pts, n = pts.length, o = OVERHANG;
+        const out = pts.map((P, i) => {
+          const A = pts[(i + n - 1) % n], B = pts[(i + 1) % n];
+          const l1 = Math.hypot(P[0] - A[0], P[1] - A[1]) || 1, l2 = Math.hypot(B[0] - P[0], B[1] - P[1]) || 1;
+          const n1 = [(P[1] - A[1]) / l1, -(P[0] - A[0]) / l1], n2 = [(B[1] - P[1]) / l2, -(B[0] - P[0]) / l2];
+          const k = o / Math.max(0.35, 1 + n1[0] * n2[0] + n1[1] * n2[1]);
+          let Q = [P[0] + (n1[0] + n2[0]) * k, P[1] + (n1[1] + n2[1]) * k];
+          if (Math.abs(side(P)) < 0.06) {
+            // Back onto the ridge line, along the ridge.
+            const d = side(Q);
+            Q = [Q[0] + ay * d, Q[1] - ax * d];
+          }
+          return Q;
+        });
         for (const sgn of [1, -1]) {
-          const half = ring.pts.filter(pt => sgn * side(pt) >= -0.06);
+          const half = out.filter((Q, i) => sgn * side(pts[i]) >= -0.06);
           if (half.length < 3) continue;
-          poly2(rb, half, pt => p.eave + R.rise * Math.max(0, 1 - Math.abs(side(pt)) / hw),
-            P => [(P[0] - cx) * ax / 10 + (P[1] - cy) * ay / 10, side(P) / 8]);
+          poly2(rb, half, pt => zOf(pt), P => [(P[0] - cx) * ax / 10 + (P[1] - cy) * ay / 10, side(P) / 8]);
         }
+        cur.col = trimCol;
+        const fb = get("trim");
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          if (Math.abs(side(pts[i])) < 0.06 && Math.abs(side(pts[j])) < 0.06) continue;
+          if (side(pts[i]) * side(pts[j]) < -0.01) continue;
+          const A = [...out[i], zOf(out[i])], B = [...out[j], zOf(out[j])];
+          const A2 = [A[0], A[1], A[2] - 0.55], B2 = [B[0], B[1], B[2] - 0.55];
+          tri(fb, [A2, B2, B], [[0, 0], [1, 0], [1, 1]]);
+          tri(fb, [A2, B, A], [[0, 0], [1, 1], [0, 1]]);
+        }
+        cur.col = paint;
       }
     } else {
       // Flat roof: a membrane on every outline at the top of the walls.
@@ -235,9 +317,9 @@ export function shellMeshes(THREE, plans, mats, name = "") {
         const deep = heavy ? 1.5 : p.cls === "threedecker" ? 1.3 : 0.85;
         const z0 = p.top - (heavy ? 1.0 : p.cls === "threedecker" ? 1.5 : 1.1), z1 = p.top + 0.35;
         const capCol = masonry ? new THREE.Color("#d8cfbf") : trimCol.clone();
-        for (const w of p.walls) {
+        for (const [wi, w] of p.walls.entries()) {
           if (!w.body && w.len < 2) continue;
-          if (w.ring !== p.rings.indexOf(ring)) continue;
+          if (w.ring !== p.rings.indexOf(ring) || shopWalls.has(wi)) continue;
           const ext = w.facet ? 0.05 : deep;
           cur.col = capCol;
           prism(cb, w, -ext, w.len + ext, z0, z1, deep, w.facet || !heavy ? "ftb" : "ftbse");

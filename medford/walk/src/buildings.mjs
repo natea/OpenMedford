@@ -18,15 +18,17 @@
 // Interface: createBuildings(ctx) -> {tile(t), frame(), mode(), streets(), near(x, y, r), count(), stats()}
 //   tile(t)        a Group for the tile, with userData.records for picking and collisions
 //   near(x, y, r)  structure records of loaded tiles within r ft of a point (bbox in feet, rings in tenths)
-import {inRings, tilesNear} from "./geo.mjs";
+import {inRings, tilesNear, tileKey, tileOf} from "./geo.mjs";
 import {boxOf, buildingMeshes} from "./meshes.mjs";
-import {classOf, frontsTable, lookOf, plan, streetIndex, frontWall, streetWalls, COMMERCIAL} from "./fronts.mjs";
+import {classOf, frontsTable, lookOf, plan, streetIndex, frontWall, streetWalls, matchSigns, COMMERCIAL} from "./fronts.mjs";
 import {shellMeshes} from "./shell.mjs";
 import {createWallMaterials} from "./walls.mjs";
 import {reliefSteps} from "./relief.mjs";
 import {art} from "../../../viewer/architecture.js";
 
 const FRONTS = "../../data/medford/walk/fronts/fronts.json.gz";
+// Business names recorded in OpenStreetMap (medford_walk/signs.py), lettered on the nearest sign board.
+const SIGNS = "../../data/medford/walk/fronts/signs.json.gz";
 
 export function createBuildings(ctx) {
   const {THREE, data} = ctx;
@@ -54,11 +56,17 @@ export function createBuildings(ctx) {
   let walls = null;
   const byTile = new Map(), plansByTile = new Map();
   let fronts = null, index = null;
-  const frontsReady = fetch(FRONTS).then(async res => {
-    if (!res.ok) throw new Error(FRONTS + " " + res.status);
-    const text = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text();
-    fronts = frontsTable(JSON.parse(text));
-  }).catch(err => console.warn("Medford fronts not loaded; drawing plain structures.", err));
+  let signs = [];
+  const gunzip = async res => {
+    if (!res.ok) throw new Error(res.url + " " + res.status);
+    return JSON.parse(await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text());
+  };
+  const frontsReady = Promise.all([
+    fetch(FRONTS).then(gunzip).then(doc => (fronts = frontsTable(doc)))
+      .catch(err => console.warn("Medford fronts not loaded; drawing plain structures.", err)),
+    fetch(SIGNS).then(gunzip).then(doc => (signs = doc.signs || []))
+      .catch(err => console.warn("Medford sign names not loaded; sign boards stay plain.", err)),
+  ]);
 
   // ---------- relief near the walker ----------
   const relief = {group: null, at: [Infinity, Infinity], job: null, dirty: true, ms: 0, counts: null};
@@ -79,7 +87,7 @@ export function createBuildings(ctx) {
   function dropRelief() {
     if (relief.group) {
       ctx.world.remove(relief.group);
-      relief.group.traverse(o => o.geometry && o.geometry.dispose());
+      relief.group.traverse(o => (o.geometry && o.geometry.dispose(), o.onDispose && o.onDispose()));
       relief.group = null;
     }
     relief.job = null;
@@ -101,7 +109,7 @@ export function createBuildings(ctx) {
   // A tapped structure is ringed at its foot in a bright outline (its MassGIS outline, a
   // record), until the card closes. Both modes.
   let picked = null, pickedRec = null;
-  const pickMat = new THREE.LineBasicMaterial({color: 0xffb21a, depthTest: false, transparent: true, opacity: 0.95});
+  const pickMat = new THREE.LineBasicMaterial({color: 0xffb21a});
   pickMat.userData.shared = true;
   function showPicked() {
     const rec = ctx.W && ctx.W.selected;
@@ -114,18 +122,33 @@ export function createBuildings(ctx) {
     }
     pickedRec = want;
     if (!want) return;
-    const pos = [];
-    const g0 = data.terrain.surface((want.bbox[0] + want.bbox[2]) / 2, (want.bbox[1] + want.bbox[3]) / 2);
-    const zs = [Math.max(want.base, g0 - 2) + 0.5, Math.max(want.base, g0 - 2) + 1.1, Math.max(want.base, g0 - 2) + 1.7];
+    // The ring follows the ground under it (a structure on a slope has its foot at several heights), a
+    // hand's width out from the wall so it is not hidden in it, and is depth-tested so the far side stays
+    // behind the building.
+    const pos = [], surf = data.terrain.surface;
     for (const poly of want.rings)
-      for (const r of poly.slice(0, 1))
-        for (let k = 0; k + 3 < r.length; k += 2)
-          for (const z of zs) pos.push(r[k] / 10, z, -r[k + 1] / 10, r[k + 2] / 10, z, -r[k + 3] / 10);
+      for (const r of poly.slice(0, 1)) {
+        let a = 0;
+        for (let k = 0; k + 3 < r.length; k += 2) a += r[k] * r[k + 3] - r[k + 2] * r[k + 1];
+        const out = a > 0 ? 1 : -1;
+        for (let k = 0; k + 3 < r.length; k += 2) {
+          const x0 = r[k] / 10, y0 = r[k + 1] / 10, x1 = r[k + 2] / 10, y1 = r[k + 3] / 10;
+          const len = Math.hypot(x1 - x0, y1 - y0);
+          if (len < 0.01) continue;
+          const nx = out * (y1 - y0) / len * 0.35, ny = -out * (x1 - x0) / len * 0.35;
+          const steps = Math.max(1, Math.ceil(len / 5));
+          for (let j = 0; j < steps; j++) {
+            const ax = x0 + (x1 - x0) * j / steps + nx, ay = y0 + (y1 - y0) * j / steps + ny;
+            const bx = x0 + (x1 - x0) * (j + 1) / steps + nx, by = y0 + (y1 - y0) * (j + 1) / steps + ny;
+            const ga = Math.max(want.base, surf(ax, ay)), gb = Math.max(want.base, surf(bx, by));
+            for (const dz of [0.35, 0.85, 1.35]) pos.push(ax, ga + dz, -ay, bx, gb + dz, -by);
+          }
+        }
+      }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     picked = new THREE.LineSegments(g, pickMat);
     picked.name = "picked structure";
-    picked.renderOrder = 10;
     picked.userData = {marker: "the structure whose card is open (its MassGIS outline)"};
     picked.raycast = () => {};
     ctx.world.add(picked);
@@ -153,7 +176,7 @@ export function createBuildings(ctx) {
     relief.job = null;
     if (relief.group) {
       ctx.world.remove(relief.group);
-      relief.group.traverse(o => o.geometry && o.geometry.dispose());
+      relief.group.traverse(o => (o.geometry && o.geometry.dispose(), o.onDispose && o.onDispose()));
     }
     relief.group = res.value;
     ctx.world.add(relief.group);
@@ -183,7 +206,8 @@ export function createBuildings(ctx) {
           continue;
         }
         p.front = frontWall(p, index);
-        p.shopWalls = COMMERCIAL.has(p.cls) ? streetWalls(p, index) : [];
+        // Shopfronts go on whole street walls; a facet of a curved run keeps its painted windows.
+        p.shopWalls = COMMERCIAL.has(p.cls) ? streetWalls(p, index).filter(wi => !p.walls[wi].facet && p.walls[wi].len >= 8) : [];
         let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
         for (const poly of b[5])
           for (let k = 0; k < poly[0].length; k += 2) {
@@ -193,12 +217,24 @@ export function createBuildings(ctx) {
         const info = p.info;
         p.record = {row: b[0], struct: b[1], imageryDate: b[2], imagery: b[3], type: b[4], ...box,
           bbox: [bx0, by0, bx1, by1], rings: b[5], address: info && info.address || "",
-          drawnFrom: p.drawnFrom || 0, drawnTop: p.top,
+          drawnFrom: p.drawnFrom || 0, drawnTop: p.top, drawnAs: p.shed ? "a one-storey garage or shed" : "",
           front: info ? {loc: info.loc, style: info.style, stories: info.stories, year: info.year,
             use: info.useDesc, useCode: info.use, main: info.main, cls: p.cls} : null,
           illustration: `Roof form (${p.roof.form}), wall finish, paint, windows, doors` +
-            (p.shopWalls.length ? ", shopfronts, awnings and blank sign boards" : "") + " are illustration."};
+            (p.shopWalls.length ? ", shopfronts, awnings and sign boards" : "") + " are illustration."};
         planned.push(p);
+      }
+      // Names recorded in OpenStreetMap whose point lies in this tile go on the nearest sign board.
+      if (signs.length) {
+        matchSigns(planned, signs, (x, y) => tileKey(...tileOf(x, y)) === t.key);
+        for (const p of planned)
+          if (p.signs.size) {
+            const names = [...new Set([...p.signs.values()].map(v => v.name))];
+            p.record.signs = names;
+            p.record.illustration += ` Sign lettering (${names.join(", ")}) shows business names recorded in ` +
+              "OpenStreetMap (Map data (c) OpenStreetMap contributors, ODbL) on the shop front nearest each " +
+              "point; typeface and colours are illustration.";
+          }
       }
       if (planned.length) {
         const shell = shellMeshes(THREE, planned, walls, t.key);
