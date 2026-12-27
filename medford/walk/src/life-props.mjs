@@ -466,3 +466,150 @@ function kerbsideMesh(THREE, items, ground) {
 }
 
 export {label};
+
+// ---------- rail track (illustration) ----------
+// Heights above the ground at the track's centreline, feet. Trains stand on RAIL_TOP.
+export const TRACK = {gauge: 4.708, spacing: 13, ballast: 0.45, tie: 0.85, railTop: 1.35};
+
+/**
+ * Track bed along runs of rail centreline points [[x, y], ...] (feet, a few feet apart): a ballast bed,
+ * and for each of the two tracks `TRACK.spacing` apart, timber ties and two steel rails. Illustration
+ * along the MBTA shapes (approximate); every mesh carries userData.illustration.
+ */
+export function trackMeshes(THREE, runs, ground, phone = false) {
+  const group = new THREE.Group();
+  group.name = "rail track";
+  const bed = [], bedColor = [], rail = [], railColor = [];
+  const tieAt = [];
+  const half = TRACK.spacing / 2;
+  const push = (arr, col, c, ...pts) => {
+    for (const p of pts) {
+      arr.push(p[0], p[1], p[2]);
+      col.push(c.r, c.g, c.b);
+    }
+  };
+  const stone = new THREE.Color(0x77726b), edge = new THREE.Color(0x5d5850), steel = new THREE.Color(0x8b8a88), web = new THREE.Color(0x4b4541);
+  for (const run of runs) {
+    if (run.length < 2) continue;
+    // A frame at each point: the centre, the unit normal to the left, and the bed height.
+    const frames = run.map((p, i) => {
+      const a = run[Math.max(0, i - 1)], b = run[Math.min(run.length - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1;
+      return {x: p[0], y: p[1], nx: -dy / d, ny: dx / d, tx: dx / d, ty: dy / d, z: ground(p[0], p[1])};
+    });
+    const bias = run.bias || 0, at = (f, off, h) => [f.x + f.nx * off, f.z + h + bias, -(f.y + f.ny * off)];
+    for (let i = 1; i < frames.length; i++) {
+      const f0 = frames[i - 1], f1 = frames[i];
+      // Ballast: a flat top across both tracks and sloped shoulders down into the ground.
+      const w = half + 5, sh = w + 2.5;
+      for (const [o0, h0, o1, h1, c] of [[-w, TRACK.ballast, w, TRACK.ballast, stone], [w, TRACK.ballast, sh, -0.3, edge], [-sh, -0.3, -w, TRACK.ballast, edge]]) {
+        const a0 = at(f0, o0, h0), b0 = at(f0, o1, h1), a1 = at(f1, o0, h0), b1 = at(f1, o1, h1);
+        push(bed, bedColor, c, a0, a1, b0, b0, a1, b1);
+      }
+      // Rails: a head on a web, each a narrow box section.
+      for (const track of [-half, half])
+        for (const side of [-1, 1]) {
+          const o = track + (side * TRACK.gauge) / 2;
+          const t0 = TRACK.tie, t1 = TRACK.railTop;
+          push(rail, railColor, steel, at(f0, o - 0.12, t1), at(f1, o - 0.12, t1), at(f0, o + 0.12, t1), at(f0, o + 0.12, t1), at(f1, o - 0.12, t1), at(f1, o + 0.12, t1));
+          for (const s of [-0.12, 0.12])
+            push(rail, railColor, web, at(f0, o + s, t0), at(f1, o + s, t0), at(f0, o + s, t1), at(f0, o + s, t1), at(f1, o + s, t0), at(f1, o + s, t1));
+        }
+      // Ties every 2.6 ft along the segment.
+      const len = Math.hypot(f1.x - f0.x, f1.y - f0.y), step = phone ? 3.2 : 2.6;
+      for (let s = (f0.carry || 0); s < len; s += step) {
+        const k = s / len;
+        tieAt.push({x: f0.x + (f1.x - f0.x) * k, y: f0.y + (f1.y - f0.y) * k, z: f0.z + (f1.z - f0.z) * k, h: Math.atan2(f0.tx, f0.ty), nx: f0.nx, ny: f0.ny});
+        f1.carry = s + step - len;
+      }
+    }
+  }
+  const mesh = (pos, col, name) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, trackMaterial(THREE));
+    m.name = name;
+    m.receiveShadow = true;
+    group.add(m);
+  };
+  if (bed.length) mesh(bed, bedColor, "track ballast");
+  if (rail.length) mesh(rail, railColor, "rails");
+  if (tieAt.length) {
+    const tie = new THREE.BoxGeometry(8.5, TRACK.tie - TRACK.ballast, 0.75);
+    paint(THREE, tie, 0x4a3b2e);
+    const ties = new THREE.InstancedMesh(tie, vertexLambert(THREE), tieAt.length * 2);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    let n = 0;
+    for (const t of tieAt) {
+      q.setFromAxisAngle(up, -t.h);
+      for (const track of [-half, half])
+        ties.setMatrixAt(n++, m.compose(p.set(t.x + t.nx * track, t.z + (TRACK.ballast + TRACK.tie) / 2, -(t.y + t.ny * track)), q, one));
+    }
+    ties.count = n;
+    ties.name = "ties";
+    ties.receiveShadow = true;
+    ties.computeBoundingSphere();
+    group.add(ties);
+  }
+  return group.children.length ? label(group, LIFE_ILLUSTRATIONS.track) : null;
+}
+
+let trackMat = null;
+function trackMaterial(THREE) {
+  if (!trackMat) {
+    trackMat = new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide});
+    trackMat.userData.shared = true;
+  }
+  return trackMat;
+}
+
+/**
+ * MBTA station markers: at each station point (MBTA, approximate) a dark post with the round T sign and a
+ * name board. The point is the record and the marker shows in both modes, as the plain marker did; the
+ * post and sign are drawn, not mapped.
+ */
+export function stationSigns(THREE, stations, ground) {
+  const group = new THREE.Group();
+  group.name = "stations";
+  group.userData = {source: "MBTA", approximate: true};
+  if (typeof document === "undefined") return group;
+  const post = new THREE.MeshLambertMaterial({color: 0x34383b});
+  for (const st of stations) {
+    const z = ground(st.point[0], st.point[1]);
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 160;
+    const c = canvas.getContext("2d");
+    c.fillStyle = "#1c1c1c";
+    c.fillRect(0, 0, 512, 160);
+    c.fillStyle = "#ffffff";
+    c.beginPath();
+    c.arc(80, 80, 58, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#1c1c1c";
+    c.font = "bold 92px Arial, Helvetica, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("T", 80, 86);
+    c.fillStyle = "#ffffff";
+    c.textAlign = "left";
+    c.font = "bold 46px Arial, Helvetica, sans-serif";
+    c.fillText(String(st.name || "").replace(/ station$/i, ""), 158, 82, 340);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.MeshLambertMaterial({map, color: 0xffffff});
+    const sides = [post, post, post, post, board, board];
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 11, 8), post);
+    pole.position.set(st.point[0], z + 5.5, -st.point[1]);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(8, 2.5, 0.25), sides);
+    sign.position.set(st.point[0], z + 11.5, -st.point[1]);
+    for (const x of [pole, sign]) {
+      x.userData = {source: "MBTA", kind: "station", station: st, approximate: true};
+      x.castShadow = true;
+      group.add(x);
+    }
+  }
+  return group;
+}

@@ -15,10 +15,9 @@
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
-import {stationMarkers} from "./meshes.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
-  nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan} from "./life-streets.mjs";
-import {fittingMeshes, label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, vertexLambert} from "./life-props.mjs";
+  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan} from "./life-streets.mjs";
+import {TRACK, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, trackMeshes, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
 // Fleet dimensions follow viewer/walk-trains.js (Railwayback fleet records); the Orange Line cars are
@@ -76,15 +75,18 @@ export function createLife(ctx) {
     const g = driveGraph(layers["osm:streets"] || []);
     // Furniture keeps clear of the line Walk follows (data.nav), so the walker never passes through a post.
     const clear = (x, y) => !data.nav || !data.nav.nearest(x, y, {maxDist: 4});
-    const signals = signalPlan(g, (layers["osm:signals"] || []).filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10]), {clear});
+    const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
+    const signals = signalPlan(g, (layers["osm:signals"] || []).filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10]), {clear, walks});
     const drives = layers["city:driveways"] ? drivewayIndex(layers["city:driveways"]) : null;
     const stops = features("mbta:stops").map(f => f.stop);
     const avoid = [
       ...(layers["osm:crossings"] || []).filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10, 14]),
       ...stops.map(s => [s.point[0], s.point[1], 40]),
     ];
-    const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
-    const f = furniturePlan(g, {avoid, drives, signals, walks, clear});
+    const f = furniturePlan(g, {avoid, drives, signals, walks, clear, lamps: false});
+    // Lamps are planned a tile at a time, when the tile is built.
+    // A lamp may stand beside a bus stop pole, just not on it.
+    const lamper = lampPlanner(g, {avoid: avoid.map(([x, y, r]) => [x, y, Math.min(r, 14)]), drives, walks, clear});
     const key = (x, y) => tileKey(...tileOf(x, y));
     // Signal centres near each node, so a car can find the intersection it is approaching.
     const signalOf = new Map();
@@ -103,6 +105,37 @@ export function createLife(ctx) {
     const busLines = features("mbta:bus").map(b => ({route: b.route, ...measure(Float64Array.from(b.g, v => v / 10))})).filter(m => m.len > 200);
     const railLines = features("mbta:rail").map(r => ({route: r.route, ...measure(Float64Array.from(r.g, v => v / 10))})).filter(m => m.len > 400);
     for (const l of busLines) l.stops = stops.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 60).map(p => p.s).sort((a, b) => a - b);
+    // One track bed for each line: a shape that runs along another already kept (the same line the other
+    // way) is the same track.
+    const tracks = [];
+    for (const l of railLines) {
+      const q = {};
+      let on = 0, n = 0;
+      for (let s = 0; s <= l.len; s += 100, n++) {
+        along(l, s, q);
+        if (tracks.some(t => t.route === l.route && (() => {
+          const hit = projectOn(t, [q.x, q.y]);
+          return hit && hit.d < 12;
+        })())) on++;
+      }
+      if (!n || on / n < 0.8) {
+        tracks.push(l);
+        continue;
+      }
+      // Runs on a kept track: take that track's own line, the right way round, so the trains of both
+      // directions run on the one bed (each on its own side of it).
+      const mine = tracks.filter(t => t.route === l.route);
+      const t = mine.find(t => projectOn(t, [l.pts[0], l.pts[1]]).d < 40) || mine.find(t => projectOn(t, [l.pts[l.pts.length - 2], l.pts[l.pts.length - 1]]).d < 40);
+      if (!t) continue;
+      const head = Math.hypot(l.pts[0] - t.pts[0], l.pts[1] - t.pts[1]), tail = Math.hypot(l.pts[0] - t.pts[t.pts.length - 2], l.pts[1] - t.pts[t.pts.length - 1]);
+      const src = t.pts, flip = tail < head, pts = new Float64Array(src.length);
+      for (let k = 0; k < src.length; k += 2) {
+        const from = flip ? src.length - 2 - k : k;
+        pts[k] = src[from];
+        pts[k + 1] = src[from + 1];
+      }
+      Object.assign(l, measure(pts));
+    }
     for (const l of railLines) l.stops = data.stations.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 300).map(p => p.s).sort((a, b) => a - b);
     // Bus stop poles at the kerb nearest each MBTA stop point, and a bench beside those on main streets.
     const placed = stops.map(st => ({...st, ...kerbAt(g, st.point[0], st.point[1])}));
@@ -115,14 +148,14 @@ export function createLife(ctx) {
     }
     // Kerbside furniture keeps clear of crossings, stops, signal posts, hydrants, bins and poles.
     const kerbAvoid = [...avoid.map(([x, y, r]) => [x, y, Math.min(r, 16)]), ...fittings.map(o => [o.x, o.y, 7]),
-      ...f.lamps.map(o => [o.x, o.y, 3.5]), ...placed.map(o => [o.x, o.y, 10]),
+      ...placed.map(o => [o.x, o.y, 10]),
       ...signals.flatMap(sg => sg.approaches.map(a => [a.post[0], a.post[1], 9]))];
     return {
       g, signals, signalOf, stops, walks, drives, clear, kerbAvoid, sidewalk: new Map(), shops: new Map(), taken: new Set(),
-      signalsByTile: byTile(signals, key), lampsByTile: byTile(f.lamps, key), namesByTile: byTile(f.names, key),
+      signalsByTile: byTile(signals, key), lamper, namesByTile: byTile(f.names, key),
       stopsByTile: byTile(placed, key), fittingsByTile: byTile(fittings, key),
-      parked, parkedCells: cells, busLines, railLines,
-      counts: {signals: signals.length, lamps: f.lamps.length, parked: parked.length, names: f.names.length, kerbside: 0},
+      parked, parkedCells: cells, busLines, railLines, tracks,
+      counts: {signals: signals.length, lamps: 0, parked: parked.length, names: f.names.length, kerbside: 0},
     };
   }
 
@@ -152,6 +185,27 @@ export function createLife(ctx) {
       worstBuild = Math.max(worstBuild, performance.now() - t0);
     }
   }
+  // Runs of rail centreline points, 8 ft apart, within a tile (and a step beyond, so tiles join).
+  function trackRuns(i, j) {
+    const x0 = i * 1000 - 8, y0 = j * 1000 - 8, x1 = (i + 1) * 1000 + 8, y1 = (j + 1) * 1000 + 8, runs = [], q = {};
+    plan.tracks.forEach((l, k) => {
+      let run = null;
+      for (let s = 0; s <= l.len + 7.9; s += 8) {
+        along(l, Math.min(s, l.len), q);
+        if (q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1) {
+          if (!run) {
+            runs.push((run = []));
+            run.bias = k * 0.04; // beds of neighbouring lines that overlap do not flicker
+          }
+          run.push([q.x, q.y]);
+        } else run = null;
+      }
+    });
+    return runs;
+  }
+  function lampsIn(i, j) {
+    return plan.lamper.box(i * 1000, j * 1000, (i + 1) * 1000, (j + 1) * 1000);
+  }
   function tileGroup(t) {
     const group = new THREE.Group();
     group.name = "street furniture " + t.key;
@@ -163,7 +217,9 @@ export function createLife(ctx) {
       sets.push(m);
     }
     if (sets.length) signalSets.set(t.key, sets);
-    const lamps = lampMeshes(THREE, plan.lampsByTile.get(t.key) || [], ground, phone);
+    const lampList = lampsIn(t.i, t.j);
+    plan.counts.lamps += lampList.length;
+    const lamps = lampMeshes(THREE, lampList, ground, phone);
     if (lamps) group.add(lamps);
     const names = nameMeshes(THREE, plan.namesByTile.get(t.key) || [], ground);
     if (names) group.add(names);
@@ -171,6 +227,8 @@ export function createLife(ctx) {
     if (stops) group.add(stops);
     const fittings = fittingMeshes(THREE, plan.fittingsByTile.get(t.key) || [], ground, phone);
     if (fittings) group.add(fittings);
+    const track = trackMeshes(THREE, trackRuns(t.i, t.j), ground, phone);
+    if (track) group.add(track);
     return group.children.length ? group : null;
   }
   ctx.on("untile", key => {
@@ -212,7 +270,9 @@ export function createLife(ctx) {
         plan.shops.get(k).spans.push(...v.spans);
       }
       f.slots = [];
-      const items = kerbsidePlan(plan.g, [...sides.values()], {avoid: plan.kerbAvoid, drives: plan.drives, walks: plan.walks,
+      // Kerbside pieces keep clear of the lamps in and beside this tile too.
+      const lampsNear = plan.lamper.box(t.i * 1000 - 40, t.j * 1000 - 40, (t.i + 1) * 1000 + 40, (t.j + 1) * 1000 + 40);
+      const items = kerbsidePlan(plan.g, [...sides.values()], {avoid: [...plan.kerbAvoid, ...lampsNear.map(o => [o.x, o.y, 3.5])], drives: plan.drives, walks: plan.walks,
         clear: plan.clear, taken: plan.taken, added: f.slots});
       for (const it of items) {
         if (it.kind === "bench") it.detail = [Math.cos(it.axis) * 6, Math.sin(it.axis) * 6];
@@ -231,6 +291,12 @@ export function createLife(ctx) {
 
   // ---------- parked cars near the camera ----------
 
+  // The vehicle models are built with panels seen from both sides (as viewer/vehicles.js draws them).
+  let parkedMat = null;
+  function parkedMaterial() {
+    if (!parkedMat) parkedMat = new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide});
+    return parkedMat;
+  }
   const carShapes = [];
   function carShape(k) {
     if (!carShapes[k]) {
@@ -246,7 +312,7 @@ export function createLife(ctx) {
     if (!parkedMeshes) {
       parkedMeshes = [];
       for (let k = 0; k < variants; k++) {
-        const mesh = new THREE.InstancedMesh(carShape(k).geometry, vertexLambert(THREE), 160);
+        const mesh = new THREE.InstancedMesh(carShape(k).geometry, parkedMaterial(), 160);
         mesh.name = "parked cars";
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.frustumCulled = false;
@@ -257,6 +323,7 @@ export function createLife(ctx) {
       }
     }
     const counts = parkedMeshes.map(() => 0);
+    parkedClose.length = 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     for (let i = Math.floor((x - r) / 200); i <= Math.floor((x + r) / 200); i++)
       for (let j = Math.floor((y - r) / 200); j <= Math.floor((y + r) / 200); j++)
@@ -267,6 +334,7 @@ export function createLife(ctx) {
           // Only a hit is kept: a miss may mean the records there are not loaded yet.
           if (!c.blocked && blockedByStructure(c)) c.blocked = true;
           if (c.blocked) continue;
+          if (d < 90) parkedClose.push(c);
           const k = c.seed % parkedMeshes.length, mesh = parkedMeshes[k];
           if (counts[k] >= mesh.instanceMatrix.count) continue;
           q.setFromAxisAngle(up, -c.h);
@@ -280,6 +348,10 @@ export function createLife(ctx) {
     parkedTime = clock;
   }
   let parkedTime = 0;
+  // Parked cars within 90 ft of where the set was built: when the walker comes within 24 ft of one, the
+  // set is rebuilt without it (a car seen from inside or right beside the camera breaks up on screen).
+  const parkedClose = [];
+  const parkedTooClose = (x, y) => parkedClose.some(c => Math.hypot(c.x - x, c.y - y) < 24);
 
   // A parked car whose body would stand inside a mapped structure is left out. Undefined until the
   // buildings piece has the records there.
@@ -411,8 +483,9 @@ export function createLife(ctx) {
     const e = a.e, param = a.dir > 0 ? a.s : e.len - a.s;
     const p = along(e, param, a.tmp || (a.tmp = {}));
     const tx = p.dx * a.dir, ty = p.dy * a.dir;
-    out.x = p.x + ty * a.off;
-    out.y = p.y - tx * a.off;
+    const off = a.off + (a.dodge || 0);
+    out.x = p.x + ty * off;
+    out.y = p.y - tx * off;
     out.heading = Math.atan2(tx, ty);
     return out;
   }
@@ -578,13 +651,30 @@ export function createLife(ctx) {
         const width = o.bike !== c.bike ? 2.6 : 4.5;
         if (fwd > 0 && side < width && Math.cos(pos[j].heading - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + o.len) / 2);
       }
-      // The walker is an obstacle too.
+      // The walker is an obstacle too. A driver eases over to pass the walker at a distance where the
+      // street is wide enough, and otherwise stops well short, so no car pulls up into the walker's view.
       {
         const dx = x - pos[i].x, dy = y - pos[i].y;
         const fwd = dx * Math.sin(pos[i].heading) + dy * Math.cos(pos[i].heading);
-        const side = Math.abs(dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading));
-        // Wide enough that no car passes close enough to fill the walker's view.
-        if (fwd > 0 && side < 9) gap = Math.min(gap, fwd - c.len / 2 - 16);
+        const lat = dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading); // walker right of the car: > 0
+        let want = 0;
+        if (fwd > -c.len && fwd < 140 && !c.bike) {
+          const base = lat + (c.dodge || 0), room = Math.max(0, c.e.width / 2 - 4);
+          // Keep 9 ft between the car's middle and the walker, on whichever side has the room.
+          if (Math.abs(base) < 9) {
+            // Shifts that leave the walker 9 ft to the car's right or to its left; a driver eases over a
+            // few feet at most, within the street.
+            const can = d => Math.abs(d) <= 5.5 && Math.abs(c.off + d) <= room;
+            want = [base - 9, base + 9].filter(can).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+            if (want === undefined) {
+              want = 0;
+              if (fwd > 0) gap = Math.min(gap, fwd - c.len / 2 - 34);
+            }
+          }
+        }
+        c.dodge = (c.dodge || 0) + (want - (c.dodge || 0)) * Math.min(1, dt * 1.6);
+        // Still too close in passing: hold back.
+        if (fwd > 0 && Math.abs(lat) < 6.5) gap = Math.min(gap, fwd - c.len / 2 - 34);
       }
       const stop = signalStop(c, 160);
       const room = Math.min(gap - 6, stop);
@@ -606,7 +696,7 @@ export function createLife(ctx) {
       poseActor(c.actor, {x: p.x, y: p.y, heading: c.shown, elevation: ground(p.x, p.y) + ROAD_Z}, c.wheel);
       // The walker walks the street line: a car the walker walks into is not drawn through the camera.
       const dc = Math.hypot(p.x - x, p.y - y);
-      c.actor.visible = c.actor.visible ? dc > c.len / 2 + 3 : dc > c.len / 2 + 6;
+      c.actor.visible = c.actor.visible ? dc > c.len / 2 + 6 : dc > c.len / 2 + 9;
       c.at = p;
     }
     for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].at.x - x, cars[i].at.y - y) > (ctx.phone() ? 560 : 780)) drop(cars, i);
@@ -644,6 +734,26 @@ export function createLife(ctx) {
           continue;
         }
       }
+      // People keep out of each other: someone closing on a slower walker ahead steps aside to pass, and
+      // two meeting head-on each keep right.
+      let want = 0, slow = Infinity;
+      const hx = Math.sin(p.heading), hy = Math.cos(p.heading);
+      for (const b of people) {
+        if (b === a || !b.at) continue;
+        const dx = b.at.x - p.x, dy = b.at.y - p.y;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) continue;
+        const fwd = dx * hx + dy * hy, lat = dx * hy - dy * hx; // b to a's right: lat > 0
+        if (fwd < -1 || fwd > 6 || Math.abs(lat) > 3.2) continue;
+        const same = Math.cos(b.at.heading - p.heading) > 0;
+        // Passing is on the building side (away from the kerb), or not at all: then follow.
+        const wall = Math.sign(a.off) || 1;
+        if (same) {
+          if (lat * wall <= 0.3) want = wall * 2.4;
+          else if (fwd < 3.5) slow = Math.min(slow, b.v * 0.9);
+        } else want = 1.2;
+      }
+      a.dodge = (a.dodge || 0) + (want - (a.dodge || 0)) * Math.min(1, dt * 2.5);
+      if (slow < Infinity) a.s -= Math.max(0, a.v - slow) * dt;
       a.at = p;
       a.shown = a.shown === undefined ? p.heading : a.shown + wrap(p.heading - a.shown) * Math.min(1, dt * 4);
       a.phase += (a.v * dt) / 5.3;
@@ -733,6 +843,35 @@ export function createLife(ctx) {
     return [x, y, Math.atan2(tx, ty)];
   }
 
+  // The distance s' < s along a line whose point lies `dist` feet in a straight line from the point at s.
+  function chordBack(line, s, dist) {
+    const a = along(line, s, {}), q = {};
+    let b = s - dist;
+    for (let k = 0; k < 4; k++) {
+      along(line, Math.max(0, b), q);
+      const c = Math.hypot(q.x - a.x, q.y - a.y);
+      if (Math.abs(c - dist) < 0.05) break;
+      b -= dist - c;
+    }
+    return b;
+  }
+
+  // A rail car between its front (sf) and rear (sb) on the line, `offset` feet to the right of travel.
+  function poseBetween(mesh, line, sf, sb, offset, lift) {
+    const a = along(line, Math.max(0, sb), {}), b = along(line, Math.min(line.len, sf), {});
+    let dx = b.x - a.x, dy = b.y - a.y;
+    if (sb < 0) {
+      // Not yet on the line: continue the first segment straight back.
+      dx = b.dx;
+      dy = b.dy;
+    }
+    const d = Math.hypot(dx, dy) || 1, tx = dx / d, ty = dy / d;
+    const mx = sb < 0 ? b.x - (tx * (sf - sb)) / 2 : (a.x + b.x) / 2, my = sb < 0 ? b.y - (ty * (sf - sb)) / 2 : (a.y + b.y) / 2;
+    const x = mx + ty * offset, y = my - tx * offset;
+    mesh.position.set(x, ground(x, y) + lift, -y);
+    mesh.rotation.y = -Math.atan2(tx, ty) + Math.PI;
+  }
+
   function moveBuses(dt) {
     for (let i = buses.length - 1; i >= 0; i--) {
       const b = buses[i];
@@ -758,11 +897,14 @@ export function createLife(ctx) {
       const lengths = t.meshes.map((m, k) => (k === 0 && spec.lead ? spec.lead.length : spec.length));
       const total = lengths.reduce((a, b) => a + b + gap, 0);
       runLiner(t, dt, total, 0, 2.6);
+      // Each car hangs between its two ends on the line, and the next car's front end is a coupler's
+      // length behind this one's rear end, measured straight: on a curve the cars stay coupled.
       let s = t.s;
       t.meshes.forEach((m, k) => {
         const L = lengths[k];
-        poseOn(m, t.line, s - L / 2, L / 2, 0, 0.6);
-        s -= L + gap;
+        const back = chordBack(t.line, s, L);
+        poseBetween(m, t.line, s, back, t.track, TRACK.railTop);
+        s = chordBack(t.line, back, gap);
       });
       const cam = ctx.camera.position, head = along(t.line, t.s), tail = along(t.line, Math.max(0, t.s - total));
       const far = Math.min(Math.hypot(head.x - cam.x, head.y + cam.z), Math.hypot(tail.x - cam.x, tail.y + cam.z));
@@ -821,8 +963,18 @@ export function createLife(ctx) {
   let spawnTimer = 0, liners = 0, frontsTimer = 0;
   const riders = () => cars.reduce((n, c) => n + (c.bike ? 1 : 0), 0);
   function frame(dt) {
+    const start = performance.now();
+    try {
+      step(dt);
+    } finally {
+      lastFrame = performance.now() - start;
+      if (plan) worstFrame = Math.max(worstFrame, lastFrame);
+    }
+  }
+  let worstFrame = 0, lastFrame = 0;
+  function step(dt) {
     if (!stations && ctx.ready() && data.stations.length) {
-      stations = stationMarkers(THREE, data.stations, data.terrain.surface);
+      stations = stationSigns(THREE, data.stations, data.terrain.surface);
       ctx.world.add(stations);
     }
     if (!illustrated() || !ctx.ready() || !ensure()) return;
@@ -830,7 +982,7 @@ export function createLife(ctx) {
     for (const sets of signalSets.values()) for (const s of sets) s.set(clock);
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
     // Rebuilt every 70 ft, and every 2 s while standing, as structure records arrive.
-    if (!parkedAt || Math.hypot(x - parkedAt[0], y - parkedAt[1]) > 70 || clock - parkedTime > 2) buildParked(x, y);
+    if (!parkedAt || Math.hypot(x - parkedAt[0], y - parkedAt[1]) > 70 || clock - parkedTime > 2 || parkedTooClose(x, y)) buildParked(x, y);
     frontsTimer -= dt;
     if (frontsTimer <= 0) {
       frontsTimer = 0.25;
@@ -853,7 +1005,10 @@ export function createLife(ctx) {
         if (buses.length < (phone ? 1 : 3)) addLiner(buses, plan.busLines, x, y, 700, makeBus, 26);
         if (trains.length < (phone ? 1 : 2)) {
           const made = addLiner(trains, plan.railLines, x, y, 2000, makeTrain, 44);
-          if (made) trains.at(-1).kind = "train";
+          if (made) {
+            trains.at(-1).kind = "train";
+            trains.at(-1).track = TRACK.spacing / 2; // right-hand running
+          }
         }
       }
     }
@@ -905,7 +1060,12 @@ export function createLife(ctx) {
     },
     stats: () => ({ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
-      parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1)}),
+      parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
+    // For probes and tests: the planned furniture within r feet of (x, y).
+    near: (x, y, r) => plan ? {
+      lamps: plan.lamper.box(x - r, y - r, x + r, y + r),
+      signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
+    } : null,
   };
 }
 
