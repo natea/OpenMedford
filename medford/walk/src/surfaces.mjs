@@ -48,7 +48,7 @@ function roadFinish(shader) {
       // Close by: a second, finer set of the tile's tar-filled fissures (turned and rescaled so the
       // two sets never line up), dark hairline cracks about 2 in wide where the surface is older.
       float fine=texture2D(pvBed,mat2(.8,-.6,.6,.8)*pointFt*.0215+.37).a;
-      float hair=smoothstep(.16,.62,fine)*smoothstep(.12,.4,age.b+mottle.g*.4)*(1.-smoothstep(.15,.9,pixel));
+      float hair=smoothstep(.16,.62,fine)*smoothstep(.12,.4,age.b+mottle.g*.4)*(1.-smoothstep(.05,.24,pixel));
       binder=mix(binder,vec3(.024,.023,.021)*(.8+grit.r*.5),hair*.85);
       binder*=1.+.22*(grit.r-.46)*nearFt;
       binder=mix(binder,vec3(.195,.136,.083)*(.68+grit.r),gutter*mottle.b*.58);
