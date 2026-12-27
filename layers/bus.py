@@ -1,4 +1,4 @@
-"""MBTA bus routes through Cambridge from a local schedule ZIP: each route variant in each
+"""MBTA bus routes through a city (Cambridge by default) from a local schedule ZIP: each route variant in each
 direction, its stops in order, the days it runs and its path, clipped to the City boundary.
 
 No requests, credentials or changes to the map. No trips or times are kept. A route pattern
@@ -39,7 +39,7 @@ def build(feed, boundary, checked=None):
         if info.get("feed_id") != "mbta-ma-us":
             raise ValueError("Expected the MBTA schedule feed (mbta-ma-us)")
         stops = {s["stop_id"]: s for s in records(archive, "stops")}
-        cambridge = {k for k, s in stops.items() if s.get("municipality") == shapes.CITY.transit.municipality}
+        tagged = {k for k, s in stops.items() if s.get("municipality") == shapes.CITY.transit.municipality}
         routes = {r["route_id"]: r for r in records(archive, "routes")
                   if r["route_type"] == "3" and not r["route_id"].startswith("Shuttle")}
         directions = {(d["route_id"], d["direction_id"]): d for d in records(archive, "directions")}
@@ -71,8 +71,8 @@ def build(feed, boundary, checked=None):
     out_routes, out_stops = {}, {}
     for pid, p in sorted(patterns.items(), key=lambda kv: kv[1]["route_pattern_sort_order"]):
         order = [sid for _, sid in sorted(sequence.get(pid, []))]
-        # A route belongs here if any of its variants stops in Cambridge.
-        if not any(s in cambridge for s in order) or pid not in shape_of or not days.get(pid):
+        # A route belongs here if any of its variants stops at a stop tagged with the city.
+        if not any(s in tagged for s in order) or pid not in shape_of or not days.get(pid):
             continue
         path = clip([q for _, q in sorted(raw[shape_of[pid]])], ring)
         if len(path) < 2:
@@ -106,7 +106,7 @@ def build(feed, boundary, checked=None):
         "schema_version": 1,
         "layer": "bus-routes",
         "checked": checked or datetime.now().date().isoformat(),
-        "meaning": ("MBTA bus routes with at least one stop in Cambridge, by route pattern (one variant in one "
+        "meaning": (f"MBTA bus routes with at least one stop in {shapes.CITY.title}, by route pattern (one variant in one "
                     "direction). Stops are listed in order, inside the City boundary only. days are the weekdays "
                     "on which the feed schedules any trip of that variant during its coverage. Paths are GTFS "
                     "service shapes clipped to the boundary plus margin: drawing aids, not surveyed lanes. No "
@@ -114,7 +114,8 @@ def build(feed, boundary, checked=None):
         "grid": {"crs": shapes.CITY.grid.crs, "unit": shapes.CITY.grid.unit, "origin_east_north": list(shapes.CITY.grid.origin),
                  "order": ["east", "north"], "precision_ft": 0.1},
         "feed": {"url": "https://cdn.mbta.com/MBTA_GTFS.zip", "feed_id": info["feed_id"], "feed_version": info["feed_version"],
-                 "start": feed_date(info["feed_start_date"]), "end": feed_date(info["feed_end_date"]), "sha256": digest},
+                 "start": feed_date(info["feed_start_date"]), "end": feed_date(info["feed_end_date"]), "sha256": digest,
+                 **shapes.feed_labels()},
         "boundary": boundary_record(boundary_digest),
         "routes": sorted(out_routes.values(), key=lambda r: (len(r["name"]), r["name"])),
         "stops": sorted(out_stops.values(), key=lambda s: s["id"]),
@@ -124,7 +125,7 @@ def build(feed, boundary, checked=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("feed", type=Path, help="Local MBTA_GTFS.zip")
-    parser.add_argument("boundary", type=Path, help="Local BOUNDARY_CityBoundary.geojson")
+    parser.add_argument("boundary", type=Path, help="Local city boundary GeoJSON (BOUNDARY_CityBoundary.geojson for Cambridge)")
     parser.add_argument("--write", type=Path, help="Write the JSON record here")
     cities.add_argument(parser)
     args = parser.parse_args()
@@ -133,7 +134,7 @@ def main():
     if args.write:
         args.write.write_text(json.dumps(data, separators=(",", ":")) + "\n")
     print(f"{data['feed']['feed_version']} · {len(data['routes'])} routes, "
-          f"{sum(len(r['patterns']) for r in data['routes'])} variants, {len(data['stops'])} stops in Cambridge")
+          f"{sum(len(r['patterns']) for r in data['routes'])} variants, {len(data['stops'])} stops in {shapes.CITY.title}")
     for r in data["routes"]:
         print(f"  {r['name']}: {r['long_name']} · " + "; ".join(
             f"{p['name']} ({p['typicality']}, {','.join(p['days'])})" for p in r["patterns"]))

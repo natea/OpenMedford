@@ -26,7 +26,7 @@ MASSGIS_URL = "https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.
 MASSGIS_EDITION = "2025-11"
 GRADES = {1: "Above ground, private right of way", 2: "Light rail with reservation in street",
           3: "Light rail or bus in street with traffic", 4: "Elevated", 6: "Open cut", 7: "Underground subway"}
-LINE_OF = {"Red": "RED", "Green-D": "GREEN", "Green-E": "GREEN"}
+LINE_OF = {"Red": "RED", "Green-D": "GREEN", "Green-E": "GREEN", "Orange": "ORANGE"}
 RISER_IN = 7.0               # assumed height of one step
 PLATFORM_ABOVE_RAIL_FT = {"Red": 4.0, "Green-D": 0.67, "Green-E": 0.67}   # assumed platform height above the rails
 BEYOND_FT = 3000.0   # a platform past the end of a clipped shape still counts, measured from that end
@@ -170,7 +170,9 @@ def build(feed, massgis, schedule_path):
                 continue
             else:
                 k = min(range(len(cum)), key=lambda j: abs(cum[j] - d))
-            rise, allowance = steps[sid] * RISER_IN / 12, PLATFORM_ABOVE_RAIL_FT[route]
+            rise, allowance = steps[sid] * RISER_IN / 12, PLATFORM_ABOVE_RAIL_FT.get(route)
+            if allowance is None and grade[k] in (4, 7):
+                raise ValueError(f"No assumed platform height for {route}. Add one before estimating its depth.")
             parent = stop.get("parent_station") or sid
             row = {"stop_id": sid, "station": stops.get(parent, stop)["stop_name"],
                    "platform": stop.get("platform_name") or stop["stop_name"], "steps_to_street": steps[sid]}
@@ -213,7 +215,7 @@ def build(feed, massgis, schedule_path):
         "layer": "rail-depth",
         "meaning": ("grade follows the MassGIS MBTA rapid transit arcs. depth_ft (underground, grade 7) and "
                     "height_ft (elevated, grade 4) are ESTIMATES of how far the rails lie below or above street level "
-                    "at each vertex of the service shape in data/service-shapes.json. At a platform they come from the "
+                    f"at each vertex of the service shape in {schedule_path.as_posix()}. At a platform they come from the "
                     "net steps to the street times the assumed riser, with the assumed platform height above the rails. "
                     "Between platforms they are interpolated, and they fall to zero where the grade changes. "
                     "Where grade is unknown, depth_ft and height_ft are both null. "
@@ -226,7 +228,7 @@ def build(feed, massgis, schedule_path):
                         "sha256": sha256(massgis.read_bytes()).hexdigest()},
             "feed": {"url": schedule["feed"]["url"], "feed_version": schedule["feed"]["feed_version"],
                      "sha256": sha256(feed.read_bytes()).hexdigest(), "tables": ["pathways", "levels", "stops"]},
-            "shapes": "data/service-shapes.json",
+            "shapes": schedule_path.as_posix(),
         },
         "stations": sorted(out_stations.values(), key=lambda s: s["stop_id"]),
         "shapes": out_shapes,

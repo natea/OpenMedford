@@ -38,8 +38,17 @@ def use(city):
 
 
 def boundary_record(digest, dated=True, **after):
-    """The boundary entry the transit layers write, keys in their published order."""
+    """The boundary entry the transit layers write, keys in their published order.
+
+    A boundary kept in git names its commit. A boundary cut from a published archive (a city with a
+    town section) has no commit, so the entry names the archive, layer, row and edition instead."""
     b = CITY.transit.boundary
+    if not b.commit:
+        t = CITY.town
+        return {"url": b.url, "publisher": b.publisher, "license": b.license,
+                "archive_sha256": t.boundary_archive.sha256, "layer": t.boundary.name, "town_id": t.town_id,
+                "edition": t.boundary.date, "derived": "boundary.geojson, written by layers/boundary.py",
+                "sha256": digest, **after}
     return {"url": b.url, "publisher": b.publisher, "license": b.license, "commit": b.commit,
             **({"commit_date": b.commit_date} if dated else {}), "sha256": digest, **after}
 
@@ -83,17 +92,32 @@ def local(lon, lat):
     return east - ORIGIN[0], north - ORIGIN[1]
 
 
+class Parts(list):
+    """Every ring of a boundary with several parts or holes. inside() and near() accept it
+    wherever they accept a single ring."""
+
+
 def load_boundary(path):
-    """The City boundary polygon (Cambridge GIS, PDDL) as a local ring, plus its digest."""
+    """The City boundary as a local ring, plus its digest.
+
+    A single polygon gives one ring, as the Cambridge GIS file does. A multi-part polygon, or one
+    with holes, gives Parts holding every ring, so islands and holes count."""
     raw = path.read_bytes()
     feature = json.loads(raw)["features"][0]["geometry"]
-    if feature["type"] != "Polygon":
-        raise ValueError("Expected the City boundary as a single polygon")
-    ring = [local(lon, lat) for lon, lat in feature["coordinates"][0]]
+    if feature["type"] == "Polygon" and len(feature["coordinates"]) == 1:
+        ring = [local(lon, lat) for lon, lat in feature["coordinates"][0]]
+    elif feature["type"] in ("Polygon", "MultiPolygon"):
+        polygons = feature["coordinates"] if feature["type"] == "MultiPolygon" else [feature["coordinates"]]
+        ring = Parts([local(lon, lat) for lon, lat in r] for poly in polygons for r in poly)
+    else:
+        raise ValueError("Expected the City boundary as a polygon")
     return ring, sha256(raw).hexdigest()
 
 
 def inside(p, ring):
+    if isinstance(ring, Parts):
+        # Even-odd over every ring: inside one part and outside its holes.
+        return sum(inside(p, r) for r in ring) % 2 == 1
     x, y, hit, j = p[0], p[1], False, len(ring) - 1
     for i in range(len(ring)):
         (xi, yi), (xj, yj) = ring[i], ring[j]
@@ -106,6 +130,8 @@ def inside(p, ring):
 def near(p, ring, margin=MARGIN_FT):
     if inside(p, ring):
         return True
+    if isinstance(ring, Parts):
+        return any(near(p, r, margin) for r in ring)
     for (a, b), (c, d) in zip(ring, ring[1:]):
         dx, dy = c - a, d - b
         length2 = dx * dx + dy * dy or 1.0
@@ -181,6 +207,26 @@ def clip_range(points, cum, ring):
         return None
     i, j = max(keep[0] - 1, 0), min(keep[-1] + 1, len(points) - 1)
     return i, j, cum[i], cum[j]
+
+
+def meaning():
+    """The meaning line of the service shapes file. Cambridge's text is kept as published."""
+    text = ("GTFS service shapes in use on service_date, clipped to the City boundary plus margin_ft, with "
+            "the stations on them. A shape is a drawing aid, not a surveyed track centerline. ")
+    if CITY.town is None:
+        return text + ("The Red Line runs underground through Cambridge; data/rail-depth.json estimates where and "
+                       "how deep. No trips or times are kept.")
+    return text + ("rail-depth.json in the same folder gives the MassGIS grade along each rapid transit shape. "
+                   "Approximate alignment: drawn from the schedule feed, not surveyed. No trips or times are kept.")
+
+
+PUBLISHER = "Massachusetts Bay Transportation Authority (MBTA)"
+APPROXIMATE = "approximate: GTFS shapes are drawing aids, not surveyed track or lane centerlines"
+
+
+def feed_labels():
+    """Publisher and precision labels on the feed entry. Cambridge's files predate them and stay as published."""
+    return {} if CITY.town is None else {"publisher": PUBLISHER, "alignment": APPROXIMATE}
 
 
 def build(path, boundary, day=None, checked=None):
@@ -274,12 +320,9 @@ def build(path, boundary, day=None, checked=None):
                  "order": ["east", "north"], "precision_ft": 0.1},
         "feed": {"url": "https://cdn.mbta.com/MBTA_GTFS.zip", "feed_id": info["feed_id"],
                  "feed_version": info["feed_version"], "start": feed_date(info["feed_start_date"]),
-                 "end": feed_date(info["feed_end_date"]), "sha256": digest},
+                 "end": feed_date(info["feed_end_date"]), "sha256": digest, **feed_labels()},
         "boundary": boundary_record(boundary_digest, margin_ft=MARGIN_FT),
-        "meaning": ("GTFS service shapes in use on service_date, clipped to the City boundary plus margin_ft, with "
-                    "the stations on them. A shape is a drawing aid, not a surveyed track centerline. The Red Line "
-                    "runs underground through Cambridge; data/rail-depth.json estimates where and how deep. No trips "
-                    "or times are kept."),
+        "meaning": meaning(),
         "routes": [{"id": r, "name": routes[r]["route_long_name"], "color": "#" + routes[r]["route_color"],
                     "type": int(routes[r]["route_type"])} for r in route_order],
         "shapes": shapes,

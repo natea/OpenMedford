@@ -8,7 +8,7 @@ Medford has no City-published parcel, footprint or street layer under a stated l
 Cambridge sections (parcels, footprints, streets, street_publisher, atlas) are left out. A command
 that needs one of them stops and says so. The Medford build reads the town section instead.
 """
-from cities import Archive, CityStructures, Grid, Layer, Profile, Town
+from cities import Archive, Boundary, CityStructures, Grid, Layer, Profile, Town, Transit
 
 S3 = "https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.gov/shapefiles/"
 L3 = S3 + "l3parcels/L3_SHP_M176_MEDFORD.zip"
@@ -84,6 +84,19 @@ PROFILE = Profile(
             terms="No license stated. Reuse terms unconfirmed. Owner decision 2026-12-27 to use it as a separate layer set.",
             out="data/medford/city",
             min_share=0.5,
+        ),
+    ),
+    # Transit (task 4.3). Read by layers/shapes.py, bus.py, mbta.py, underground.py and boundary.py.
+    # Values checked against the pinned MBTA feed (Winter 2027 version D) in docs/medford/audit/transit-terrain.md.
+    # Green Line B and C reach Medford/Tufts only on atypical early morning patterns, so they are left out.
+    # The boundary has no git commit: layers/boundary.py cuts it from the town boundary archive above.
+    transit=Transit(
+        municipality="Medford",
+        rail_routes=("Green-E", "Orange", "CR-Lowell"),
+        boundary=Boundary(
+            url=TOWNS, commit="", commit_date="",
+            publisher="MassGIS (Bureau of Geographic Information)",
+            license="Not stated in the package. Metadata use limit: a cartographic product, not a legal boundary",
         ),
     ),
 )
