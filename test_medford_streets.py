@@ -215,5 +215,19 @@ class CityStreetscape(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+class StreetMapPage(unittest.TestCase):
+    def test_page_files_exist_and_attribution_is_visible(self):
+        html = (PAGE / "index.html").read_text()
+        self.assertIn("(c) OpenStreetMap contributors</a>, ODbL", html)
+        self.assertIn("City of Medford GIS: reuse terms unconfirmed", html)
+        for name in ("streets.js", "model.mjs", "streets.css", "README.md"):
+            self.assertTrue((PAGE / name).is_file(), name)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node")
+    def test_node_suite(self):
+        r = subprocess.run(["node", "--test", "medford/streets/model.test.mjs"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+
+
 if __name__ == "__main__":
     unittest.main()
