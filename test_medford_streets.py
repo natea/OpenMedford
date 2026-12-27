@@ -130,5 +130,38 @@ class SidewalkCoverage(unittest.TestCase):
                     run += L
 
 
+class ParksComparison(unittest.TestCase):
+    DOC = ROOT / "docs" / "medford" / "parks.md"
+
+    def rows(self):
+        out = {}
+        for line in self.DOC.read_text().splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) == 7 and cells[2] in ("matched", "renamed", "missing"):
+                out[cells[0]] = cells[2]
+        return out
+
+    def test_every_city_park_is_marked_matched_renamed_or_missing(self):
+        rows = self.rows()
+        self.assertEqual(len(rows), 23)
+        text = self.DOC.read_text()
+        for status in ("matched", "renamed", "missing"):
+            n = sum(v == status for v in rows.values())
+            self.assertIn(f"| {status.capitalize() if status != 'missing' else 'Missing from OpenStreetMap'} | {n} |", text)
+
+    @unittest.skipUnless(SNAP.is_file() and RAW.is_file(), "needs the City snapshot and the raw extract")
+    def test_names_equal_the_city_layer_and_rebuild_is_stable(self):
+        from medford_streets import parks
+        _, total, unnamed, city = parks.city_parks()
+        self.assertEqual(set(city), set(self.rows()))
+        before = self.DOC.read_bytes()
+        parks.build()
+        self.assertEqual(self.DOC.read_bytes(), before)
+
+    def test_page_says_the_24_park_list_is_not_held(self):
+        self.assertIn("24 passive and active parks", self.DOC.read_text())
+        self.assertIn("not held", self.DOC.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
