@@ -83,7 +83,23 @@ export function createLife(ctx) {
     const layers = data.layers;
     const g = driveGraph(layers["osm:streets"] || []);
     // Furniture keeps clear of the line Walk follows (data.nav), so the walker never passes through a post.
-    const clear = (x, y) => !data.nav || !data.nav.nearest(x, y, {maxDist: 4});
+    // [integration r4] Nor does a signal post, lamp or fitting stand in a painted crossing (ground's full-width
+    // crosswalks, out to a foot past each kerb end and a foot and a half either side of the paint).
+    const xings = (data.streets && data.streets.crossings) || [], xcell = new Map();
+    for (const r of xings) {
+      const reach = r.half + 10;
+      for (let i = Math.floor((r.x - reach) / 1000); i <= Math.floor((r.x + reach) / 1000); i++)
+        for (let j = Math.floor((r.y - reach) / 1000); j <= Math.floor((r.y + reach) / 1000); j++) {
+          const k = i + "," + j;
+          if (!xcell.has(k)) xcell.set(k, []);
+          xcell.get(k).push(r);
+        }
+    }
+    const inCrossing = (x, y) => (xcell.get(Math.floor(x / 100) + "," + Math.floor(y / 100)) || []).some(r => {
+      const dx = x * 10 - r.x, dy = y * 10 - r.y;
+      return Math.abs(dx * r.ux + dy * r.uy) < r.half + 10 && Math.abs(-dx * r.uy + dy * r.ux) < r.wide;
+    });
+    const clear = (x, y) => (!data.nav || !data.nav.nearest(x, y, {maxDist: 4})) && !inCrossing(x, y);
     const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
     const signals = signalPlan(g, (layers["osm:signals"] || []).filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10]), {clear, walks});
     const drives = layers["city:driveways"] ? drivewayIndex(layers["city:driveways"]) : null;

@@ -918,3 +918,25 @@ test("stop bars only at mapped signals; bike lanes only from cycleway tags; driv
   assert.equal(a.slopes.length, 1);
   assert.ok(Math.min(...a.polys[0][0].filter((v, i) => i % 2 === 1)) >= 129 && Math.max(...a.slopes[0].d) <= 30);
 });
+
+// --- integration r4: a City tree on the verge keeps the fitted carriageway off its trunk ---
+test("a fitted road stops short of a City tree between its default edge and the kerb, never narrower than the default", () => {
+  // Default 24 ft (half 120 tenths); kerbs 20 ft out each side, so the fit reaches 200 + 6.
+  const walks = [[[0, 200, 1000, 200, 1000, 300, 0, 300]], [[0, -300, 1000, -300, 1000, -200, 0, -200]]];
+  const g = edgeGrid(walks);
+  const edgeAt = (quads, x, sign) => Math.max(...quads.filter(q => q[0].length === 8).flatMap(q => {
+    const r = q[0], out = [];
+    for (let k = 0; k < 8; k += 2) if (Math.abs(r[k] - x) <= 150 && Math.sign(r[k + 1]) === sign) out.push(Math.abs(r[k + 1]));
+    return out;
+  }));
+  const plain = fitRoad([0, 0, 1000, 0], 24, g);
+  assert.ok(edgeAt(plain, 500, 1) >= 200, "the fit reaches the kerb");
+  // A trunk 16 ft out on the north side: that side stops 2.5 ft short of it; the south side still reaches its kerb.
+  const trees = () => [[500, 160]];
+  const fit = fitRoad([0, 0, 1000, 0], 24, g, trees);
+  assert.ok(edgeAt(fit, 500, 1) <= 135, "pulled in short of the trunk");
+  assert.ok(edgeAt(fit, 500, -1) >= 200, "the other side is unchanged");
+  // A trunk inside the default half width is left where it is; the road keeps its default width.
+  const inside = fitRoad([0, 0, 1000, 0], 24, g, () => [[500, 100]]);
+  assert.equal(edgeAt(inside, 500, 1), edgeAt(plain, 500, 1));
+});

@@ -278,7 +278,7 @@ export function edgeGrid(polys, cell = 300) {
  * fitted value along the same side within 60 ft, else the default. One quad a sample step; the line's
  * ends get an octagon so junctions close.
  */
-export function fitRoad(line, w, edges) {
+export function fitRoad(line, w, edges, trees = null) {
   const h = w * 5, lo = h * 0.45, hi = h + 120, step = 150;
   const pts = [];
   for (let k = 0; k < line.length; k += 2) {
@@ -320,6 +320,20 @@ export function fitRoad(line, w, edges) {
     return out.map((v, i) => [out[Math.max(0, i - 1)], v, out[Math.min(out.length - 1, i + 1)]].sort((p, q) => p - q)[1]);
   };
   const L = fill(left), R = fill(right);
+  // [integration r4] A City tree is a record of where a trunk stands. Where one stands between the default
+  // half width and the fitted edge (the fit reaching over a grass verge to the City sidewalk), that side
+  // is pulled in to 2.5 ft short of the trunk, never narrower than the default, so the tree stands on the
+  // verge (the lawn shows there) instead of on drawn asphalt. Samples within 15 ft along of the trunk.
+  if (trees)
+    for (let i = 0; i < pts.length; i++) {
+      const [nx, ny] = norms[i], tx = ny, ty = -nx, [px, py] = pts[i];
+      for (const [x, y] of trees(px, py, Math.max(L[i], R[i]) + 160)) {
+        const dx = x - px, dy = y - py;
+        if (Math.abs(dx * tx + dy * ty) > 150) continue;
+        const off = dx * nx + dy * ny, side = off > 0 ? L : R, d = Math.abs(off);
+        if (d > h && d < side[i] + 10) side[i] = Math.max(h, Math.min(side[i], d - 25));
+      }
+    }
   const quads = [];
   const at = (i, side) => {
     const [nx, ny] = norms[i], d = side > 0 ? L[i] : -R[i];
@@ -834,6 +848,23 @@ export function streetSection(layers, trees = []) {
   const walkGrid = () => (city ? (grid ??= edgeGrid(walks)) : null);
   const roadLines = streets.flatMap(f => lines(f.g).map(line => ({line, w: roadWidth(f.tags)})));
   const roads = roadLines.flatMap(r => widen(r.line, r.w));
+  // [integration r4] City trees (tenths of a foot) by 30 ft cell, for the fitted carriageway to stand clear of.
+  let treeCells;
+  const treesNear = (x, y, r) => {
+    if (!treeCells) {
+      treeCells = new Map();
+      for (const t of trees) {
+        if (t.kind !== "tree") continue;
+        const tx = Math.round(t.x * 10), ty = Math.round(t.y * 10), k = cellKey(Math.floor(tx / 300), Math.floor(ty / 300));
+        if (!treeCells.has(k)) treeCells.set(k, []);
+        treeCells.get(k).push([tx, ty]);
+      }
+    }
+    const out = [];
+    for (let i = Math.floor((x - r) / 300); i <= Math.floor((x + r) / 300); i++)
+      for (let j = Math.floor((y - r) / 300); j <= Math.floor((y + r) / 300); j++) for (const p of treeCells.get(cellKey(i, j)) || []) out.push(p);
+    return out;
+  };
   // Fitting every street to its kerbs takes most of a second, so it is done for a block at a time.
   const fitted = new Map();
   const fitRoads = (x, y, r) => {
@@ -842,7 +873,7 @@ export function streetSection(layers, trees = []) {
       if (!rl.box) rl.box = bounds(rl.line);
       const [l, s, e, n] = rl.box, a = x * 10, c = y * 10, d = r * 10;
       if (l > a + d || e < a - d || s > c + d || n < c - d) continue;
-      if (!fitted.has(rl)) fitted.set(rl, fitRoad(rl.line, rl.w, walkGrid()));
+      if (!fitted.has(rl)) fitted.set(rl, fitRoad(rl.line, rl.w, walkGrid(), treesNear));
       for (const q of fitted.get(rl)) out.push(q);
     }
     return out;
@@ -874,7 +905,7 @@ export function streetSection(layers, trees = []) {
     const lane = out.lanes; // [ground r3]
     const extra = [...osm.polys, ...bars];
     return (paint = {polys: [...own.polys, ...extra, ...lane.polys], paint: [...own.paint, ...extra.map(() => 0), ...lane.paint],
-      pads: [...own.pads, ...osm.pads, ...bars], lanes: lane.polys.length, stopBars: bars.length});
+      pads: [...own.pads, ...osm.pads, ...bars], lanes: lane.polys.length, stopBars: bars.length, crossings: osm.rects});
   };
   // Driveway aprons carry the walk across City driveways; their end edges get no kerb.
   let apr;
@@ -929,6 +960,9 @@ export function streetSection(layers, trees = []) {
   lazy(out, "paintPads", () => painted().pads);
   lazy(out, "lanes", () => lanePaint(get("osm:streets"), get("city:asphalt-paint"), get("osm:crossings")));
   lazy(out, "stopBars", () => painted().stopBars); // [ground r4] count of illustrated stop bars
+  // [integration r4] The painted full-width crossings ({x, y, ux, uy, half, wide} in tenths of a foot, `ux, uy`
+  // along the crossing), so street furniture can keep its posts out of them.
+  lazy(out, "crossings", () => painted().crossings);
   lazy(out, "laneMarks", () => painted().lanes); // the last laneMarks markings are OpenStreetMap lane paint
   lazy(out, "wells", pits);
   let kerbOwners = [];
