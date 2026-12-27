@@ -13,3 +13,4 @@ answer.json
 proposal.md
 *.local.*
 !/verify/buildings.json
+!/openspec/**/proposal.md
