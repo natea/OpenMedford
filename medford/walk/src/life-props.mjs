@@ -125,22 +125,45 @@ export function vertexLambert(THREE) {
 }
 
 /**
- * Lamps of one tile: an instanced mesh for each kind and sagging wires between neighbouring utility
- * poles along the same street. `ground(x, y)` is the drawn surface height.
+ * Lamps of one tile: an instanced mesh for each kind, sagging wires from each utility pole to the next
+ * along its side of the street, and, lit at dusk, a glow on each lamp head with a pool of light under
+ * it. `ground(x, y)` is the drawn surface height; `around(x0, y0, x1, y1)` lists the lamps of the
+ * neighbouring tiles too, so wires run on across tile edges. A wooden pole with no neighbour to wire to
+ * is drawn as a steel lamp standard: a pole with a crossarm and no wires looks unfinished.
  */
-export function lampMeshes(THREE, lamps, ground, phone = false) {
+export function lampMeshes(THREE, lamps, ground, phone = false, around = null) {
   if (!lamps.length) return null;
   const group = new THREE.Group();
   group.name = "street lamps";
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+  // The next pole along: ahead along the kerb (t = (-v, u)), on the same side, 30 to 160 ft on.
+  const poles = (around ? around(Math.min(...lamps.map(l => l.x)) - 170, Math.min(...lamps.map(l => l.y)) - 170,
+    Math.max(...lamps.map(l => l.x)) + 170, Math.max(...lamps.map(l => l.y)) + 170) : lamps).filter(l => l.kind === "utility");
+  const next = (a, sign) => {
+    let best = null, bd = Infinity;
+    for (const b of poles) {
+      if (b === a || b.u * a.u + b.v * a.v < 0.7) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, fwd = sign * (dx * -a.v + dy * a.u), lat = Math.abs(dx * a.u + dy * a.v);
+      if (fwd >= 30 && fwd <= 160 && lat < 14 && fwd < bd) {
+        bd = fwd;
+        best = b;
+      }
+    }
+    return best;
+  };
+  const kindOf = l => (l.kind === "utility" && !next(l, 1) && !next(l, -1) ? "davit" : l.kind);
+  const kinds = lamps.map(kindOf);
+  const heads = [];
   for (const kind of ["davit", "utility"]) {
-    const list = lamps.filter(l => l.kind === kind);
+    const list = lamps.filter((l, i) => kinds[i] === kind);
     if (!list.length) continue;
     const model = lampGeometry(THREE, kind, !phone);
     const mesh = new THREE.InstancedMesh(model.geometry.clone(), vertexLambert(THREE), list.length);
     list.forEach((l, i) => {
+      const z = ground(l.x, l.y) + 0.25;
       q.setFromAxisAngle(up, Math.atan2(l.v, l.u));
-      mesh.setMatrixAt(i, m.compose(p.set(l.x, ground(l.x, l.y) + 0.25, -l.y), q, one));
+      mesh.setMatrixAt(i, m.compose(p.set(l.x, z, -l.y), q, one));
+      heads.push([l.x + l.u * model.head[0], l.y + l.v * model.head[0], z + model.head[1]]);
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -148,30 +171,24 @@ export function lampMeshes(THREE, lamps, ground, phone = false) {
     mesh.computeBoundingSphere();
     group.add(mesh);
     if (kind !== "utility") continue;
-    // Wires: the primary on the crossarm and the lower telecom cable, between consecutive poles.
+    // Wires: the primary on the crossarm and the lower telecom cable, from each pole to the next.
     const pos = [];
-    const byEdge = new Map();
-    for (const l of list) {
-      if (!byEdge.has(l.edge)) byEdge.set(l.edge, []);
-      byEdge.get(l.edge).push(l);
-    }
-    for (const run of byEdge.values())
-      for (let k = 1; k < run.length; k++) {
-        const a = run[k - 1], b = run[k], span = Math.hypot(b.x - a.x, b.y - a.y);
-        if (span > 160) continue;
-        const za = ground(a.x, a.y) + 0.25, zb = ground(b.x, b.y) + 0.25;
-        // Three conductors on the crossarm and the lower telecom cable, offset across the street.
-        for (const [h, across, sag] of [[31.2, 3.6, 1.6], [31.2, -3.6, 1.6], [31.2, 0, 1.4], [22.3, -0.6, 2.2]]) {
-          const pts = [];
-          for (let i = 0; i <= 6; i++) {
-            const t = i / 6;
-            const x = a.x + (b.x - a.x) * t + (a.u + (b.u - a.u) * t) * across;
-            const y = a.y + (b.y - a.y) * t + (a.v + (b.v - a.v) * t) * across;
-            pts.push([x, za + (zb - za) * t + h - sag * 4 * t * (1 - t), y]);
-          }
-          for (let i = 1; i < pts.length; i++) pos.push(pts[i - 1][0], pts[i - 1][1], -pts[i - 1][2], pts[i][0], pts[i][1], -pts[i][2]);
+    for (const a of list) {
+      const b = next(a, 1);
+      if (!b) continue;
+      const za = ground(a.x, a.y) + 0.25, zb = ground(b.x, b.y) + 0.25;
+      // Three conductors on the crossarm and the lower telecom cable, offset across the street.
+      for (const [h, across, sag] of [[31.2, 3.6, 1.6], [31.2, -3.6, 1.6], [31.2, 0, 1.4], [22.3, -0.6, 2.2]]) {
+        const pts = [];
+        for (let i = 0; i <= 6; i++) {
+          const t = i / 6;
+          const x = a.x + (b.x - a.x) * t + (a.u + (b.u - a.u) * t) * across;
+          const y = a.y + (b.y - a.y) * t + (a.v + (b.v - a.v) * t) * across;
+          pts.push([x, za + (zb - za) * t + h - sag * 4 * t * (1 - t), y]);
         }
+        for (let i = 1; i < pts.length; i++) pos.push(pts[i - 1][0], pts[i - 1][1], -pts[i - 1][2], pts[i][0], pts[i][1], -pts[i][2]);
       }
+    }
     if (pos.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -180,6 +197,26 @@ export function lampMeshes(THREE, lamps, ground, phone = false) {
       group.add(wires);
     }
   }
+  // Lit at dusk: a glow on the lens and a pool of warm light on the ground under it.
+  const gp = new THREE.BufferGeometry(), at = [], col = [];
+  for (const [x, y, z] of heads) {
+    at.push(x, z - 0.35, -y);
+    col.push(1, 0.82, 0.55);
+  }
+  gp.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  gp.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const glow = new THREE.Points(gp, nightMaterial(glowMaterial(THREE, 5.5)));
+  glow.name = "lamp glow";
+  glow.frustumCulled = false;
+  group.add(glow);
+  const disc = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const pools = new THREE.InstancedMesh(disc, poolMaterial(THREE), heads.length);
+  const R = 30, scale = new THREE.Vector3(2 * R, 1, 2 * R), flat = new THREE.Quaternion();
+  heads.forEach(([x, y], i) => pools.setMatrixAt(i, m.compose(p.set(x, ground(x, y) + 0.5, -y), flat, scale)));
+  pools.name = "lamp light pools";
+  pools.computeBoundingSphere();
+  pools.renderOrder = 2;
+  group.add(pools);
   return label(group, LIFE_ILLUSTRATIONS.lamps);
 }
 
@@ -197,29 +234,171 @@ export function signalMeshes(THREE, s, ground, phone = false) {
   drawFurniture(group, objects, s.x, s.y, {solid: {mat: solid(THREE)}}, {avenue: true, mobile: phone, main: "green"});
   group.position.y = base + 0.2;
   let lenses = null;
+  const blades = [];
   group.children.forEach(c => {
     c.name = c.name.replace(/^Mass Ave /, "Medford signal ");
     if (c.name.endsWith("lenses")) lenses = c;
+    if (c.name === "Illustrative street name") blades.push(c);
     if (c.material === solidMat) c.material = solid(THREE);
   });
+  // A blade is lettered on both faces: the shared furniture letters only the face toward its approach,
+  // which leaves a blank slab to traffic the other way.
+  for (const b of blades) {
+    const back = b.clone();
+    back.rotation.y += Math.PI;
+    back.position.x -= Math.sin(b.rotation.y) * 0.14;
+    back.position.z -= Math.cos(b.rotation.y) * 0.14;
+    group.add(back);
+  }
   // Each approach adds six lenses in order: three on the mast arm head, three on the post head.
   const groups = [];
   s.approaches.forEach(a => {
     for (let i = 0; i < 6; i++) groups.push([a.group, i % 3]);
   });
+  // A soft glow on each lit lens and pedestrian display, seen only from in front of it, so a head
+  // reads as lit from down the block. Additive points: a dark one adds nothing.
+  const glowAt = [], glowDir = [];
+  if (lenses && lenses.count === groups.length) {
+    const m = new THREE.Matrix4(), p = new THREE.Vector3();
+    for (let k = 0; k < lenses.count; k++) {
+      lenses.getMatrixAt(k, m);
+      p.setFromMatrixPosition(m);
+      const d = s.approaches[Math.floor(k / 6)].d;
+      glowAt.push(p.x + d[0] * 0.5, p.y, p.z - d[1] * 0.5);
+      glowDir.push(d);
+    }
+  }
+  const walkAt = glowAt.length / 3;
+  for (const a of s.approaches) {
+    glowAt.push(a.post[0] + a.d[0] * 1.1, 7.6, -(a.post[1] + a.d[1] * 1.1));
+    glowDir.push(a.d);
+  }
+  let glow = null;
+  if (glowAt.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(glowAt), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(glowAt.length), 3));
+    glow = new THREE.Points(g, glowMaterial(THREE, phone ? 3 : 2.4));
+    glow.name = "signal glow";
+    glow.frustumCulled = false;
+    group.add(glow);
+  }
   const offset = (s.x * 7.3 + s.y * 3.1) % 56;
   let last = "";
   const color = new THREE.Color();
-  function set(t) {
+  // set(t, x, y): light the heads for time t seconds, as seen from (x, y) in feet.
+  function set(t, x = s.x, y = s.y) {
     if (!lenses || lenses.count !== groups.length) return;
-    const key = signalPhase(0, t, offset) + signalPhase(1, t, offset);
+    const p0 = signalPhase(0, t, offset), p1 = signalPhase(1, t, offset);
+    const front = s.approaches.map(a => ((x - a.post[0]) * a.d[0] + (y - a.post[1]) * a.d[1] > 0 ? 1 : 0)).join("");
+    const key = p0 + p1 + front;
     if (key === last) return;
     last = key;
-    groups.forEach(([g, i], k) => lenses.setColorAt(k, color.set(ASPECT[i] === signalPhase(g, t, offset) ? LUMINOUS[i] : DIM[i])));
+    const col = glow && glow.geometry.attributes.color;
+    groups.forEach(([g, i], k) => {
+      const on = ASPECT[i] === signalPhase(g, t, offset);
+      lenses.setColorAt(k, color.set(on ? LUMINOUS[i] : DIM[i]));
+      if (col) {
+        if (on && front[Math.floor(k / 6)] === "1") color.set(LUMINOUS[i]).multiplyScalar(0.9);
+        else color.setRGB(0, 0, 0);
+        col.setXYZ(k, color.r, color.g, color.b);
+      }
+    });
     lenses.instanceColor.needsUpdate = true;
+    if (col) {
+      // Walk (white) while the street the crossing runs beside has green, the hand (orange) otherwise.
+      s.approaches.forEach((a, k) => {
+        if (front[k] !== "1") color.setRGB(0, 0, 0);
+        else if (signalPhase(a.group, t, offset) === "green") color.setHex(0xfff3d6).multiplyScalar(0.75);
+        else color.setHex(0xff6a1a).multiplyScalar(0.8);
+        col.setXYZ(walkAt + k, color.r, color.g, color.b);
+      });
+      col.needsUpdate = true;
+    }
   }
   set(0);
   return {group: label(group, LIFE_ILLUSTRATIONS.signals), set, offset};
+}
+
+let glowTex = null;
+const glowMats = new Map();
+/** Additive point materials for glows (signals, lamps, vehicle lights): a soft round spot `size` ft across. */
+function glowMaterial(THREE, size) {
+  if (!glowTex) {
+    const n = 64, data = new Uint8Array(n * n * 4);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const r = Math.hypot(i - n / 2 + 0.5, j - n / 2 + 0.5) / (n / 2);
+        const v = Math.max(0, 1 - r);
+        const a = Math.round(255 * Math.min(1, v * v * 1.6 + (r < 0.25 ? 0.6 : 0)));
+        data.set([a, a, a, 255], (j * n + i) * 4);
+      }
+    glowTex = new THREE.DataTexture(data, n, n);
+    glowTex.needsUpdate = true;
+  }
+  if (!glowMats.has(size)) {
+    const m = new THREE.PointsMaterial({size, map: glowTex, vertexColors: true, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false});
+    m.userData.shared = true;
+    glowMats.set(size, m);
+  }
+  return glowMats.get(size);
+}
+
+// Dusk and night (the Light menu's blue hour): lamps light, with a pool of light under each, and
+// vehicles show head and tail lights. One switch for the shared materials.
+const nightMats = [];
+let night = false;
+export function setNight(on) {
+  night = !!on;
+  for (const m of nightMats) m.visible = night;
+}
+function nightMaterial(m) {
+  if (!nightMats.includes(m)) nightMats.push(m);
+  m.visible = night;
+  return m;
+}
+
+let poolMat = null;
+/** The light pool under a lamp: a warm additive disc on the ground, brightest under the head. */
+function poolMaterial(THREE) {
+  if (poolMat) return poolMat;
+  const n = 64, data = new Uint8Array(n * n * 4);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const r = Math.hypot(i - n / 2 + 0.5, j - n / 2 + 0.5) / (n / 2);
+      const v = Math.max(0, 1 - r * r);
+      const a = Math.round(255 * v * v);
+      data.set([a, a, a, 255], (j * n + i) * 4);
+    }
+  const tex = new THREE.DataTexture(data, n, n);
+  tex.needsUpdate = true;
+  poolMat = new THREE.MeshBasicMaterial({map: tex, color: 0xa27b45, transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
+  poolMat.userData.shared = true;
+  return nightMaterial(poolMat);
+}
+
+/**
+ * Head and tail lights for a vehicle actor (front toward local -z): a Points child, lit at dusk only.
+ * `len` and `width` in feet.
+ */
+export function vehicleLights(THREE, len, width, height = 2.4) {
+  const half = len / 2 - 0.2, side = width / 2 - 0.7;
+  const pos = [], col = [];
+  for (const x of [-side, side]) {
+    pos.push(x, height, -half);
+    col.push(0.95, 0.9, 0.75);
+    pos.push(x, height + 0.4, half);
+    col.push(0.9, 0.08, 0.04);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const p = new THREE.Points(g, nightMaterial(glowMaterial(THREE, 1.9)));
+  p.name = "vehicle lights";
+  p.frustumCulled = false;
+  return p;
 }
 
 /** A canvas atlas of street-name labels: {texture, uv(name) -> [u0, v0, u1, v1]}. */
@@ -364,6 +543,7 @@ export function fittingMeshes(THREE, items, ground, phone = false, what = LIFE_I
   if (!items.length) return null;
   const group = new THREE.Group();
   group.name = "street fittings";
+  group.userData.centres = items.map(it => [it.x, it.y]);
   const own = items.filter(it => OWN.has(it.kind));
   if (own.length) group.add(kerbsideMesh(THREE, own, ground));
   items = items.filter(it => !OWN.has(it.kind));
@@ -436,8 +616,10 @@ const BOXES = [0xb3262a, 0x1f5fa8, 0x2f7d4a, 0xe0b52b, 0xe8e6df, 0x3b3f44];
 
 /** One vertex-coloured mesh for the meters, newspaper boxes and sign posts of a tile. */
 function kerbsideMesh(THREE, items, ground) {
-  const parts = [];
+  const parts = [], ranges = [];
+  let at = 0;
   for (const it of items) {
+    const from = parts.length;
     const {x, y} = it, z = ground(x, y) + 0.38, X = x, Z = -y;
     const ry = Math.atan2(it.v ?? 0, it.u ?? 1); // local +x toward the walk, away from the street
     if (it.kind === "meter") {
@@ -458,11 +640,112 @@ function kerbsideMesh(THREE, items, ground) {
       parts.push(block(THREE, [X, z + 7.2, Z], [1.05, 1.6, 0.05], 0xf4f3ee, ry));
       for (const d of [1, -1]) parts.push(block(THREE, [X + nx * d, z + 7.55, Z + nz * d], [0.8, 0.5, 0.02], 0xb3262a, ry));
     }
+    // Each item's vertex range, so one can be hidden when the walker stands in it.
+    const count = parts.slice(from).reduce((n, g) => n + g.attributes.position.count, 0);
+    ranges.push([x, y, at, count]);
+    at += count;
   }
   const mesh = new THREE.Mesh(mergeGeometries(THREE, parts), vertexLambert(THREE));
+  mesh.userData.ranges = ranges;
   mesh.name = "kerbside meters, newspaper boxes and sign posts";
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
+}
+
+/**
+ * Hides the street fittings the walker stands in or against: a bench, bin or newspaper box seen from
+ * inside fills the view with a flat slab. register(key, group) indexes the instanced and merged pieces
+ * of a group; update(x, y) hides those within `r` ft of (x, y) and shows them again once the walker is
+ * past; drop(key) forgets a group that is gone.
+ */
+export function createHider(THREE, r = 4.5) {
+  const cell = 20, cells = new Map(), byKey = new Map(), hidden = new Set();
+  const m = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), p = new THREE.Vector3();
+  const cellKey = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
+  function add(key, rec) {
+    const k = cellKey(rec.x, rec.y);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(rec);
+    byKey.get(key).push(rec);
+  }
+  function show(rec, on) {
+    if (rec.n !== undefined) {
+      rec.mesh.setMatrixAt(rec.n, on ? rec.matrix : zero);
+      rec.mesh.instanceMatrix.needsUpdate = true;
+    } else {
+      const pos = rec.mesh.geometry.attributes.position;
+      if (!rec.saved) rec.saved = pos.array.slice(rec.start * 3, (rec.start + rec.count) * 3);
+      if (on) pos.array.set(rec.saved, rec.start * 3);
+      else pos.array.fill(0, rec.start * 3, (rec.start + rec.count) * 3);
+      pos.needsUpdate = true;
+    }
+  }
+  function drop(key) {
+    const list = byKey.get(key);
+    if (!list) return;
+    const gone = new Set(list);
+    for (const rec of list) hidden.delete(rec);
+    for (const [k, recs] of cells) {
+      const keep = recs.filter(rec => !gone.has(rec));
+      if (keep.length) cells.set(k, keep);
+      else cells.delete(k);
+    }
+    byKey.delete(key);
+  }
+  return {
+    register(key, group) {
+      if (!group) return;
+      drop(key);
+      byKey.set(key, []);
+      // A piece belongs to the fitting whose centre is nearest it, so a bench goes as one.
+      const centres = new Map();
+      group.traverse(o => {
+        for (const c of o.userData.centres || []) {
+          const k = Math.floor(c[0] / 8) + "," + Math.floor(c[1] / 8);
+          if (!centres.has(k)) centres.set(k, []);
+          centres.get(k).push(c);
+        }
+      });
+      const owner = (x, y) => {
+        let best = [x, y], bd = 7;
+        const i0 = Math.floor(x / 8), j0 = Math.floor(y / 8);
+        for (let i = i0 - 1; i <= i0 + 1; i++)
+          for (let j = j0 - 1; j <= j0 + 1; j++)
+            for (const c of centres.get(i + "," + j) || []) {
+              const d = Math.abs(c[0] - x) + Math.abs(c[1] - y);
+              if (d < bd) {
+                bd = d;
+                best = c;
+              }
+            }
+        return best;
+      };
+      group.traverse(o => {
+        if (o.isInstancedMesh) {
+          for (let n = 0; n < o.count; n++) {
+            o.getMatrixAt(n, m);
+            p.setFromMatrixPosition(m);
+            const [x, y] = owner(p.x, -p.z);
+            add(key, {mesh: o, n, matrix: m.clone(), x, y});
+          }
+        } else if (o.userData.ranges) {
+          for (const [x, y, start, count] of o.userData.ranges) add(key, {mesh: o, start, count, x, y});
+        }
+      });
+    },
+    drop,
+    update(x, y) {
+      const now = new Set();
+      for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++)
+        for (let j = Math.floor((y - r) / cell); j <= Math.floor((y + r) / cell); j++)
+          for (const rec of cells.get(i + "," + j) || []) if (Math.hypot(rec.x - x, rec.y - y) < (hidden.has(rec) ? r + 0.8 : r)) now.add(rec);
+      for (const rec of hidden) if (!now.has(rec)) show(rec, true);
+      for (const rec of now) if (!hidden.has(rec)) show(rec, false);
+      hidden.clear();
+      for (const rec of now) hidden.add(rec);
+      return now.size;
+    },
+  };
 }
 
 export {label};

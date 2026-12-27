@@ -778,6 +778,43 @@ test("street life: rail track under the MBTA lines, and every piece of it labell
   for (const n of ["track ballast", "rails", "ties"]) assert.ok(names.has(n), n);
   assert.ok(TRACK.railTop > TRACK.tie && TRACK.tie > TRACK.ballast, "rails on ties on ballast");
 });
+test("street life r4: mast arms stop over their lanes; cars in the City's painted stalls; fittings the walker stands in hide",
+  {skip: !THREE && "three is not installed"}, async () => {
+    const {driveGraph, signalPlan, stallPlan, polygonIndex} = lifeStreets;
+    const layers = lifeLayers();
+    const g = driveGraph(layers["osm:streets"]);
+    const walks = layers["city:sidewalks"] ? polygonIndex(layers["city:sidewalks"]) : null;
+    const points = layers["osm:signals"].filter(f => f.kind === "point").map(f => [f.g[0] / 10, f.g[1] / 10]);
+    for (const s of signalPlan(g, points, {walks}))
+      for (const a of s.approaches) assert.ok(Math.hypot(a.head[0] - a.post[0], a.head[1] - a.post[1]) <= 34.5, "a mast arm no longer than a real one");
+    // High Street in Medford Square: the City paints parking stalls on its north side.
+    const ticks = [];
+    for (const f of layers["city:asphalt-paint"] || [])
+      if (f.p && f.p.Type === "ROAD") for (const l of f.g) if (l.length === 4) ticks.push(l.map(v => v / 10));
+    if (ticks.length) {
+      const stalls = stallPlan(g, ticks);
+      assert.ok(stalls.length > 30, `${stalls.length} painted stalls with a car`);
+      assert.ok(stalls.some(c => Math.hypot(c.x + 1590, c.y + 246) < 25), "a car in a High Street stall");
+      for (const c of stalls) assert.ok(!stalls.some(o => o !== c && Math.hypot(o.x - c.x, o.y - c.y) < 6), "one car a stall");
+    }
+    const {createHider} = await import("./src/life-props.mjs");
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 2);
+    mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 1, 0));
+    mesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(50, 1, 0));
+    const group = new THREE.Group().add(mesh);
+    const hider = createHider(THREE);
+    hider.register("t", group);
+    const scaleOf = n => new THREE.Vector3().setFromMatrixScale(mesh.instanceMatrix.array.length && (() => {
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(n, m);
+      return m;
+    })()).x;
+    assert.equal(hider.update(1, 0), 1, "the fitting the walker stands in is hidden");
+    assert.equal(scaleOf(0), 0);
+    assert.equal(scaleOf(1), 1, "others stay");
+    assert.equal(hider.update(30, 0), 0);
+    assert.equal(scaleOf(0), 1, "shown again once the walker moves on");
+  });
 // --- end street life ---
 
 // --- integration r1: one building slice a frame, shared by the ground, the relief and the trees ---

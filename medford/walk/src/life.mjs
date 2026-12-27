@@ -16,8 +16,8 @@ import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
-  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan} from "./life-streets.mjs";
-import {TRACK, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, signalMeshes, stopMeshes, trackMeshes, vertexLambert} from "./life-props.mjs";
+  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
+import {TRACK, createHider, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
 // Fleet dimensions follow viewer/walk-trains.js (Railwayback fleet records); the Orange Line cars are
@@ -49,6 +49,15 @@ function kerbAt(g, x, y) {
   const back = hit.e.width / 2 + 2.2;
   return {x: hit.x - u * back, y: hit.y - v * back, u, v, rank: hit.e.rank};
 }
+
+// Foreground traffic (illustration): cars kept within `within` ft of the walker, arriving from `min` to
+// `spawn` ft away on a main street; [desktop, phone].
+const NEAR_TRAFFIC = {within: 220, min: 140, spawn: 320, cars: [6, 4]};
+// People kept within `within` ft of the walker, arriving at least `min` ft away; [desktop, phone].
+const NEAR_PEOPLE = {within: 200, min: 70, people: [14, 7]};
+// Light menu looks (light.mjs look()) at dusk or night, when lamps and vehicle lights are lit.
+const DUSK_LOOKS = new Set(["blueHourEmber"]);
+let lit = false, fgTries = 0, fgMade = 0, hiddenNow = 0;
 
 export function createLife(ctx) {
   const {THREE, data} = ctx;
@@ -94,9 +103,15 @@ export function createLife(ctx) {
       g.nodes.forEach((n, i) => {
         if (Math.hypot(n.x - s.x, n.y - s.y) < 75) signalOf.set(i, s);
       });
+    // Cars in the stalls the City paints come first; a kerbside car planned on top of one gives way.
+    const ticks = [];
+    for (const f of layers["city:asphalt-paint"] || [])
+      if (f.p && f.p.Type === "ROAD") for (const l of f.g) if (l.length === 4) ticks.push([l[0] / 10, l[1] / 10, l[2] / 10, l[3] / 10]);
+    const stalls = stallPlan(g, ticks);
+    const stallAt = clearance(stalls.map(p => [p.x, p.y, 14]));
     const parked = [];
     const cells = new Map();
-    for (const p of f.parked) {
+    for (const p of [...stalls, ...f.parked.filter(p => !stallAt(p.x, p.y))]) {
       const k = Math.floor(p.x / 200) + "," + Math.floor(p.y / 200);
       if (!cells.has(k)) cells.set(k, []);
       cells.get(k).push(p);
@@ -155,7 +170,7 @@ export function createLife(ctx) {
       signalsByTile: byTile(signals, key), lamper, namesByTile: byTile(f.names, key),
       stopsByTile: byTile(placed, key), fittingsByTile: byTile(fittings, key),
       parked, parkedCells: cells, busLines, railLines, tracks,
-      counts: {signals: signals.length, lamps: 0, parked: parked.length, names: f.names.length, kerbside: 0},
+      counts: {signals: signals.length, lamps: 0, parked: parked.length, stalls: stalls.length, names: f.names.length, kerbside: 0},
     };
   }
 
@@ -219,7 +234,7 @@ export function createLife(ctx) {
     if (sets.length) signalSets.set(t.key, sets);
     const lampList = lampsIn(t.i, t.j);
     plan.counts.lamps += lampList.length;
-    const lamps = lampMeshes(THREE, lampList, ground, phone);
+    const lamps = lampMeshes(THREE, lampList, ground, phone, (x0, y0, x1, y1) => plan.lamper.box(x0, y0, x1, y1));
     if (lamps) group.add(lamps);
     const names = nameMeshes(THREE, plan.namesByTile.get(t.key) || [], ground);
     if (names) group.add(names);
@@ -227,14 +242,18 @@ export function createLife(ctx) {
     if (stops) group.add(stops);
     const fittings = fittingMeshes(THREE, plan.fittingsByTile.get(t.key) || [], ground, phone);
     if (fittings) group.add(fittings);
+    hider.register("tile " + t.key, fittings);
     const track = trackMeshes(THREE, trackRuns(t.i, t.j), ground, phone);
     if (track) group.add(track);
     return group.children.length ? group : null;
   }
   ctx.on("untile", key => {
     signalSets.delete(key);
+    hider.drop("tile " + key);
     dropFronts(key);
   });
+  // Fittings the walker stands in are hidden until the walker moves on.
+  const hider = createHider(THREE);
 
   // ---------- kerbside furniture along shop and office frontage ----------
   // Built per tile once the buildings piece has that tile's records: the assessor use class says which
@@ -243,6 +262,7 @@ export function createLife(ctx) {
   function dropFronts(key) {
     const f = fronts.get(key);
     if (!f) return;
+    hider.drop("front " + key);
     if (f.group) {
       near.remove(f.group);
       f.group.traverse(o => o.geometry && o.geometry.dispose());
@@ -284,6 +304,7 @@ export function createLife(ctx) {
       if (f.group) {
         f.group.name = "kerbside furniture " + t.key;
         near.add(f.group);
+        hider.register("front " + t.key, f.group);
       }
       return; // one tile a call, nearest first: no frame builds more than one
     }
@@ -335,7 +356,16 @@ export function createLife(ctx) {
           if (!c.blocked && blockedByStructure(c)) c.blocked = true;
           if (c.blocked) continue;
           if (d < 90) parkedClose.push(c);
-          const k = c.seed % parkedMeshes.length, mesh = parkedMeshes[k];
+          let k = c.seed % parkedMeshes.length;
+          // A box truck is longer than a car: both its ends must be on the carriageway, off the sidewalk.
+          if (carShape(k).kind === "truck") {
+            if (c.truck === undefined) {
+              const ends = [-13, 13].map(d => [c.x + Math.sin(c.h) * d, c.y + Math.cos(c.h) * d]);
+              c.truck = ends.every(([ex, ey]) => onRoad(plan.g, ex, ey, 0) && !(plan.walks && plan.walks.hit(ex, ey, 0)));
+            }
+            if (!c.truck) k = (k + 1) % parkedMeshes.length;
+          }
+          const mesh = parkedMeshes[k];
           if (counts[k] >= mesh.instanceMatrix.count) continue;
           q.setFromAxisAngle(up, -c.h);
           mesh.setMatrixAt(counts[k]++, m.compose(p.set(c.x, ground(c.x, c.y) + ROAD_Z, -c.y), q, one));
@@ -453,12 +483,17 @@ export function createLife(ctx) {
     if (plan.sidewalk.has(key)) return plan.sidewalk.get(key);
     let best = 0, bestGood = 2;
     const p = {};
-    for (const extra of plan.walks ? [3.6, 2.6, 5, 6.5, 8.5] : [3.6]) {
+    // OpenStreetMap widths run wide, so on many streets the City's sidewalk lies inside the nominal
+    // carriageway: there the City outline alone decides (negative: inside the nominal kerb).
+    const tries = plan.walks ? [3.6, 2.6, 5, 6.5, 8.5, -2, -4.5, -7, -9.5, -12] : [3.6];
+    for (const extra of tries) {
+      if (e.width / 2 + extra < 9) continue;
       let good = 0;
       for (let k = 1; k <= 5; k++) {
         along(e, (e.len * k) / 6, p);
         const off = side * (e.width / 2 + extra), x = p.x + p.dy * off, y = p.y - p.dx * off;
-        if (!onRoad(plan.g, x, y, -0.8) && (!plan.walks || plan.walks.hit(x, y, 0.8))) good++;
+        const walk = !plan.walks || plan.walks.hit(x, y, 0.8);
+        if (walk && (extra < 0 || !onRoad(plan.g, x, y, -0.8))) good++;
       }
       if (good > bestGood) {
         bestGood = good;
@@ -529,15 +564,28 @@ export function createLife(ctx) {
   // A rider keeps to the right edge of the street.
   const bikeLane = e => Math.max(2, e.width / 2 - 2.8) * (e.oneway ? 0.9 : 1);
 
-  function addCar(x, y, min, bike = false) {
-    const at = spawnEdge(x, y, ctx.phone() ? 440 : 620, min, e => e.rank >= 1 && e.len > 30 && (!bike || e.rank <= 4), min < 100);
+  // `foreground`: a car for the street in view, out of sight now (behind the walker or well up the street) and
+  // headed toward the walker, so traffic keeps passing through the foreground.
+  function addCar(x, y, min, bike = false, foreground = false) {
+    const r = foreground ? NEAR_TRAFFIC.spawn : ctx.phone() ? 440 : 620;
+    let at = null, dir = Math.random() < 0.5 ? 1 : -1;
+    for (let tries = 0; tries < (foreground ? 8 : 1) && !at; tries++) {
+      at = spawnEdge(x, y, r, min, e => e.rank >= (foreground ? 2 : 1) && e.len > 30 && (!bike || e.rank <= 4), min < 100);
+      if (!at || !foreground) break;
+      // The way along the edge that closes on the walker, not on top of a car already there.
+      const p0 = along(at.e, Math.max(0, at.s - 10)), p1 = along(at.e, Math.min(at.e.len, at.s + 10)), p = along(at.e, at.s);
+      dir = Math.hypot(p1.x - x, p1.y - y) < Math.hypot(p0.x - x, p0.y - y) ? 1 : -1;
+      if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)) at = null;
+    }
+    if (foreground) fgTries++;
     if (!at) return;
+    if (foreground) fgMade++;
     const e = at.e;
-    let dir = Math.random() < 0.5 ? 1 : -1;
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
     const kind = bike ? "bike" : Math.random() < 0.08 ? "truck" : "car";
     const actor = createActor(kind, id);
+    if (!bike) actor.add(vehicleLights(THREE, kind === "truck" ? 25 : 15.5, kind === "truck" ? 8 : 6.4, kind === "truck" ? 3 : 2.4));
     actor.traverse(o => {
       o.castShadow = false;
       o.userData.illustration = LIFE_ILLUSTRATIONS.vehicles;
@@ -552,9 +600,9 @@ export function createLife(ctx) {
 
   // Most people are where the shops are: a share of arrivals goes to the frontage the buildings piece
   // marked (plan.shops), on the shop side; the rest on any sidewalk.
-  function addPerson(x, y, min, first) {
+  function addPerson(x, y, min, first, reach = 0) {
     let dir = Math.random() < 0.5 ? 1 : -1, side = Math.random() < 0.5 ? 1 : -1;
-    const r = ctx.phone() ? 280 : 380;
+    const r = reach || (ctx.phone() ? 280 : 380);
     const trimmed = e => {
       const t0 = cornerTrim(e, e.a) + 2, t1 = e.len - cornerTrim(e, e.b) - 2;
       return t1 > t0 ? [t0, t1] : null;
@@ -581,13 +629,13 @@ export function createLife(ctx) {
     const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: 3.9 + Math.random() * 1.3, phase: Math.random(), blend: null, trim: true};
     // Each person keeps a line of their own across the sidewalk, so a block does not walk in single file.
     a.j = (Math.random() - 0.5) * 2.6;
-    a.lane = o => a.side * (o.width / 2 + Math.max(1.6, (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j));
-    a.accept = (o, n) => walkable(o) && sidewalkOn(o, a.side * (o.a === n ? 1 : -1)) > 0;
+    a.lane = o => a.side * Math.max(8, o.width / 2 + (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j);
+    a.accept = (o, n) => walkable(o) && sidewalkOn(o, a.side * (o.a === n ? 1 : -1)) !== 0;
     a.off = a.lane(e);
     const p = place(a, {});
     // Not on top of someone else: people spread along the block rather than in a clump.
     for (const o of people) if (o.at && Math.hypot(o.at.x - p.x, o.at.y - p.y) < 16) return;
-    if (onRoad(plan.g, p.x, p.y, 0.5)) return;
+    if (onRoad(plan.g, p.x, p.y, 0.5) && !(plan.walks && plan.walks.hit(p.x, p.y, 0.5))) return;
     const movement = ctx.get("movement");
     if (movement && movement.inside && movement.inside(p.x, p.y)) return;
     a.actor = createActor("ped", Math.floor(Math.random() * 1e6));
@@ -729,7 +777,7 @@ export function createLife(ctx) {
           a.off = a.lane(a.e);
         }
         // Off the sidewalk and not crossing: someone standing in the traffic lane goes.
-        if (!a.blend && onRoad(plan.g, p.x, p.y, 0.8)) {
+        if (!a.blend && onRoad(plan.g, p.x, p.y, 0.8) && !(plan.walks && plan.walks.hit(p.x, p.y, 1))) {
           drop(people, i);
           continue;
         }
@@ -979,7 +1027,13 @@ export function createLife(ctx) {
     }
     if (!illustrated() || !ctx.ready() || !ensure()) return;
     clock += dt;
-    for (const sets of signalSets.values()) for (const s of sets) s.set(clock);
+    // The Light menu's dusk look lights the lamps and vehicle lights (asked of the light module).
+    const light = ctx.get("light");
+    const dusk = !!(light && light.look && DUSK_LOOKS.has(light.look()));
+    if (dusk !== lit) setNight((lit = dusk));
+    const cx = ctx.camera.position.x, cy = -ctx.camera.position.z;
+    for (const sets of signalSets.values()) for (const s of sets) s.set(clock, cx, cy);
+    hiddenNow = hider.update(cx, cy);
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
     // Rebuilt every 70 ft, and every 2 s while standing, as structure records arrive.
     if (!parkedAt || Math.hypot(x - parkedAt[0], y - parkedAt[1]) > 70 || clock - parkedTime > 2 || parkedTooClose(x, y)) buildParked(x, y);
@@ -998,7 +1052,14 @@ export function createLife(ctx) {
       // At the start fill the street at once; later, new arrivals appear out of the near view.
       const want = phone ? [10, 16] : [22, 34];
       for (let k = 0; k < (first ? want[0] : 1) && cars.length < want[0]; k++) addCar(x, y, first ? 80 : 260, riders() < (phone ? 1 : 3));
+      // The street in view keeps its own traffic: a few cars always within reach of the walker.
+      const close = cars.reduce((n, c) => n + (c.at && Math.hypot(c.at.x - x, c.at.y - y) < NEAR_TRAFFIC.within ? 1 : 0), 0);
+      for (let k = 0; k < (first ? 8 : 3) && close + k < NEAR_TRAFFIC.cars[phone ? 1 : 0] && cars.length < want[0] + NEAR_TRAFFIC.cars[0]; k++) addCar(x, y, first ? 60 : NEAR_TRAFFIC.min, false, true);
       for (let k = 0; k < (first ? want[1] : 2) && people.length < want[1]; k++) addPerson(x, y, first ? 15 : 120, first);
+      // The sidewalks in view keep their people too: arrivals just out of the near view, on the shop
+      // frontage first.
+      const around = people.reduce((n, a) => n + (a.at && Math.hypot(a.at.x - x, a.at.y - y) < NEAR_PEOPLE.within ? 1 : 0), 0);
+      if (around < NEAR_PEOPLE.people[phone ? 1 : 0] && people.length < want[1] + NEAR_PEOPLE.people[0]) addPerson(x, y, NEAR_PEOPLE.min, false, NEAR_PEOPLE.within);
       liners -= 0.25;
       if (liners <= 0) {
         liners = 4 + Math.random() * 6;
@@ -1058,13 +1119,22 @@ export function createLife(ctx) {
       clearFronts();
       near.visible = illustrated();
     },
-    stats: () => ({ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
+    stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).
     near: (x, y, r) => plan ? {
       lamps: plan.lamper.box(x - r, y - r, x + r, y + r),
       signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
+      cars: cars.filter(c => c.at && Math.hypot(c.at.x - x, c.at.y - y) < r).map(c => ({x: Math.round(c.at.x), y: Math.round(c.at.y), v: Math.round(c.v), kind: c.kind})),
+      people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
+      stalls: plan.parked.filter(p => p.stall && Math.hypot(p.x - x, p.y - y) < r).map(p => [Math.round(p.x), Math.round(p.y)]),
+      edges: (() => {
+        const list = [];
+        plan.g.index.near(x, y, r, e => list.push(e));
+        return list.map(e => ({id: e.id, name: e.name, rank: e.rank, width: e.width, oneway: e.oneway, len: Math.round(e.len),
+          a: [Math.round(plan.g.nodes[e.a].x), Math.round(plan.g.nodes[e.a].y)], b: [Math.round(plan.g.nodes[e.b].x), Math.round(plan.g.nodes[e.b].y)]}));
+      })(),
     } : null,
   };
 }
