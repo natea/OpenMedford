@@ -37,12 +37,18 @@
 //   markings  City paint lines (record). Widths are illustration: crosswalk bars 1.5 ft, stop bars 1 ft,
 //             parking stalls 4 in, other lines 6 in. markingPaint per marking is 1 where two City road
 //             lines run side by side about a foot apart (a double centre line, drawn yellow:
-//             illustration), else 0 (white).
+//             illustration), else 0 (white). Where the City maps no crosswalk, OpenStreetMap crossing ways
+//             tagged as marked are painted as bars inside the carriageway (the pattern is illustration).
+//   aprons    the walk carried across each City driveway that splits a City sidewalk (illustration),
+//             with a dropped kerb (apronKerbs) on the street side instead of a kerb across the walk.
+//   ramps     a detectable warning panel where a mapped crossing meets a kerb (illustration).
+//   bands     a 2.5 ft brick band inside the kerb of sidewalks 9 ft wide or more (illustration).
 import {roadWidth} from "./style.mjs";
 
 export const ILLUSTRATION = {
   roads: "road surface widened from OpenStreetMap centerlines to the City sidewalk edges",
-  finish: "asphalt grain and cracks, concrete slab joints, granite kerbs and worn paint",
+  finish: "asphalt grain and cracks, concrete slab joints, granite kerbs and worn paint; walks carried across driveway aprons; kerb ramp panels at mapped crossings; a brick band inside the kerb of wide sidewalks",
+  crossings: "crossing bars on OpenStreetMap marked crossings where the City maps no crosswalk",
   centreLines: "yellow on paired City road lines",
   curbs: "kerbs along City sidewalk edges beside a street",
   markings: "paint line width",
@@ -152,25 +158,25 @@ function segmentIndex(items) {
  * Kerb lines: runs of sidewalk outline edges whose middle lies within `reach` feet of a street edge.
  * Returns flat lines in tenths.
  */
-export function kerbLines(walkPolys, streets, reach = 9) {
+export function kerbLines(walkPolys, streets, reach = 9, skip = null, owners = null) {
   const out = [];
-  for (const poly of walkPolys) {
+  walkPolys.forEach((poly, pi) => {
     const r = poly[0], n = r.length / 2;
     let run = null;
     const flush = () => {
-      if (run && run.length >= 4) out.push(run);
+      if (run && run.length >= 4) out.push(run), owners && owners.push(pi);
       run = null;
     };
     for (let k = 0; k < n; k++) {
       const ax = r[2 * k], ay = r[2 * k + 1], bx = r[(2 * k + 2) % r.length], by = r[(2 * k + 3) % r.length];
-      const d = streets.edge((ax + bx) / 2, (ay + by) / 2);
+      const d = skip && skip.has(pi * 65536 + k) ? Infinity : streets.edge((ax + bx) / 2, (ay + by) / 2);
       if (d <= reach * 10 && Math.hypot(bx - ax, by - ay) >= 3) {
         if (!run) run = [ax, ay];
         run.push(bx, by);
       } else flush();
     }
     flush();
-  }
+  });
   return out;
 }
 
@@ -439,6 +445,225 @@ export function paintMarkings(features, streetIndex) {
 }
 
 /**
+ * Driveway aprons. The City cuts its sidewalk outlines wherever a driveway crosses them, so on the
+ * ground each sidewalk would stop in a square slab at every drive. Where two sidewalk pieces face each
+ * other across a City driveway (or across a hairline gap under 4 ft), the walk is carried across: the
+ * apron is a quad joining the two facing end edges (illustration: the City records the driveway, not
+ * the surface of its crossing). `kerbs` is the kerb-side edge of each apron (a dropped kerb), and
+ * `skip` names the bridged end edges (polygon * 65536 + edge) so no kerb is drawn across the walk.
+ */
+export function aprons(walks, driveGrid, streets) {
+  const ends = [], cell = 500, grid = new Map();
+  walks.forEach((poly, p) => {
+    const r = poly[0], n = r.length / 2;
+    if (n < 3) return;
+    const [u, v] = longSide(r);
+    let cx = 0, cy = 0;
+    for (let k = 0; k < r.length; k += 2) (cx += r[k]), (cy += r[k + 1]);
+    cx /= n;
+    cy /= n;
+    for (let k = 0; k < n; k++) {
+      const ax = r[2 * k], ay = r[2 * k + 1], bx = r[(2 * k + 2) % r.length], by = r[(2 * k + 3) % r.length];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 25 || len > 220 || Math.abs(((bx - ax) * u + (by - ay) * v) / len) > 0.8) continue;
+      const mx = (ax + bx) / 2, my = (ay + by) / 2, s = Math.sign((mx - cx) * u + (my - cy) * v) || 1;
+      const e = {p, k, ax, ay, bx, by, mx, my, ox: u * s, oy: v * s, len};
+      ends.push(e);
+      const key = cellKey(Math.floor(mx / cell), Math.floor(my / cell));
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(e);
+    }
+  });
+  const polys = [], kerbs = [], skip = new Set(), used = new Set();
+  for (const e of ends) {
+    if (used.has(e)) continue;
+    let best = null, bd = Infinity;
+    const i = Math.floor(e.mx / cell), j = Math.floor(e.my / cell);
+    for (let a = i - 1; a <= i + 1; a++)
+      for (let b = j - 1; b <= j + 1; b++)
+        for (const f of grid.get(cellKey(a, b)) || []) {
+          if (f.p === e.p || used.has(f)) continue;
+          const dx = f.mx - e.mx, dy = f.my - e.my, d = Math.hypot(dx, dy);
+          if (d < 2 || d > 450 || d >= bd) continue;
+          if ((dx * e.ox + dy * e.oy) / d < 0.85 || e.ox * f.ox + e.oy * f.oy > -0.85) continue;
+          if (Math.abs(dx * e.oy - dy * e.ox) > Math.max(30, 0.75 * Math.min(e.len, f.len))) continue;
+          best = f;
+          bd = d;
+        }
+    if (!best) continue;
+    const mx = (e.mx + best.mx) / 2, my = (e.my + best.my) / 2;
+    // A driveway must lie across the gap (at its middle, or 3 ft to either side across the walk).
+    const lx = -e.oy * 30, ly = e.ox * 30;
+    if (bd >= 40 && (!driveGrid || [[0, 0], [lx, ly], [-lx, -ly]].every(([a, b]) => driveGrid.within(mx + a, my + b) < 0))) continue;
+    used.add(e);
+    used.add(best);
+    skip.add(e.p * 65536 + e.k);
+    skip.add(best.p * 65536 + best.k);
+    // Pair the end points that lie on the same side of the walk so the quad does not twist.
+    const side = (x, y) => (x - mx) * -e.oy + (y - my) * e.ox;
+    const straight = side(best.bx, best.by) - side(best.ax, best.ay) > 0 === side(e.ax, e.ay) - side(e.bx, e.by) > 0;
+    const [qax, qay, qbx, qby] = straight ? [best.bx, best.by, best.ax, best.ay] : [best.ax, best.ay, best.bx, best.by];
+    polys.push([[e.ax, e.ay, e.bx, e.by, qbx, qby, qax, qay].map(Math.round)]);
+    if (streets) {
+      const da = streets.edge(e.ax, e.ay), db = streets.edge(e.bx, e.by);
+      if (Math.min(da, db) <= 90) kerbs.push(da < db ? [e.ax, e.ay, qax, qay].map(Math.round) : [e.bx, e.by, qbx, qby].map(Math.round));
+    }
+  }
+  return {polys, kerbs, skip};
+}
+
+const MARKED = /^(marked|zebra|traffic_signals)/;
+
+/**
+ * Crossing paint from OpenStreetMap crossing ways tagged as marked, where the City maps no crosswalk
+ * paint within 25 ft (the City paint is the better record where it exists). Only the stretch inside the
+ * carriageway is painted: bars 2 ft wide and 9 ft long every 4.5 ft, or two 6 in rails for
+ * crossing:markings=lines (the bar pattern and sizes are illustration).
+ * Returns {polys, pads} like paintMarkings.
+ */
+export function crossingPaint(crossings, cityCrosswalks, streets) {
+  const polys = [], pads = [];
+  if (!streets) return {polys, pads};
+  // City crosswalk points in a 25 ft grid.
+  const cell = 250, near = new Map();
+  for (const f of cityCrosswalks)
+    for (const l of lines(f.g))
+      for (let k = 0; k < l.length; k += 2) {
+        const key = cellKey(Math.floor(l[k] / cell), Math.floor(l[k + 1] / cell));
+        if (!near.has(key)) near.set(key, []);
+        near.get(key).push(l[k], l[k + 1]);
+      }
+  const cityWithin = (x, y, r) => {
+    const i = Math.floor(x / cell), j = Math.floor(y / cell);
+    for (let a = i - 1; a <= i + 1; a++)
+      for (let b = j - 1; b <= j + 1; b++) {
+        const list = near.get(cellKey(a, b)) || [];
+        for (let k = 0; k < list.length; k += 2) if (Math.hypot(list[k] - x, list[k + 1] - y) < r) return true;
+      }
+    return false;
+  };
+  for (const f of crossings) {
+    if (f.kind !== "line") continue;
+    const t = f.tags || {}, marks = t["crossing:markings"];
+    if (marks === "no" || t.crossing === "unmarked" || (!MARKED.test(t.crossing || "") && !marks)) continue;
+    for (const l of lines(f.g)) {
+      // The run of the way inside the carriageway, sampled every foot.
+      const pts = [];
+      for (let k = 2; k < l.length; k += 2) {
+        const len = Math.hypot(l[k] - l[k - 2], l[k + 1] - l[k - 1]), n = Math.max(1, Math.ceil(len / 10));
+        for (let s = 0; s <= n; s++) {
+          const x = l[k - 2] + ((l[k] - l[k - 2]) * s) / n, y = l[k - 1] + ((l[k + 1] - l[k - 1]) * s) / n;
+          if (streets.edge(x, y) < -5) pts.push([x, y]);
+        }
+      }
+      if (pts.length < 2) continue;
+      const [x0, y0] = pts[0], [x1, y1] = pts[pts.length - 1], len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 60) continue;
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      if (cityWithin(mx, my, 250)) continue;
+      const ux = (x1 - x0) / len, uy = (y1 - y0) / len, vx = -uy, vy = ux;
+      const rect = (cx, cy, a, b) => [[cx - ux * a - vx * b, cy - uy * a - vy * b, cx + ux * a - vx * b, cy + uy * a - vy * b,
+        cx + ux * a + vx * b, cy + uy * a + vy * b, cx - ux * a + vx * b, cy - uy * a + vy * b].map(Math.round)];
+      if (marks === "lines") for (const s of [-45, 45]) polys.push(rect(mx + vx * s, my + vy * s, len / 2, 2.5));
+      else {
+        const n = Math.max(1, Math.floor((len - 10) / 45));
+        for (let s = 0; s <= n; s++) {
+          const d = -len / 2 + 10 + ((len - 20) * s) / Math.max(1, n);
+          polys.push(rect(mx + ux * d, my + uy * d, 10, 45));
+        }
+      }
+      pads.push(rect(mx, my, len / 2, 60));
+    }
+  }
+  return {polys, pads};
+}
+
+/**
+ * Kerb ramps: where a crossing (City crosswalk rails longer than 16 ft, or an OpenStreetMap crossing
+ * way) ends within 8 ft of a kerb, a 5 ft by 2 ft detectable warning panel lies on the walk at the kerb
+ * (illustration: neither record maps the ramp). Panels closer than 6 ft merge. Returns flat polygons.
+ */
+export function rampPanels(curbs, crossingEnds, streets, walkGrid = null) {
+  const cell = 300, grid = new Map();
+  curbs.forEach(l => {
+    for (let k = 2; k < l.length; k += 2) {
+      const key = cellKey(Math.floor((l[k - 2] + l[k]) / 2 / cell), Math.floor((l[k - 1] + l[k + 1]) / 2 / cell));
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push([l[k - 2], l[k - 1], l[k], l[k + 1]]);
+    }
+  });
+  const spots = [];
+  for (const [x, y] of crossingEnds) {
+    let best = null, bd = 80;
+    const i = Math.floor(x / cell), j = Math.floor(y / cell);
+    for (let a = i - 1; a <= i + 1; a++)
+      for (let b = j - 1; b <= j + 1; b++)
+        for (const [ax, ay, bx, by] of grid.get(cellKey(a, b)) || []) {
+          const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          if (l2 < 100) continue;
+          const t = Math.max(0.05, Math.min(0.95, ((x - ax) * dx + (y - ay) * dy) / l2));
+          const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px - x, py - y);
+          if (d < bd) (bd = d), (best = [px, py, dx / Math.sqrt(l2), dy / Math.sqrt(l2)]);
+        }
+    if (!best) continue;
+    const old = spots.find(s => Math.hypot(s[0] - best[0], s[1] - best[1]) < 60);
+    if (old) {
+      old[0] = (old[0] + best[0]) / 2;
+      old[1] = (old[1] + best[1]) / 2;
+    } else spots.push(best);
+  }
+  const out = [];
+  for (const [px, py, ux, uy] of spots) {
+    let nx = -uy, ny = ux; // toward the walk: the side a City sidewalk lies on, else away from the street
+    if (walkGrid) {
+      // The whole panel must lie on one side's walk; otherwise (an island, a corner, no walk) no ramp.
+      const on = d => [-20, 0, 20].every(t => walkGrid.within(px + ux * t + nx * 12 * d, py + uy * t + ny * 12 * d) >= 0);
+      const a = on(1), b = on(-1);
+      if (a === b) continue;
+      if (b) (nx = -nx), (ny = -ny);
+    } else if (streets && streets.edge(px + nx * 20, py + ny * 20) < streets.edge(px - nx * 20, py - ny * 20)) (nx = -nx), (ny = -ny);
+    const a = [px - ux * 25 + nx * 3, py - uy * 25 + ny * 3], b = [px + ux * 25 + nx * 3, py + uy * 25 + ny * 3];
+    out.push([[a[0], a[1], b[0], b[1], b[0] + nx * 20, b[1] + ny * 20, a[0] + nx * 20, a[1] + ny * 20].map(Math.round)]);
+  }
+  return out;
+}
+
+/**
+ * A brick band 2.5 ft wide just inside the kerb of every sidewalk at least `minWidth` ft wide (a
+ * commercial-width walk; the band is illustration). `owners` names the walk polygon of each kerb line.
+ */
+export function kerbBands(walks, kerbs, owners, minWidth = 9) {
+  const width = new Map(), out = [];
+  const wide = p => {
+    if (!width.has(p)) {
+      const r = walks[p][0];
+      let area = 0, per = 0;
+      for (let k = 0; k < r.length; k += 2) {
+        const j = (k + 2) % r.length;
+        area += r[k] * r[j + 1] - r[j] * r[k + 1];
+        per += Math.hypot(r[j] - r[k], r[j + 1] - r[k + 1]);
+      }
+      width.set(p, per > 0 ? Math.abs(area) / 2 / per : 0);
+    }
+    return width.get(p) * 2 >= minWidth * 10; // area / perimeter is about half the width of a long strip
+  };
+  kerbs.forEach((l, i) => {
+    const p = owners[i];
+    if (!wide(p)) return;
+    const ring = walks[p][0];
+    for (let k = 2; k < l.length; k += 2) {
+      const ax = l[k - 2], ay = l[k - 1], bx = l[k], by = l[k + 1], len = Math.hypot(bx - ax, by - ay);
+      if (len < 10) continue;
+      let nx = -(by - ay) / len, ny = (bx - ax) / len;
+      if (!inside((ax + bx) / 2 + nx * 15, (ay + by) / 2 + ny * 15, ring)) (nx = -nx), (ny = -ny);
+      const a = 3.5, b = 28.5;
+      out.push([[ax + nx * a, ay + ny * a, bx + nx * a, by + ny * a, bx + nx * b, by + ny * b, ax + nx * b, ay + ny * b].map(Math.round)]);
+    }
+  });
+  return out;
+}
+
+/**
  * The street section in Cambridge's shapes. `layers` maps "osm:streets", "city:sidewalks" and so on to
  * feature arrays; City keys are simply absent when the City set is off. `trees` are City tree records
  * ({x, y, dbh, kind} in feet) or [].
@@ -471,7 +696,7 @@ export function streetSection(layers, trees = []) {
     return out;
   };
   const illustration = {roads: ILLUSTRATION.roads, markings: ILLUSTRATION.markings, footpaths: ILLUSTRATION.footpaths,
-    finish: ILLUSTRATION.finish, centreLines: ILLUSTRATION.centreLines};
+    finish: ILLUSTRATION.finish, centreLines: ILLUSTRATION.centreLines, crossings: ILLUSTRATION.crossings};
   if (city) illustration.curbs = ILLUSTRATION.curbs;
   else illustration.walks = ILLUSTRATION.walksFromLines;
   const sidewalkLines = get("osm:sidewalks").filter(f => f.kind === "line");
@@ -485,7 +710,25 @@ export function streetSection(layers, trees = []) {
   }
   const paved = f => PAVED_AREA.test((f.tags && f.tags.surface) || "");
   let paint;
-  const painted = () => (paint ??= paintMarkings(get("city:asphalt-paint"), index));
+  const crossings = get("osm:crossings").filter(f => f.kind === "line");
+  const cityCrosswalks = get("city:asphalt-paint").filter(f => f.p && f.p.Type === "CROSSWALK");
+  const painted = () => {
+    if (paint) return paint;
+    const own = paintMarkings(get("city:asphalt-paint"), index), osm = crossingPaint(crossings, cityCrosswalks, index);
+    return (paint = {polys: [...own.polys, ...osm.polys], paint: [...own.paint, ...osm.polys.map(() => 0)], pads: [...own.pads, ...osm.pads]});
+  };
+  // Driveway aprons carry the walk across City driveways; their end edges get no kerb.
+  let apr;
+  let driveGrid;
+  const drivesGrid = () => (driveGrid ??= edgeGrid([...out.drives, ...out.gravel]));
+  const apronsOf = () => (apr ??= city ? aprons(walks, drivesGrid(), index) : {polys: [], kerbs: [], skip: null});
+  const ramps = () => {
+    const ends = [];
+    for (const f of cityCrosswalks)
+      for (const l of lines(f.g)) if (l.length === 4 && Math.hypot(l[2] - l[0], l[3] - l[1]) > 160) ends.push([l[0], l[1]], [l[2], l[3]]);
+    for (const f of crossings) if ((f.tags || {}).crossing !== "no") for (const l of lines(f.g)) ends.push([l[0], l[1]], [l[l.length - 2], l[l.length - 1]]);
+    return rampPanels(out.curbs, ends, index, walkGrid());
+  };
   // Tree pits: a City tree standing in a City sidewalk, squared to the walk's long side.
   const pits = () => {
     const wells = [], g = walkGrid();
@@ -515,7 +758,6 @@ export function streetSection(layers, trees = []) {
     plazas: areas(["osm:parks"], paved),
     lawns: [...areas(["osm:parks"], f => !paved(f)), ...areas(["city:parks-rec", "city:open-space", "city:cemeteries", "city:recreation"])],
     islands: [],
-    curbs: city ? kerbLines(walks, index) : [],
     paths: streetGraph(get("osm:streets")),
     lights: [],
     water: areas(["osm:water", "city:ponds", "city:mystic-river"]),
@@ -527,6 +769,13 @@ export function streetSection(layers, trees = []) {
   lazy(out, "markingPaint", () => painted().paint);
   lazy(out, "paintPads", () => painted().pads);
   lazy(out, "wells", pits);
+  let kerbOwners = [];
+  lazy(out, "curbs", () => (city ? kerbLines(walks, index, 9, apronsOf().skip, (kerbOwners = [])) : []));
+  lazy(out, "bands", () => (city ? kerbBands(walks, out.curbs, kerbOwners) : []));
+  lazy(out, "aprons", () => apronsOf().polys);
+  lazy(out, "apronKerbs", () => apronsOf().kerbs);
+  lazy(out, "ramps", ramps);
+  lazy(out, "driveGrid", () => (city ? drivesGrid() : null));
   return out;
 }
 
