@@ -193,6 +193,7 @@ export function createBuildings(ctx) {
       dropRelief();
     },
     ready: () => frontsReady,
+    plans: () => [...plansByTile.values()].flat(),
     near(x, y, r = 60) {
       const out = [];
       for (const w of tilesNear(x, y, r)) if (byTile.has(w.key)) out.push(...byTile.get(w.key));

@@ -315,7 +315,7 @@ export function frontWall(p, index) {
     const f = facing(index, w);
     if (!f || f.d > 70) return;
     const s = Math.min(w.len, 40) * 0.6 - f.d * 0.5 + (f.name ? 6 : 0) + f.major * 4 + f.square * 8;
-    if (s > score) [score, best] = [s, k];
+    if (s > score) [score, best, w.streetD] = [s, k, f.d];
   });
   if (best >= 0) p.walls[best].street = true;
   return best;
@@ -328,6 +328,20 @@ export function frontWall(p, index) {
 export function bays(w) {
   const n = Math.max(1, Math.round(w.len / BAY_FT));
   return {n, slot: w.len / n};
+}
+
+/**
+ * Storeys of front porch on the front wall of a wood house or three-decker, or 0. Medford's two-families
+ * and three-deckers often carry stacked porches; this is illustration, and only drawn with room to the
+ * street (the wall is at least 30 ft from the centreline).
+ */
+export function porchLevels(p) {
+  if (p.front < 0 || p.look.kind !== "wood" || (p.cls !== "house" && p.cls !== "threedecker")) return 0;
+  const w = p.walls[p.front];
+  if (!w || w.len < 15 || !(w.streetD >= 30) || bays(w).n < 2) return 0;
+  if (p.cls === "threedecker") return Math.min(3, p.levels);
+  if (/TWO-FAMILY|CONVENTIONAL/.test(p.look.style) && p.levels >= 2) return p.look.seed % 3 ? 2 : 1;
+  return p.look.seed % 3 === 0 ? 0 : 1;
 }
 
 /** The bay that holds the front door on a front wall (index), chosen so it repeats. */
