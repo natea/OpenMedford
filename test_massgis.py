@@ -289,5 +289,74 @@ class Overlaps(unittest.TestCase):
             self.assertLessEqual(sum(float(r["footprint_share_pct"]) for r in v), 100.01)
 
 
+
+class CityHeights(unittest.TestCase):
+    OUT = ROOT / "data" / "medford"
+
+    @needs_libs
+    def test_match_rule_needs_more_than_half_of_both_outlines(self):
+        import numpy as np
+        from shapely.geometry import box
+        from massgis.heights import match
+        f = np.asarray([box(0, 0, 10, 10), box(20, 0, 30, 10), box(40, 0, 50, 10), box(60, 0, 70, 10)], dtype=object)
+        c = np.asarray([box(1, 0, 11, 10),      # 90% of both: matched
+                        box(20, 0, 50, 10),     # all of footprint 2 but a third of this outline: refused
+                        box(48, 0, 58, 10)],    # 20% of footprint 3: refused
+                       dtype=object)
+        out, best = match(f, c, 0.5)
+        self.assertEqual(out[0][0], 0)
+        self.assertIsNone(out[1])
+        self.assertIsNone(out[2])
+        self.assertIsNone(out[3])
+        self.assertNotIn(3, best)
+
+    @needs_libs
+    def test_a_build_without_the_city_snapshot_leaves_heights_empty(self):
+        import dataclasses
+        import tempfile
+        import cities
+        from massgis.heights import join
+        city = cities.load("medford")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "heights.csv").write_text("old\n")
+            cs = dataclasses.replace(city.town.city_structures, path="sources/nowhere/structures.geojson", out=tmp)
+            town = dataclasses.replace(city.town, city_structures=cs)
+            rows = [dict(source_row=1, struct_id="S", height_ft="", height_units="", height_basis="", height_source_date="")]
+            extra = join(city, town, rows, [])
+            self.assertTrue(extra["city_heights"].startswith("not used"))
+            self.assertEqual(rows[0]["height_ft"], "")
+            self.assertFalse(Path(tmp).exists() and any(Path(tmp).iterdir()))
+            town = dataclasses.replace(city.town, city_structures=None)
+            self.assertTrue(join(city, town, rows, [])["city_heights"].startswith("not used"))
+
+    def test_shipped_heights_name_their_basis_and_both_ids(self):
+        import csv
+        import cities
+        cs = cities.load("medford").town.city_structures
+        with (self.OUT / "footprints.csv").open(newline="") as f:
+            rows = {r["source_row"]: r for r in csv.DictReader(f)}
+        joined_path = ROOT / cs.out / "heights.csv"
+        if not joined_path.is_file():
+            self.assertFalse(any(r["height_ft"] for r in rows.values()))
+            return
+        with joined_path.open(newline="") as f:
+            joined = list(csv.DictReader(f))
+        self.assertEqual(len({r["city_fid"] for r in joined}), len(joined))
+        for j in joined:
+            r = rows[j["source_row"]]
+            self.assertEqual(r["struct_id"], j["struct_id"])
+            self.assertEqual(r["height_ft"], j["height_ft"])
+            self.assertGreater(float(j["footprint_share_pct"]), 50)
+            self.assertGreater(float(j["city_share_pct"]), 50)
+            if r["height_ft"]:
+                self.assertEqual(r["height_basis"], cs.basis)
+                self.assertGreater(float(r["height_ft"]), 0)
+        matched = {j["source_row"] for j in joined}
+        self.assertFalse([k for k, r in rows.items() if r["height_ft"] and k not in matched])
+        report = json.loads((ROOT / cs.out / "heights-validation.json").read_text())
+        self.assertEqual(report["matched"], len(joined))
+        self.assertEqual(len(report["samples"]), 20)
+
+
 if __name__ == "__main__":
     unittest.main()

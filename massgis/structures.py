@@ -10,8 +10,11 @@ Writes, under the profile's output folder:
 SOURCEDATE is the date of the imagery an outline was drawn from. It is written as imagery_date
 and is never a construction or occupancy date. The extract has no height field, so height_ft
 is empty unless a separate height source fills it, and its basis and date say where it came from.
+The City structure heights are joined by massgis/heights.py when the City snapshot is present;
+--no-city leaves them out.
 
     python3 -m massgis.structures --city medford
+    python3 -m massgis.structures --city medford --no-city
     python3 -m massgis.structures --city medford --row 12 --snapshot medford-2026-12-27
 """
 import argparse
@@ -121,7 +124,11 @@ def build(city, town, heights=None):
     assert len(kept) == town.town_rows, f"{len(kept)} rows with TOWN_ID {town.town_id}, the profile expects {town.town_rows}"
     assert len(kept) + len(excluded) == town.structures.rows, "every extract row is either kept or excluded"
     assert len({r["struct_id"] for r in kept}) == len(kept), "STRUCT_ID repeats"
-    extra = heights(city, town, kept, geoms) if heights else {}
+    if heights is None:
+        from massgis.heights import remove
+        extra = dict(city_heights="not used: --no-city", city_files_removed=remove(town))
+    else:
+        extra = heights(city, town, kept, geoms)
     out = common.out_dir(town)
     digests = {"footprints.csv": common.write_csv(out / "footprints.csv", kept),
                "footprints-excluded.csv": common.write_csv(out / "footprints-excluded.csv", excluded)}
@@ -148,6 +155,8 @@ def main():
     cities.add_argument(parser)
     parser.add_argument("--row", type=int, help="Print the footprint at this source row instead of building")
     parser.add_argument("--snapshot", help="Snapshot the --row belongs to (required with --row)")
+    parser.add_argument("--no-city", action="store_true",
+                        help="Leave out the City structure heights and remove the files built from them")
     args = parser.parse_args()
     cities.check_argv()
     if args.row is not None:
@@ -158,8 +167,9 @@ def main():
             raise SystemExit(f"City {args.city!r} has no town section in its profile.")
         print(json.dumps(lookup(ROOT / town.out / "footprints.csv", args.snapshot, args.row), indent=2))
         return
-    from massgis import common
-    build(*common.town(args.city))
+    from massgis import common, heights
+    city, town = common.town(args.city)
+    build(city, town, heights=None if args.no_city else heights.join)
 
 
 if __name__ == "__main__":
