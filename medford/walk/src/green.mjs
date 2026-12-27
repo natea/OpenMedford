@@ -16,7 +16,7 @@
 import {generateTreeSteps, greenery} from "../../../viewer/green.js";
 import {canopyLight} from "../../../viewer/avenue-verge.mjs";
 import {finishNow} from "../../../viewer/slices.mjs";
-import {BUDGET, STRIDE, chooseShrubs, chooseTrees, gridOf, mergeBatches, seat, segmentGrid, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
+import {BUDGET, STRIDE, chooseShrubs, chooseTrees, gridOf, mergeBatches, polygonGrid, seat, segmentGrid, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
 
 export const LABELS = {
   wood: "tree trunks and branches: trunk diameter as recorded, height and branching illustrated",
@@ -28,7 +28,7 @@ export const LABELS = {
 
 export function createGreen(ctx) {
   const {THREE, data} = ctx;
-  let table = [], grid = null, boxes = null, walkGrid = null, walkReach = 0, streetGrid = null, block = null, job = null, stats = null, warmed = false;
+  let warmed = 0, warmMs = 0, compiling = false, table = [], grid = null, boxes = null, walkGrid = null, streetGrid = null, block = null, job = null, stats = null;
   const budget = () => (ctx.phone() ? BUDGET.phone : BUDGET.desktop);
 
   function index() {
@@ -45,18 +45,7 @@ export function createGreen(ctx) {
       return [l, r, s, n];
     });
     streetGrid = segmentGrid((data.streets && data.streets.paths) || []);
-    const walks = (data.streets && data.streets.walks) || [];
-    walkReach = 0;
-    walkGrid = gridOf(walks.map((p, k) => {
-      const ring = Array.isArray(p[0]) ? p[0] : p;
-      let l = Infinity, r = -Infinity, s = Infinity, n = -Infinity;
-      for (let j = 0; j < ring.length; j += 2) {
-        l = Math.min(l, ring[j]); r = Math.max(r, ring[j]);
-        s = Math.min(s, ring[j + 1]); n = Math.max(n, ring[j + 1]);
-      }
-      walkReach = Math.max(walkReach, Math.hypot(r - l, n - s) / 20);
-      return {x: (l + r) / 20, y: (s + n) / 20, k};
-    }));
+    walkGrid = polygonGrid((data.streets && data.streets.walks) || []);
   }
 
   // Planting pits: a sheet of mulch inside a granite edging, just above the sidewalk (laid 0.39 ft up).
@@ -165,13 +154,17 @@ export function createGreen(ctx) {
       yield;
     }
     const ground = (px, py) => data.terrain.surface(px, py);
-    const trees = {wood: mergeBatches(parts.wood), leaves: mergeBatches(parts.leaves), shadows: mergeBatches(parts.shadows)};
-    yield;
+    const trees = {};
+    for (const k of ["wood", "leaves", "shadows"]) {
+      trees[k] = mergeBatches(parts[k]);
+      yield;
+    }
     const base = record => {
       const t = table[record];
       return {x: t.x, z: -t.y, y: ground(t.x, t.y), s: youngScale(t.dbh > 0 ? t.dbh : UNRECORDED_DBH)};
     };
     seat(trees.wood, base, (px, pz) => ground(px, -pz));
+    yield;
     seat(trees.leaves, base, (px, pz) => ground(px, -pz));
     // Painted shade (no shadow map, as on a phone) lies just above the sidewalk, the highest paving.
     seat(trees.shadows, base, (px, pz) => ground(px, -pz) + 0.42);
@@ -218,10 +211,14 @@ export function createGreen(ctx) {
         g.add(m);
       }
     }
-    const pits = pitMesh(treePits(near.map(p => table[p[5]]), (data.streets && data.streets.walks) || [], walkGrid, walkReach, streetGrid));
+    yield;
+    const pits = pitMesh(treePits(near.map(p => table[p[5]]), (data.streets && data.streets.walks) || [], walkGrid, streetGrid));
     if (pits) g.add(pits);
     yield;
-    for (const m of g.children) if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+    for (const m of g.children) {
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+      yield;
+    }
     return {group: g, pits: pits ? pits.geometry.index.count / 12 : 0, near: near.length, distant: distant.length, shrubs: shrubs.length, shadows: cast};
   }
 
@@ -275,34 +272,52 @@ export function createGreen(ctx) {
 
   function frame() {
     if (ctx.state.mode !== "illustrated" || !ctx.ready() || !grid) return;
-    if (!warmed) {
-      // The bark and leaf sheets are painted once, on first use; do it before the first block.
-      warmed = true;
+    if (warmed < 3) {
+      // viewer/green.js paints its bark, leaf and shade sheets once, on first use. Paint one a frame
+      // before the first block, so no single frame carries all three.
+      const w0 = performance.now();
+      const one = finishNow(generateTreeSteps(THREE, [[0, 0, 11, false, "", 0]], 0, false));
+      const only = ["wood", "leaves", "shadows"][warmed++];
       const g = new THREE.Group();
-      greenery(THREE, g, 0, {}).finish(finishNow(generateTreeSteps(THREE, [[0, 0, 11, false, "", 0]], 0, false)));
+      greenery(THREE, g, 0, {}).finish({wood: null, leaves: null, shadows: null, [only]: one[only]});
       release(g);
+      warmMs = Math.max(warmMs, Math.round(performance.now() - w0));
       return;
     }
     const x = ctx.camera.position.x, y = -ctx.camera.position.z;
     if (!job && (!block || Math.hypot(x - block.x, y - block.y) > STRIDE)) job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
-    if (!job) return;
+    if (!job || compiling) return;
     const t = performance.now(), until = t + (ctx.phone() ? 3 : 4);
     while (performance.now() < until) {
       const r = job.it.next();
       if (!r.done) continue;
-      const old = block;
-      block = {x: job.x, y: job.y, group: r.value.group};
-      ctx.world.add(r.value.group);
-      if (old) release(old.group);
       job.work += performance.now() - t;
-      stats = {x: job.x, y: job.y, pits: r.value.pits, near: r.value.near, distant: r.value.distant, shrubs: r.value.shrubs, shadows: r.value.shadows,
-        wallMs: Math.round(performance.now() - job.t0), workMs: Math.round(job.work),
-        triangles: r.value.group.children.reduce((a, m) => a + m.geometry.index.count / 3, 0)};
-      job = null;
-      ctx.emit("green", stats);
+      const done = job, value = r.value;
+      const swap = () => {
+        compiling = false;
+        if (job !== done) return release(value.group);
+        const old = block;
+        block = {x: done.x, y: done.y, group: value.group};
+        ctx.world.add(value.group);
+        if (old) release(old.group);
+        finish(done, value);
+      };
+      // The first block compiles the bark, leaf and pit shaders off the frame where the browser can.
+      if (!block && ctx.renderer.compileAsync) {
+        compiling = true;
+        ctx.renderer.compileAsync(value.group, ctx.camera, ctx.scene).then(swap, swap);
+      } else swap();
       return;
     }
     job.work += performance.now() - t;
+  }
+
+  function finish(done, value) {
+    stats = {x: done.x, y: done.y, warmMs, pits: value.pits, near: value.near, distant: value.distant, shrubs: value.shrubs,
+      shadows: value.shadows, wallMs: Math.round(performance.now() - done.t0), workMs: Math.round(done.work),
+      triangles: value.group.children.reduce((a, m) => a + m.geometry.index.count / 3, 0)};
+    job = null;
+    ctx.emit("green", stats);
   }
 
   ctx.on("layers", () => {
@@ -318,7 +333,7 @@ export function createGreen(ctx) {
       index();
     },
     /** True once the trees around the walker are drawn (always true in geometry mode or with no records). */
-    settled: () => ctx.state.mode !== "illustrated" || !table.length || (!!block && !job),
+    settled: () => ctx.state.mode !== "illustrated" || !table.length || (!!block && !job && !compiling),
     stats: () => ({...stats, building: !!job, records: table.length}),
     record,
   };

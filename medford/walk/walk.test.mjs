@@ -337,8 +337,7 @@ test("trees: generated a few at a time, merged into one batch and seated whole",
 
 test("trees: pits only where a tree stands in a mapped sidewalk; shrubs only on park edges", () => {
   const walk = [[0, 0, 400, 0, 400, 60, 0, 60]]; // a 40 by 6 ft sidewalk, in tenths
-  const wg = green.gridOf([{x: 20, y: 3, k: 0}]);
-  const pits = green.treePits([{x: 10, y: 3, dbh: 6}, {x: 10, y: 30, dbh: 6}], walk, wg, 25);
+  const pits = green.treePits([{x: 10, y: 3, dbh: 6}, {x: 10, y: 30, dbh: 6}], walk, green.polygonGrid(walk));
   assert.equal(pits.length, 1);
   const [x, y, ux, uy, l, w] = pits[0];
   assert.deepEqual([x, y, Math.abs(ux), Math.abs(uy)], [10, 3, 1, 0], "the long side follows the walk");

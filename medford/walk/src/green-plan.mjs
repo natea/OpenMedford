@@ -250,19 +250,43 @@ export function nearestSegment(sg, x, y, r) {
 }
 
 /**
- * A planting pit for each tree that stands in a mapped sidewalk: the pit's long side follows the
- * nearest edge of that sidewalk polygon (in practice the kerb or the property line). `walks` are
- * polygons in tenths of a foot; `walkGrid` is gridOf over their boxes ({x, y, k} at each box centre,
- * with `reach` the largest half-diagonal). Returns [x, y, ux, uy, length, width] in feet, where (ux, uy)
- * is the long direction. Illustration: the City maps the tree, not the pit.
+ * Polygons (tenths of a foot) on a grid of `cell` ft: every cell a polygon's box overlaps lists it, so a
+ * point finds the polygons that may hold it by its own cell alone.
  */
-export function treePits(trees, walks, walkGrid, reach, streets = null) {
+export function polygonGrid(polys, cell = 100) {
+  const cells = new Map();
+  polys.forEach((p, k) => {
+    const ring = Array.isArray(p[0]) ? p[0] : p;
+    let l = Infinity, r = -Infinity, s = Infinity, n = -Infinity;
+    for (let j = 0; j < ring.length; j += 2) {
+      l = Math.min(l, ring[j]); r = Math.max(r, ring[j]);
+      s = Math.min(s, ring[j + 1]); n = Math.max(n, ring[j + 1]);
+    }
+    for (let i = Math.floor(l / 10 / cell); i <= Math.floor(r / 10 / cell); i++)
+      for (let j = Math.floor(s / 10 / cell); j <= Math.floor(n / 10 / cell); j++) {
+        const key = i + "_" + j;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(k);
+      }
+  });
+  return {cell, cells};
+}
+
+/**
+ * A planting pit for each tree that stands in a mapped sidewalk. The long side follows the street when
+ * one runs within 60 ft (`streets`, a segmentGrid), else the nearest long edge of the sidewalk polygon.
+ * `walks` are polygons in tenths of a foot and `walkGrid` their polygonGrid. Returns [x, y, ux, uy,
+ * length, width] in feet, where (ux, uy) is the long direction. Illustration: the City maps the tree,
+ * not the pit.
+ */
+export function treePits(trees, walks, walkGrid, streets = null) {
   const out = [];
   for (const t of trees) {
     const X = t.x * 10, Y = t.y * 10;
     let best = null;
-    for (const c of around(walkGrid, t.x, t.y, reach)) {
-      const ring = Array.isArray(walks[c.k][0]) ? walks[c.k][0] : walks[c.k];
+    const here = walkGrid.cells.get(Math.floor(t.x / walkGrid.cell) + "_" + Math.floor(t.y / walkGrid.cell)) || [];
+    for (const k of here) {
+      const ring = Array.isArray(walks[k][0]) ? walks[k][0] : walks[k];
       if (!inRing(ring, X, Y)) continue;
       for (let i = 0; i < ring.length; i += 2) {
         const j = (i + 2) % ring.length;
