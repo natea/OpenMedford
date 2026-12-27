@@ -14,7 +14,7 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 - [x] 1.8 City GIS lane: audit the public ArcGIS layers behind the City's AxisGIS site (web map `15593c9519a04396bd2c8c05a12b79e0`, services under `services5.arcgis.com/nzMSKLOsq7M5AxXJ`) in `docs/medford/city-gis.md`, covering parcels, building outlines with `HEIGHT` and `ELEV`, address points, sidewalks, road centerlines, zoning, open space and parks, trails, historic districts, the municipal tree inventory and the yearly newly planted tree layers; for each record layer URL, row count, fields, last edit date, stated credit and the fact that no license is published, establish the unit, method and capture date of `HEIGHT` before any use, compare parcel and building counts with MassGIS, drop sale price and sale date fields, and use only anonymous public endpoints, never the token or passphrase embedded in the site's page; verify every count reproduces from a saved query and reuse terms are marked unconfirmed until the City answers
 - [x] 1.9 Tree plantings lane: register the six owner-supplied City planting documents in `trees/tree-maps/` (2020 list of 120 trees, 2021 list of 209, 2022 spreadsheet and species summary of 181, and the Engineering maps dated March 2023 and April 2024) with file checksum, author, document date and the web address each was downloaded from, transcribe the 2020 to 2022 lists into `data/medford/tree-plantings.csv` keeping the address text as written and one row per source line, and compare yearly totals with the City's public planting layers for 2022 to 2025; do not geocode by guess, do not read positions off the map PDFs, and never fetch the public `Tree_Requests` layer, which holds resident names and telephone numbers; verify each year's row and tree totals match the totals printed in its source document or the difference is listed
 - [x] 1.10 Draft, do not send, data requests to Medford Planning, the Assessor and Engineering (reuse terms for the City GIS layers), the tree warden and TreesMedford in `docs/medford/requests/`; verify each draft names the dataset, the intended public use and the license question
-- [ ] 1.11 Review gate: compile `docs/medford/AUDIT.md` with the final source list, gaps and any change this forces on later stages; verify the owner has reviewed it
+- [x] 1.11 Review gate: compile `docs/medford/AUDIT.md` with the final source list, gaps and any change this forces on later stages; verify the owner has reviewed it
 
 ## 2. City profile (one owner, serial)
 
@@ -29,7 +29,7 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 
 ## 3. Map-first slice (parallel lanes after 2.8)
 
-- [ ] 3.1 Add the Medford profile: snapshot id, local origin, bounds, sources from the audit, field maps; verify the loader test passes and Cambridge outputs are unchanged
+- [ ] 3.1 Add the Medford profile: snapshot id, local origin, bounds, the MassGIS town boundary for Medford fetched and registered as a source, sources from the audit, field maps; verify the loader test passes and Cambridge outputs are unchanged
 - [ ] 3.2 Add build-time reprojection from EPSG 26986 to EPSG 2249 with pyproj pinned in `requirements.txt`; verify sampled vertices agree with the publisher's EPSG 2249 output within 0.01 ft
 - [ ] 3.3 Parcels lane: build `data/medford/parcels.csv` with identity, two area measures and flags; verify row count equals the registered source count and a test covers duplicate and repaired rows
 - [ ] 3.4 Buildings lane: build the Medford footprint table with snapshot and row identity, height basis and null heights; verify the row count, the id, type and height match against source rows, and a rejected cross-snapshot query
@@ -39,6 +39,8 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 - [ ] 3.8 Hide tools with no Medford data (shadow, envelopes, Every Lot, tours, journey); verify none is linked from the Medford pages
 - [ ] 3.9 Write `data/medford/README.md` and a Medford section of BASELINE.md with dates, counts and limits; verify every count is produced by a command in the text
 - [ ] 3.10 Review gate: serve locally and report screenshots, counts and known gaps; verify the owner has reviewed it
+- [ ] 3.11 City layers lane (owner decision 2026-12-27: use the City's public GIS layers now): take one dated snapshot of the City's public ArcGIS layers named in `docs/medford/city-gis.md` (structure outlines with `HEIGHT` and `ELEV`, address points, sidewalks, driveways, road centerlines, pavement paint, `Zoning_2025` and the planned development districts, open space, parks and recreation, trails, historic districts, tree inventory and yearly plantings) into `sources/medford/city-gis/data/` with a checksum and register row for each, never fetching the excluded layers (tree requests, service lines, rodent concerns, the consultant climate layers) or any sale price or sale date field; verify each saved layer's row count equals the live count taken at the same time
+- [ ] 3.12 City heights lane: join the City structure outlines typed BUILDING to the MassGIS structures and carry `HEIGHT` into the Medford footprint table as `height_ft` with `height_basis` "City of Medford GIS, method and date not stated, reuse terms unconfirmed", leaving unmatched structures null; verify the match rate is reported and a sample of 20 joins is listed with both ids
 
 ## 4. Streets and Walk (parallel lanes after 3.10)
 
@@ -47,18 +49,19 @@ Lanes marked **parallel** own separate paths and can run at the same time. Each 
 - [ ] 4.3 Transit lane: add MBTA rail and bus features for Medford with publisher, edition and approximate labels; verify against the published stop list
 - [ ] 4.4 Terrain lane: build Medford terrain from the registered LiDAR edition; verify elevations at three benchmark points
 - [ ] 4.5 Walk lane: open the walkable view on Medford streets with box buildings and a geometry mode; verify it opens at Medford Square on desktop and phone and that geometry mode removes illustrative detail
-- [ ] 4.6 Parks lane: draw parks, playgrounds and reservations from the registered OpenStreetMap extract and compare names with the City's Parks and Playgrounds list, recording matches and differences in `docs/medford/parks.md` without merging the two; verify every City-listed park is marked matched, renamed or missing
+- [ ] 4.6 Parks lane: draw parks, playgrounds and reservations from the registered OpenStreetMap extract and compare names with the City's Parks and Playgrounds list (24 parks, names only), recording matches and differences in `docs/medford/parks.md` without merging the two; verify every City-listed park is marked matched, renamed or missing
 - [ ] 4.7 Add OpenStreetMap attribution wherever its layer is drawn and a places list for Medford; verify attribution is visible in each view
 - [ ] 4.8 Review gate: report coverage numbers and a same-camera comparison of illustrated and geometry modes; verify the owner has reviewed it
+- [ ] 4.9 City streetscape lane: draw the City's sidewalk polygons, crosswalk paint and tree inventory points as their own credited layer set, separate from the OpenStreetMap layer and from the state layers, with a notice in every view that reuse terms are unconfirmed and a single switch that removes the whole set; verify the switch removes every City-sourced feature and the notice is visible
 
 ## 5. Roofs and heights from LiDAR (spike)
 
-- [ ] 5.1 Derive heights and roof shapes for one Medford block from the 2021 state LiDAR and compare with the MassGIS heights; verify with a written error table in `docs/medford/lidar-spike.md`
+- [ ] 5.1 Derive heights and roof shapes for one Medford block from the 2021 state LiDAR and compare with the OpenStreetMap height tags in that block, since MassGIS publishes no heights (and with the City `HEIGHT` field only if the City has confirmed reuse); verify with a written error table in `docs/medford/lidar-spike.md`
 - [ ] 5.2 Write a separate OpenSpec change for citywide roofs based on the spike; verify `openspec validate` passes on it
 
 ## 6. Zoning tools (spike, gated on the City's zoning map)
 
-- [ ] 6.1 Record the current Medford ordinance edition, effective date and whether a zoning map file has been obtained in `docs/medford/zoning-status.md`; verify each fact cites its source
+- [ ] 6.1 Record the current Medford ordinance edition, effective date and whether a zoning map file has been obtained in `docs/medford/zoning-status.md`; list what is held (the owner-supplied June 2024 city-wide analysis maps by Innes Associates in `sources/medford/zoning/`, which show the districts before the later amendments and are not the adopted map, and the City's public `Zoning` and `Zoning_2025` layers, reuse unconfirmed) and what is still missing (the ordinance text in force and the adopted map as data); verify each fact cites its source
 - [ ] 6.2 If a map file exists, write a separate OpenSpec change for one-block zoning interpretation; verify `openspec validate` passes on it, otherwise record the block as waiting on the City
 
 ## 7. Local character (ongoing)
