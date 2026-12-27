@@ -45,6 +45,12 @@ function roadFinish(shader) {
       float seam=smoothstep(.15,.81,mottle.a)*smoothstep(.16,.69,age.b);
       float tar=smoothstep(.22,.7,crack.a)*(1.-smoothstep(.5,2.4,pixel));
       binder=mix(binder,vec3(.033,.032,.03)*(.68+grit.r),max(seam*nearFt*.85,tar*.62));
+      // Close by: a second, finer set of the tile's tar-filled fissures (turned and rescaled so the
+      // two sets never line up), dark hairline cracks about 2 in wide where the surface is older.
+      float fine=texture2D(pvBed,mat2(.8,-.6,.6,.8)*pointFt*.0215+.37).a;
+      float hair=smoothstep(.16,.62,fine)*smoothstep(.12,.4,age.b+mottle.g*.4)*(1.-smoothstep(.15,.9,pixel));
+      binder=mix(binder,vec3(.024,.023,.021)*(.8+grit.r*.5),hair*.85);
+      binder*=1.+.22*(grit.r-.46)*nearFt;
       binder=mix(binder,vec3(.195,.136,.083)*(.68+grit.r),gutter*mottle.b*.58);
       binder*=1.-.46*gutter*gutter;
       // Far away the grain averages to the same tone the far ground is painted in.
@@ -89,6 +95,40 @@ function walkFinish(shader) {
   `);
 }
 
+// Matte under a low sun: worn asphalt and broom-finished concrete scatter, they do not shine. The
+// Medford default sun (light.mjs TUNE, about 19 degrees up from the south-east) sits ahead of most
+// opening views, where a GGX lobe at the grain's roughness (about 0.8) washes the road silver. The
+// roughness is floored and the direct specular cut to a trace so asphalt stays darker than the walk.
+const matte = (floor, keep) => shader => {
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+      roughnessFactor = max(roughnessFactor, ${floor.toFixed(2)});`)
+    .replace("#include <aomap_fragment>", `reflectedLight.directSpecular *= ${keep.toFixed(2)};
+      reflectedLight.indirectSpecular *= ${keep.toFixed(2)};
+      #include <aomap_fragment>`);
+};
+export const MATTE = {road: [0.97, 0.12], walk: [0.93, 0.35]};
+
+// Water: dark river green-blue, a slow two-scale ripple in the normal, and the sky's horizon tone
+// mixed in by the Fresnel term (no reflection pass: no extra render). The sun glints off the ripple.
+function waterFinish(shader) {
+  shader.uniforms.wtTime = {value: 0};
+  shader.uniforms.wtSky = {value: new Float32Array([0.5, 0.66, 0.8])};
+  waterFinish.uniforms = shader.uniforms;
+  shader.fragmentShader = "uniform float wtTime; uniform vec3 wtSky;\n" + shader.fragmentShader
+    .replace("#include <normal_fragment_maps>", `
+      vec2 wp=(cameraPosition-vViewPosition*mat3(viewMatrix)).xz;
+      vec3 r1=texture2D(normalMap,wp*.021+vec2(wtTime*.011,wtTime*.007)).xyz*2.-1.;
+      vec3 r2=texture2D(normalMap,wp*.057-vec2(wtTime*.016,-wtTime*.009)).xyz*2.-1.;
+      vec2 rip=(r1.xy+r2.xy)*normalScale*.5;
+      normal=normalize(normal+mat3(viewMatrix)*vec3(rip.x,0.,rip.y));
+    `)
+    .replace("#include <opaque_fragment>", `
+      float wtF=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.2);
+      outgoingLight=mix(outgoingLight,wtSky,clamp(.06+.5*wtF,0.,.5));
+      #include <opaque_fragment>`);
+}
+
 function chain(mat, key, ...steps) {
   const before = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
@@ -118,16 +158,21 @@ export function createSurfaces(THREE, {pixels = 1024, anisotropy = 4} = {}) {
     m.aoMapIntensity = 0.85;
     return m;
   };
-  const pave = chain(standard(base.pave.mat.map, false), "pave", roadFinish);
-  const walk = chain(standard(sidewalk(THREE, {size: 256, anisotropy}), true), "walk", walkFinish);
+  const pave = chain(standard(base.pave.mat.map, false), "pave", roadFinish, matte(...MATTE.road));
+  const walk = chain(standard(sidewalk(THREE, {size: 256, anisotropy}), true), "walk", walkFinish, matte(...MATTE.walk));
   const grass = chain(base.grass.mat.clone(), "grass", grassFinish);
   grass.aoMap = field;
   const curb = chain(base.solid.mat.clone(), "curb", streetStone);
+  const ripple = grainMaps(false).normalMap;
+  ripple.wrapS = ripple.wrapT = THREE.RepeatWrapping;
+  const water = chain(new THREE.MeshStandardMaterial({color: 0x1b3a48, roughness: 0.22, metalness: 0, vertexColors: true,
+    normalMap: ripple, normalScale: new THREE.Vector2(0.5, 0.5)}), "water", waterFinish);
   const mats = {
     pave: {...base.pave, mat: pave},
     walk: {...base.walk, mat: walk},
     grass: {...base.grass, mat: grass},
     curb: {...base.solid, mat: curb},
+    water: {mat: water, w: 40, h: 40},
   };
   for (const v of Object.values(mats)) if (v.mat.map) v.mat.map.anisotropy = Math.min(8, anisotropy);
 
@@ -186,5 +231,13 @@ export function createSurfaces(THREE, {pixels = 1024, anisotropy = 4} = {}) {
     field.needsUpdate = true;
   }
 
-  return {mats, prepare, field};
+  /** Moves the ripple; `sky` is an optional [r, g, b] horizon tone from the light. */
+  function tick(t, sky) {
+    const u = waterFinish.uniforms;
+    if (!u) return;
+    u.wtTime.value = t;
+    if (sky) u.wtSky.value.set(sky);
+  }
+
+  return {mats, prepare, field, tick};
 }
