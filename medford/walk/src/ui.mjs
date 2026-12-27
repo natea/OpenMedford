@@ -378,7 +378,11 @@ export function createUI(ctx) {
     const city = state.city && m.city;
     $("#credits").innerHTML =
       `<span>Map data <a href="${m.osm.copyright_url}">${m.osm.attribution}</a>, ODbL</span>` +
-      `<span class="more">Structures, parcels and addresses: MassGIS</span><span class="more">Terrain: USGS 3DEP</span><span class="more">Transit: MBTA, approximate</span>` +
+      `<span class="more">Structures, parcels and addresses: MassGIS</span><span class="more">Terrain: USGS 3DEP</span>` +
+      // --- green.mjs (trees): the lidar tree crowns' source ---
+      `<span class="more">Tree crowns: USGS 3DEP lidar, 2021</span>` +
+      // --- end green.mjs ---
+      `<span class="more">Transit: MBTA, approximate</span>` +
       (city ? `<span class="notice">${m.city.notice}. Credit: ${m.city.credit}</span>` : `<span>City of Medford layers ${m.city ? "off" : "not in this build"}</span>`);
     $("#sources").textContent = "Sources: " + [...$("#credits").children].map(c => c.textContent).join(" · ");
     $("#city").checked = !!city;

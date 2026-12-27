@@ -489,6 +489,71 @@ test("trees: pits only where a tree stands in a mapped sidewalk; shrubs only on 
   }
   assert.deepEqual(green.chooseShrubs([[0, 0, 100, 0, 100, 100, 0, 100]], 5, 5, green.BUDGET.desktop), [], "not on a 10 ft island");
 });
+
+// Round 2: tree crowns from the 2021 USGS lidar (data/medford/walk/green/canopy.json.gz).
+const canopyPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../data/medford/walk/green/canopy.json.gz");
+const canopyDoc = existsSync(canopyPath) ? JSON.parse(gunzipSync(readFileSync(canopyPath))) : null;
+
+test("trees: lidar crowns are credited, dated, and join the City trees without doubling them", {skip: !canopyDoc && "no canopy file"}, () => {
+  assert.match(canopyDoc.credit, /U\.S\. Geological Survey/);
+  assert.ok(canopyDoc.flown.length && canopyDoc.flown.every(d => /^2021-0[34]-\d\d$/.test(d)), "flown in spring 2021");
+  assert.ok(canopyDoc.tiles.length + canopyDoc.missing.length === 18, "every tile is read or named missing");
+  const rows = green.canopyRows(canopyDoc);
+  assert.equal(rows.length, canopyDoc.counts.crowns);
+  assert.ok(rows.every(r => r.h >= 13 && r.h < 150 && r.w > 0), "heights and widths in feet");
+  // City layers off: every crown is drawn from the lidar alone.
+  const bare = [];
+  assert.equal(green.joinCanopy(bare, rows), rows.length);
+  assert.ok(bare.every(t => t.lidarOnly && t.h === rows[t.lidar].h && t.w === rows[t.lidar].w));
+  if (!manifest.city) return;
+  // City layers on: a linked crown sizes its City tree and is not drawn a second time.
+  const table = green.treeTable(treeRecords(gz(manifest.city.trees.path))), city = table.length;
+  const added = green.joinCanopy(table, rows);
+  assert.equal(added, rows.filter(r => !r.city || !table.slice(0, city).some(t => t.id === r.city)).length);
+  const sized = table.slice(0, city).filter(t => t.h);
+  assert.ok(sized.length > 1000, "lidar heights for many City trees: " + sized.length);
+  assert.ok(sized.every(t => t.dbh === 0 || t.dbh >= 6), "a sapling is never given a big neighbour's crown");
+  assert.ok(sized.every(t => t.name !== undefined && t.form !== undefined), "City trees keep their species and habit");
+  // Near Vine Street, where the City records no street tree, the lidar gives the walker trees.
+  const {near} = green.chooseTrees(green.gridOf(table), 1032, 197, green.BUDGET.phone);
+  assert.ok(near.filter(p => table[p[5]].lidarOnly).length > 30);
+});
+
+test("trees: each tree is fitted to the lidar height and width, with a lower crown", {skip: !THREE && "three is not installed"}, async () => {
+  const {generateTreeSteps} = await import("../../viewer/green.js");
+  const {finishNow} = await import("../../viewer/slices.mjs");
+  const pts = [[10, -20, 14, false, "rounded", 0], [60, -20, 14, true, "", 1], [110, -20, 3, false, "", 2]];
+  const b = finishNow(generateTreeSteps(THREE, pts, 0, false));
+  const targets = [{h: 52, w: 44}, {h: 30, w: 18}, {}];
+  const place = r => ({x: pts[r][0], z: pts[r][1], y: 5, s: r === 2 ? green.youngScale(3) : 1, form: pts[r][4], ...targets[r]});
+  const sizes = green.fit({wood: b.wood, leaves: b.leaves}, place, () => 0);
+  const span = (batch, r) => {
+    let hi = -Infinity, far = 0;
+    for (let f = batch.ranges[3 * r] * 3; f < batch.ranges[3 * r + 1] * 3; f++) {
+      const v = batch.ix[f];
+      hi = Math.max(hi, batch.pos[3 * v + 1]);
+      far = Math.max(far, Math.hypot(batch.pos[3 * v] - pts[r][0], batch.pos[3 * v + 2] - pts[r][1]));
+    }
+    return [hi - 5, far];
+  };
+  for (const r of [0, 1]) {
+    const [top, reach] = span(b.leaves, r);
+    assert.ok(Math.abs(top - targets[r].h) < 0.12 * targets[r].h, `crown top ${top.toFixed(1)} ft against ${targets[r].h}`);
+    assert.ok(reach > 0.4 * targets[r].w && reach < 0.75 * targets[r].w, `crown reach ${reach.toFixed(1)} ft against ${targets[r].w / 2}`);
+    assert.ok(sizes.get(r).base <= 13.6, "the bare stem is street-pruned, not 15 ft or more");
+  }
+  const young = sizes.get(2);
+  assert.ok(young.h < 30 && young.base < 8, "a 3 in tree is small with a low crown");
+});
+
+test("trees: the far canopy starts where the drawn trees stop", () => {
+  const items = [];
+  for (let i = 0; i < 400; i++) items.push({x: (i % 20) * 100, y: Math.floor(i / 20) * 100, i});
+  const grid = green.gridOf(items), drawn = new Set([0, 1, 2]);
+  const far = green.farTrees(grid, 0, 0, 1000, 50, drawn);
+  assert.equal(far.length, 50);
+  assert.ok(far.every(t => !drawn.has(t.i) && Math.hypot(t.x, t.y) <= 1000));
+});
 // --- end green.mjs ---
 // --- street life and transit (src/life*.mjs; added by the street life builder) ---
 
