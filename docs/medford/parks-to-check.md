@@ -12,4 +12,4 @@ Opened 2026-12-27. These five names on the City's 24-park list have no OpenStree
 
 When one is settled, record the evidence with its date and source in [evidence/records](../../evidence/records/) following the [evidence guide](../../evidence/README.md). Do not edit the City or OpenStreetMap tables. A park that is still unmapped stays "missing from OpenStreetMap", never "absent".
 
-The two spelling questions were drafted as a message to the City's parks staff on 2026-12-27. It has not been sent.
+The spelling questions and the three unplaced parks are drafted as a letter in [requests/parks-recreation.md](requests/parks-recreation.md) (2026-12-27). It has not been sent.

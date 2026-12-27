@@ -10,6 +10,7 @@ Drafted 2026-12-27 UTC from the Stage 1 lane results. Every dataset, URL and cou
 | [assessor-engineering-gis.md](assessor-engineering-gis.md) | Assessing Department, with the Engineering Department (GIS) | Reuse terms for the public City GIS layers (parcels, structure outlines with `HEIGHT` and `ELEV`, address points, sidewalks, centerlines, zoning, parks, tree inventory, yearly plantings), the unit, method and capture date of `HEIGHT` and `ELEV`, and the assessor plan sheets |
 | [tree-warden.md](tree-warden.md) | Tree Warden (Forestry) | The tree inventory and planting lists, a link to each file, two count questions, and reuse terms |
 | [treesmedford.md](treesmedford.md) | TreesMedford | What inventory or planting data TreesMedford holds, whether it differs from the City's, and on what terms it could be shared |
+| [parks-recreation.md](parks-recreation.md) | Recreation Department | Which spelling is right for Brook or Brooks Park and Royall or Royal Park, and where three unmapped parks are (Hormel Stadium Facility, Riverbend Park, Memorial Park). Added 2026-12-27 from `docs/medford/parks-to-check.md`. |
 
 ## Before sending
 
@@ -35,9 +36,10 @@ Output on 2026-12-27:
 
 ```text
 assessor-engineering-gis.md urls 2 use True license True placeholders True
+parks-recreation.md urls 1 use True license False placeholders True
 planning-zoning.md urls 7 use True license True placeholders True
 tree-warden.md urls 4 use True license True placeholders True
 treesmedford.md urls 2 use True license True placeholders True
 ```
 
-The Assessor and Engineering draft and the Tree Warden draft give most layer addresses as paths after one base URL, so their URL counts are low.
+The Assessor and Engineering draft and the Tree Warden draft give most layer addresses as paths after one base URL, so their URL counts are low. The Recreation draft asks about park names only, not reuse terms, so it has no license question; the parks layer's terms are asked in the Assessor and Engineering draft.
