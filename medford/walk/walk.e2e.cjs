@@ -1,0 +1,119 @@
+// Optional browser test with playwright-core and a local Chrome installation.
+// Serve the repository root, then run:
+//   node medford/walk/walk.e2e.cjs [url ending in /medford/walk/] [screenshot dir]
+// Opens the walk at Medford Square on desktop (1400x900) and phone (390x844), checks the attribution,
+// the City notice, the place menu, picking and the address, that geometry mode holds no illustration,
+// takes same-camera screenshots of both modes, and measures the frame time while walking.
+const {chromium} = require("playwright-core");
+const assert = require("node:assert/strict");
+const {join} = require("node:path");
+const base = process.argv[2] || "http://127.0.0.1:8000/medford/walk/";
+const shots = process.argv[3];
+const VIEW = "#-1398.3,-325.6,90";
+
+async function settle(page) {
+  await page.waitForFunction(() => window.medfordWalk && window.medfordWalk.ready, null, {timeout: 60000});
+  await page.waitForFunction(() => {
+    const s = window.medfordWalk.stats();
+    return s.loading === 0 && s.tiles > 0;
+  }, null, {timeout: 60000});
+  await page.evaluate(() => new Promise(r => setTimeout(r, 600)));
+}
+
+async function measure(page, ms) {
+  return page.evaluate(async ms => {
+    const W = window.medfordWalk;
+    W.frameTimes.length = 0;
+    W.workTimes.length = 0;
+    const e = new KeyboardEvent("keydown", {code: "KeyW"});
+    dispatchEvent(e);
+    await new Promise(r => setTimeout(r, ms));
+    dispatchEvent(new KeyboardEvent("keyup", {code: "KeyW"}));
+    const st = W.stats();
+    return {frame: st.frame, work: st.work};
+  }, ms);
+}
+
+async function check(browser, phone) {
+  const viewport = phone ? {width: 390, height: 844} : {width: 1400, height: 900};
+  const ctx = await browser.newContext({viewport, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1});
+  const page = await ctx.newPage();
+  const errors = [], outside = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("response", r => r.ok() || errors.push(r.status() + " " + r.url()));
+  await page.route("**/*", route => {
+    if (new URL(route.request().url()).origin === new URL(base).origin) return route.continue();
+    outside.push(route.request().url());
+    return route.abort();
+  });
+  const name = phone ? "phone" : "desktop";
+  const shot = async n => shots && page.screenshot({path: join(shots, `walk-${name}-${n}.png`)});
+
+  await page.goto(base + VIEW);
+  await settle(page);
+  const credits = await page.locator("#credits").innerText();
+  assert.match(credits, /\(c\) OpenStreetMap contributors/);
+  assert.match(credits, /City of Medford GIS: reuse terms unconfirmed/);
+  assert.equal(await page.locator("#place option").count(), 9, "eight places and a prompt");
+  assert.equal(await page.locator('a.back[href="../index.html"]').count(), 1);
+  let s = await page.evaluate(() => window.medfordWalk.stats());
+  assert.equal(s.mode, "illustrated");
+  assert.ok(s.illustrations.length > 0, "illustrated mode labels its illustration");
+  await shot("illustrated");
+
+  await page.goto(base + "?mode=geometry" + VIEW);
+  await settle(page);
+  s = await page.evaluate(() => window.medfordWalk.stats());
+  assert.equal(s.mode, "geometry");
+  assert.deepEqual(s.illustrations, [], "geometry mode holds no illustrative object");
+  assert.equal(await page.locator("#illustration").isVisible(), false);
+  await shot("geometry");
+
+  // The toggle switches back and keeps the camera.
+  await page.locator("#mode").click();
+  await settle(page);
+  assert.match(page.url(), /#-1398\.3,-325\.6,90$/);
+  assert.doesNotMatch(page.url(), /mode=geometry/);
+
+  // Click the middle of the screen: a structure or the ground, each with its record.
+  await page.mouse.click(viewport.width / 2, viewport.height * 0.62);
+  await page.waitForSelector("#info:not([hidden])");
+  const info = await page.locator("#info").innerText();
+  assert.match(info, /Structure|Parcel LOC_ID/);
+  const links = await page.locator("#info a").evaluateAll(as => as.map(a => a.getAttribute("href")));
+  assert.ok(links.some(h => /^\.\.\/map\/#(struct|lot)=/.test(h)), "links the parcel map selection");
+
+  // The City switch removes every City layer and its notice.
+  await page.locator("#city").click();
+  await settle(page);
+  assert.doesNotMatch(await page.locator("#credits").innerText(), /reuse terms unconfirmed/);
+  assert.match(page.url(), /city=0/);
+  await page.locator("#city").click();
+  await settle(page);
+
+  // The place menu moves the camera.
+  await page.selectOption("#place", "west-medford");
+  await settle(page);
+  assert.match(page.url(), /#-7627\.1,829\.6,0$/);
+  await page.selectOption("#place", "medford-square");
+  await settle(page);
+
+  const {frame, work} = await measure(page, 4000);
+  assert.deepEqual(outside, [], "no request leaves the server");
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  return {name, frame, work, structures: s.structures, tiles: s.tiles};
+}
+
+(async () => {
+  const browser = await chromium.launch({channel: "chrome", headless: process.env.HEADED ? false : true,
+    args: ["--enable-gpu", "--use-angle=metal", "--ignore-gpu-blocklist"]});
+  const out = [];
+  for (const phone of [false, true]) out.push(await check(browser, phone));
+  await browser.close();
+  for (const r of out) console.log(`${r.name}: ${r.structures} structures in ${r.tiles} tiles; frame interval median ${r.frame.median} ms (95th percentile ${r.frame.p95}) over ${r.frame.frames} frames; main-thread work a frame median ${r.work.median} ms (95th percentile ${r.work.p95})`);
+  console.log("Medford Walk browser checks passed.");
+})().catch(e => {
+  console.error(e);
+  process.exit(1);
+});

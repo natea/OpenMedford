@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Medford Walk · Street-level 3D view</title>
+<link rel="icon" href="../home/mark.svg">
+<link rel="stylesheet" href="walk.css">
+<script defer src="app.js?v=0c307f0bd4b6"></script>
+</head>
+<body data-mode="illustrated">
+<canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look, W A S D or the arrow keys to walk, click a structure or the ground to read its record."></canvas>
+<header class="bar">
+  <a class="back" href="../index.html">← Medford</a>
+  <h1>Medford Walk</h1>
+  <select id="place" aria-label="Go to a place"></select>
+  <button id="mode" type="button" aria-pressed="false" title="Geometry mode draws only what the records give">Geometry only: off</button>
+  <label id="city-label" class="switch"><input id="city" type="checkbox" checked> City of Medford layers</label>
+</header>
+<p id="loading" class="loading">Loading Medford…</p>
+<p id="illustration" class="illustration">Illustrated: sky, surface colours, street widths, wall colours, windows and tree canopies are illustration, not records. Turn on Geometry only to see the records alone.</p>
+<section id="info" class="card" hidden aria-live="polite"></section>
+<details id="legend" class="legend">
+  <summary>Legend and sources</summary>
+  <ul id="legend-list"></ul>
+  <p class="small">Structures are boxes from MassGIS outlines. A height comes from the City of Medford GIS <code>HEIGHT</code> field and is shown only where the City set is on. A street or path that is not drawn is not mapped, which says nothing about the ground. Tree markers are City inventory records, not proof a tree stands. Transit lines and stations are approximate. <a href="README.md">How this view is built</a>.</p>
+</details>
+<div class="pad" aria-label="Walk controls">
+  <button type="button" data-pad="t:1" aria-label="Turn left">⟲</button>
+  <button type="button" data-pad="f:1" aria-label="Walk forward">▲</button>
+  <button type="button" data-pad="t:-1" aria-label="Turn right">⟳</button>
+  <button type="button" data-pad="s:-1" aria-label="Step left">◀</button>
+  <button type="button" data-pad="f:-1" aria-label="Walk back">▼</button>
+  <button type="button" data-pad="s:1" aria-label="Step right">▶</button>
+</div>
+<footer class="foot">
+  <p id="credits"></p>
+  <p id="status" class="small"></p>
+  <p class="small">An independent open-records project. Not produced or endorsed by the City of Medford or MassGIS. Parcel lines are for planning, not legal or surveyed boundaries.</p>
+</footer>
+</body>
+</html>

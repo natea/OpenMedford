@@ -32,6 +32,13 @@ def main():
     run(python, "medford/check_pages.py", "--docs")
     # Medford street map (port-to-medford tasks 4.1 to 4.9): layer counts equal their sources.
     run(python, "-m", "medford_streets.check")
+    # Medford Walk (port-to-medford task 4.5): tiles and every file the view reads match the manifest;
+    # the rebuild check skips without the build libraries; --viewer adds the bundle and scene tests.
+    run(python, "-m", "medford_walk.check")
+    run(python, "-m", "medford_walk.build", "--check")
+    if args.viewer:
+        run("node", "medford/walk/bundle.mjs", "--check")
+        run("node", "--test", "medford/walk/walk.test.mjs")
     run(python, "layers/check.py", "--city", city)
     run(python, "baseline.py", "--check", "--city", city)
     run(python, "envelopes.py", "--check", "--city", city)
