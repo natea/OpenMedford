@@ -315,9 +315,10 @@ function stopMaterial(THREE) {
   c.textBaseline = "middle";
   c.fillText("T", 64, 56);
   c.fillStyle = "#1c1c1c";
-  c.font = "bold 30px Arial, Helvetica, sans-serif";
-  c.fillText("BUS", 64, 122);
-  c.fillText("STOP", 64, 156);
+  c.font = "bold 40px Arial, Helvetica, sans-serif";
+  c.fillText("BUS", 64, 124);
+  c.font = "bold 36px Arial, Helvetica, sans-serif";
+  c.fillText("STOP", 64, 164, 122);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   stopSign = new THREE.MeshLambertMaterial({map});
@@ -335,9 +336,10 @@ export function stopMeshes(THREE, stops, ground) {
     const {x, y, u, v} = s, z = ground(x, y) + 0.35;
     posts.push(rod(THREE, [x, z, -y], [x, z + 10.2, -y], 0.1, 0.09, 0x7d8486, 6));
     // The flag stands out from the post toward the street, its faces along the street.
-    const g = new THREE.BoxGeometry(0.06, 2.25, 1.5);
+    // A full-size MBTA flag (about 18 by 27 inches), big enough to read from across the street.
+    const g = new THREE.BoxGeometry(0.06, 2.7, 1.8);
     g.rotateY(Math.atan2(v, u));
-    g.translate(x + u * 0.85, z + 8.8, -(y + v * 0.85));
+    g.translate(x + u * 1.0, z + 8.7, -(y + v * 1.0));
     flags.push(g.toNonIndexed());
     g.dispose();
   }
@@ -358,10 +360,14 @@ export function stopMeshes(THREE, stops, ground) {
  * than 430 ft from the point it is given, so each 250 ft square of the tile is drawn from its centre.
  * `items` are {kind, x, y, axis, detail}.
  */
-export function fittingMeshes(THREE, items, ground, phone = false) {
+export function fittingMeshes(THREE, items, ground, phone = false, what = LIFE_ILLUSTRATIONS.fittings) {
   if (!items.length) return null;
   const group = new THREE.Group();
   group.name = "street fittings";
+  const own = items.filter(it => OWN.has(it.kind));
+  if (own.length) group.add(kerbsideMesh(THREE, own, ground));
+  items = items.filter(it => !OWN.has(it.kind));
+  if (!items.length) return label(group, what);
   const cells = new Map();
   for (const it of items) {
     const k = Math.floor(it.x / 250) + "," + Math.floor(it.y / 250);
@@ -375,7 +381,7 @@ export function fittingMeshes(THREE, items, ground, phone = false) {
     // furniture.js draws at height 0: lift each cell to its ground, objects stay within a few inches.
     const sub = new THREE.Group();
     const base = ground(cx, cy);
-    const objects = list.map((it, n) => [it.kind, it.x * 10, it.y * 10, it.detail ?? true, n, it.axis]);
+    const objects = list.map((it, n) => [it.kind, it.x * 10, it.y * 10, it.detail ?? true, it.seed ?? n, it.axis]);
     drawFurniture(sub, objects, cx, cy, {solid: {mat: solid(THREE)}}, {mobile: phone});
     // Each object sits on its own ground: furniture.js shares one height, so shift by instance.
     sub.children.forEach(c => {
@@ -421,7 +427,42 @@ export function fittingMeshes(THREE, items, ground, phone = false) {
     merged.computeBoundingSphere();
     group.add(merged);
   }
-  return label(group, LIFE_ILLUSTRATIONS.fittings);
+  return label(group, what);
+}
+
+// Kerbside pieces furniture.js does not draw: parking meters, newspaper boxes and sign posts.
+const OWN = new Set(["meter", "newsbox", "sign"]);
+const BOXES = [0xb3262a, 0x1f5fa8, 0x2f7d4a, 0xe0b52b, 0xe8e6df, 0x3b3f44];
+
+/** One vertex-coloured mesh for the meters, newspaper boxes and sign posts of a tile. */
+function kerbsideMesh(THREE, items, ground) {
+  const parts = [];
+  for (const it of items) {
+    const {x, y} = it, z = ground(x, y) + 0.38, X = x, Z = -y;
+    const ry = Math.atan2(it.v ?? 0, it.u ?? 1); // local +x toward the walk, away from the street
+    if (it.kind === "meter") {
+      parts.push(rod(THREE, [X, z, Z], [X, z + 3.5, Z], 0.1, 0.08, 0x3a3f42, 6));
+      parts.push(block(THREE, [X, z + 4.05, Z], [0.42, 0.95, 0.62], 0x8c9396, ry));
+      parts.push(block(THREE, [X + (it.u ?? 1) * 0.22, z + 4.2, Z - (it.v ?? 0) * 0.22], [0.02, 0.36, 0.44], 0x1d2a33, ry));
+      parts.push(blob(THREE, [X, z + 4.55, Z], [0.24, 0.12, 0.33], 0x6f777a, 6));
+    } else if (it.kind === "newsbox") {
+      const hex = BOXES[it.seed % BOXES.length];
+      parts.push(block(THREE, [X, z + 0.35, Z], [1.1, 0.7, 1.3], 0x2c2f31, ry));
+      parts.push(block(THREE, [X, z + 2.0, Z], [1.35, 2.6, 1.6], hex, ry));
+      parts.push(block(THREE, [X + (it.u ?? 1) * 0.69, z + 2.55, Z - (it.v ?? 0) * 0.69], [0.03, 0.85, 1.2], 0xcfd8dc, ry));
+      parts.push(block(THREE, [X, z + 3.33, Z], [1.45, 0.08, 1.7], 0x2c2f31, ry));
+    } else if (it.kind === "sign") {
+      parts.push(rod(THREE, [X, z, Z], [X, z + 8.6, Z], 0.07, 0.07, 0x5b6a60, 6));
+      // A parking regulation plate facing along the street (illustration: no regulation is recorded).
+      const nx = Math.sin(ry) * 0.035, nz = Math.cos(ry) * 0.035;
+      parts.push(block(THREE, [X, z + 7.2, Z], [1.05, 1.6, 0.05], 0xf4f3ee, ry));
+      for (const d of [1, -1]) parts.push(block(THREE, [X + nx * d, z + 7.55, Z + nz * d], [0.8, 0.5, 0.02], 0xb3262a, ry));
+    }
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(THREE, parts), vertexLambert(THREE));
+  mesh.name = "kerbside meters, newspaper boxes and sign posts";
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }
 
 export {label};

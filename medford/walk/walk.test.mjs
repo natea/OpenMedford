@@ -482,6 +482,22 @@ test("street life: signals stand only at mapped OpenStreetMap signals; furniture
     if (drives) assert.ok(!drives.hit(c.x, c.y), "no car parked on a City driveway");
   }
   for (const l of f.lamps.slice(0, 2000)) assert.ok(!onRoad(g, l.x, l.y), "lamps stand off the carriageway");
+  // Signal posts stand behind the kerb, off every carriageway.
+  for (const s of signals) for (const a of s.approaches) assert.ok(!onRoad(g, a.post[0], a.post[1]), "signal post off the carriageway");
+  // Kerbside furniture follows shop frontage only, off the carriageway and clear of crossings.
+  const {frontage, kerbsidePlan} = lifeStreets;
+  const shop = signals[0];
+  const box = (x, y, w) => [x - w, y - w, x + w, y - w, x + w, y + w, x - w, y + w, x - w, y - w];
+  const sides = frontage(g, [box(shop.x + 70, shop.y + 70, 40), box(shop.x - 70, shop.y - 60, 30)]);
+  assert.ok(sides.size >= 1, "a frontage for each shop");
+  const taken = new Set(), added = [];
+  const kerb = kerbsidePlan(g, [...sides.values()], {avoid: crossings, drives, taken, added});
+  assert.ok(kerb.length >= 2, "kerbside pieces along a shop frontage");
+  for (const k of kerb) {
+    assert.ok(!onRoad(g, k.x, k.y), "kerbside furniture off the carriageway");
+    assert.ok(!crossings.some(([x, y, r]) => Math.hypot(x - k.x, y - k.y) < r), "kerbside furniture clear of crossings");
+  }
+  assert.equal(kerbsidePlan(g, [...sides.values()], {taken}).length, 0, "a slot is filled once");
   // The illustrated phases never give both groups green.
   for (let t = 0; t < 120; t += 0.5) assert.ok(!(signalPhase(0, t) === "green" && signalPhase(1, t) === "green"));
   for (const label of Object.values(LIFE_ILLUSTRATIONS)) assert.ok(STYLES.illustrated.illustrations.includes(label), label);

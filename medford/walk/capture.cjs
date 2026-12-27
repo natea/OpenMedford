@@ -18,7 +18,7 @@ mkdirSync(out, {recursive: true});
 
 // Medford views: #east,north,heading on the Medford grid (feet) or a place key.
 const MEDFORD = [
-  ["medford-square", "#-1398.3,-325.6,90"],          // Medford Square, looking east along Salem Street
+  ["medford-square", "#-1398.3,-325.6,238"],         // Medford Square, the arrival view: west along Riverside Ave to the signals
   ["west-medford", "#-7627.1,829.6,0"],              // West Medford, the OpenStreetMap place point
   ["salem-street-shops", "#-660.1,-190,88"],         // Salem Street shop block, looking east
   ["residential-side-street", "#1032.2,197.1,169"],  // Vine Street, a residential street
