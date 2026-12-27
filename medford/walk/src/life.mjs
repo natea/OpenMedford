@@ -483,12 +483,17 @@ export function createLife(ctx) {
     if (plan.sidewalk.has(key)) return plan.sidewalk.get(key);
     let best = 0, bestGood = 2;
     const p = {};
-    for (const extra of plan.walks ? [3.6, 2.6, 5, 6.5, 8.5] : [3.6]) {
+    // OpenStreetMap widths run wide, so on many streets the City's sidewalk lies inside the nominal
+    // carriageway: there the City outline alone decides (negative: inside the nominal kerb).
+    const tries = plan.walks ? [3.6, 2.6, 5, 6.5, 8.5, -2, -4.5, -7, -9.5, -12] : [3.6];
+    for (const extra of tries) {
+      if (e.width / 2 + extra < 9) continue;
       let good = 0;
       for (let k = 1; k <= 5; k++) {
         along(e, (e.len * k) / 6, p);
         const off = side * (e.width / 2 + extra), x = p.x + p.dy * off, y = p.y - p.dx * off;
-        if (!onRoad(plan.g, x, y, -0.8) && (!plan.walks || plan.walks.hit(x, y, 0.8))) good++;
+        const walk = !plan.walks || plan.walks.hit(x, y, 0.8);
+        if (walk && (extra < 0 || !onRoad(plan.g, x, y, -0.8))) good++;
       }
       if (good > bestGood) {
         bestGood = good;
@@ -624,13 +629,13 @@ export function createLife(ctx) {
     const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: 3.9 + Math.random() * 1.3, phase: Math.random(), blend: null, trim: true};
     // Each person keeps a line of their own across the sidewalk, so a block does not walk in single file.
     a.j = (Math.random() - 0.5) * 2.6;
-    a.lane = o => a.side * (o.width / 2 + Math.max(1.6, (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j));
-    a.accept = (o, n) => walkable(o) && sidewalkOn(o, a.side * (o.a === n ? 1 : -1)) > 0;
+    a.lane = o => a.side * Math.max(8, o.width / 2 + (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j);
+    a.accept = (o, n) => walkable(o) && sidewalkOn(o, a.side * (o.a === n ? 1 : -1)) !== 0;
     a.off = a.lane(e);
     const p = place(a, {});
     // Not on top of someone else: people spread along the block rather than in a clump.
     for (const o of people) if (o.at && Math.hypot(o.at.x - p.x, o.at.y - p.y) < 16) return;
-    if (onRoad(plan.g, p.x, p.y, 0.5)) return;
+    if (onRoad(plan.g, p.x, p.y, 0.5) && !(plan.walks && plan.walks.hit(p.x, p.y, 0.5))) return;
     const movement = ctx.get("movement");
     if (movement && movement.inside && movement.inside(p.x, p.y)) return;
     a.actor = createActor("ped", Math.floor(Math.random() * 1e6));
@@ -772,7 +777,7 @@ export function createLife(ctx) {
           a.off = a.lane(a.e);
         }
         // Off the sidewalk and not crossing: someone standing in the traffic lane goes.
-        if (!a.blend && onRoad(plan.g, p.x, p.y, 0.8)) {
+        if (!a.blend && onRoad(plan.g, p.x, p.y, 0.8) && !(plan.walks && plan.walks.hit(p.x, p.y, 1))) {
           drop(people, i);
           continue;
         }
