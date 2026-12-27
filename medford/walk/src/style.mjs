@@ -116,8 +116,15 @@ const ILLUSTRATED = {
     "height of a structure with none recorded, drawn from its parcel's assessor storeys", "signal posts",
     // --- green.mjs (trees): what of a tree is drawn rather than recorded ---
     "tree height, branches and leaves (the City records each tree's place, trunk diameter and species)",
-    "tree pits", "shrubs along park edges"],
+    "tree pits", "shrubs along park edges",
     // --- end green.mjs ---
+    // --- street life (src/life-streets.mjs LIFE_ILLUSTRATIONS; added by the street life builder) ---
+    "signal mast arms, heads and phases at mapped OpenStreetMap signals", "street lamps and utility poles (Medford maps none)",
+    "street-name blades (names from OpenStreetMap)", "parked and moving vehicles", "people on the sidewalks",
+    "bus stop poles at MBTA stop points", "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
+    "hydrants, litter bins and bus stop benches",
+    // --- end street life ---
+  ],
   fog: [700, 2000],
   light: {hemi: 1.9, sun: 2.2},
 };

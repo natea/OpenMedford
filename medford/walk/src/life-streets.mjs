@@ -1,0 +1,486 @@
+// Street life plan: where the illustrated street furniture, parked cars and moving traffic go.
+// Pure: no three.js, no DOM, so Node tests can load it.
+//
+// Every position is in local feet on the Medford grid. What is a record and what is illustration:
+//   signals   one intersection per cluster of mapped OpenStreetMap traffic signals (record position);
+//             the mast arms, heads, their placement on each approach and the phase cycle are illustration.
+//   lamps     street lamps and utility poles: illustration. Medford maps no street lights.
+//   names     street-name blades at junctions of differently named OpenStreetMap streets: the names are
+//             OpenStreetMap records, the blades and their corners are illustration.
+//   parked    parked cars along the kerb, kept clear of City driveways, mapped crossings, signals and
+//             MBTA stops: illustration.
+//   edges     the driven street graph the moving cars and people follow: OpenStreetMap centerlines,
+//             widths as mapped or a class default (illustration).
+//   stops     MBTA bus stop points (record, approximate); the pole and flag drawn there are illustration.
+import {roadWidth} from "./style.mjs";
+
+export const LIFE_ILLUSTRATIONS = {
+  signals: "signal mast arms, heads and phases at mapped OpenStreetMap signals",
+  lamps: "street lamps and utility poles (Medford maps none)",
+  names: "street-name blades (names from OpenStreetMap)",
+  vehicles: "parked and moving vehicles",
+  people: "people on the sidewalks",
+  stops: "bus stop poles at MBTA stop points",
+  transit: "buses on MBTA route shapes and trains on MBTA lines (not live positions)",
+  fittings: "hydrants, litter bins and bus stop benches",
+};
+
+const NO_TRAFFIC = /^(proposed|construction|raceway|track|busway)$/;
+const SERVICE_SKIP = /^(parking_aisle|driveway|drive-through|emergency_access)$/;
+const RANK = {motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2, unclassified: 1, residential: 1, living_street: 0, service: -1};
+
+/** A small deterministic hash in [0, 1). */
+export function hash(...v) {
+  let n = 2166136261;
+  for (const x of v) n = Math.imul(n ^ (Math.round(x * 10) | 0), 16777619) ^ (n >>> 13);
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  return ((n ^ (n >>> 15)) >>> 0) / 4294967296;
+}
+
+const lines = g => (typeof g[0] === "number" ? [g] : g);
+const cls = tags => String(tags.highway || "").replace(/_link$/, "");
+
+/** Measured polyline in feet: {pts, cum, len}. */
+export function measure(pts) {
+  const cum = new Float64Array(pts.length / 2);
+  for (let k = 1; k < cum.length; k++) cum[k] = cum[k - 1] + Math.hypot(pts[2 * k] - pts[2 * k - 2], pts[2 * k + 1] - pts[2 * k - 1]);
+  return {pts, cum, len: cum[cum.length - 1] || 0};
+}
+
+/** Point, unit direction and segment index at distance s along a measured line. */
+export function along(m, s, out = {x: 0, y: 0, dx: 1, dy: 0}) {
+  const {pts, cum} = m;
+  const n = cum.length;
+  s = Math.max(0, Math.min(m.len, s));
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (cum[mid] <= s) lo = mid;
+    else hi = mid;
+  }
+  const seg = cum[hi] - cum[lo] || 1, t = (s - cum[lo]) / seg;
+  const ax = pts[2 * lo], ay = pts[2 * lo + 1], bx = pts[2 * hi], by = pts[2 * hi + 1];
+  out.x = ax + (bx - ax) * t;
+  out.y = ay + (by - ay) * t;
+  out.dx = (bx - ax) / seg;
+  out.dy = (by - ay) / seg;
+  return out;
+}
+
+/** A uniform grid of items by their bounding box, for nearby queries. */
+export function grid(cell = 250) {
+  const cells = new Map();
+  const key = (i, j) => i * 100003 + j;
+  return {
+    add(item, x0, y0, x1 = x0, y1 = y0) {
+      for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++)
+        for (let j = Math.floor(y0 / cell); j <= Math.floor(y1 / cell); j++) {
+          const k = key(i, j);
+          if (!cells.has(k)) cells.set(k, []);
+          cells.get(k).push(item);
+        }
+    },
+    near(x, y, r, fn) {
+      const seen = new Set();
+      for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++)
+        for (let j = Math.floor((y - r) / cell); j <= Math.floor((y + r) / cell); j++)
+          for (const it of cells.get(key(i, j)) || []) {
+            if (seen.has(it)) continue;
+            seen.add(it);
+            fn(it);
+          }
+    },
+  };
+}
+
+function inRing(x, y, r) {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const xi = r[i] / 10, yi = r[i + 1] / 10, xj = r[j] / 10, yj = r[j + 1] / 10;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/**
+ * The driven street graph from OpenStreetMap street features, split where streets share a vertex.
+ * Edges {id, name, cls, rank, width, oneway (1 along, -1 against, 0 both), a, b, ...measure}; nodes {x, y, edges}.
+ */
+export function driveGraph(streets) {
+  const ways = [];
+  for (const f of streets) {
+    if (f.kind !== "line" || !f.tags) continue;
+    const t = f.tags, c = cls(t), width = roadWidth(t);
+    if (!(width > 0) || NO_TRAFFIC.test(t.highway) || RANK[c] === undefined) continue;
+    if (c === "service" && SERVICE_SKIP.test(t.service || "")) continue;
+    if (t.area === "yes") continue;
+    const oneway = t.oneway === "yes" || t.oneway === "1" || t.junction === "roundabout" ? 1 : t.oneway === "-1" ? -1 : 0;
+    for (const line of lines(f.g)) if (line.length >= 4) ways.push({t, c, width, oneway, line});
+  }
+  const uses = new Map();
+  for (const {line} of ways)
+    for (let k = 0; k < line.length; k += 2) {
+      const key = line[k] + "," + line[k + 1];
+      uses.set(key, (uses.get(key) || 0) + (k === 0 || k === line.length - 2 ? 2 : 1));
+    }
+  const nodes = [], ids = new Map(), edges = [];
+  const node = (x, y) => {
+    const key = x + "," + y;
+    if (!ids.has(key)) {
+      ids.set(key, nodes.length);
+      nodes.push({x: x / 10, y: y / 10, edges: []});
+    }
+    return ids.get(key);
+  };
+  for (const w of ways) {
+    let start = 0;
+    for (let k = 2; k < w.line.length; k += 2) {
+      const last = k === w.line.length - 2;
+      if (!last && uses.get(w.line[k] + "," + w.line[k + 1]) < 2) continue;
+      const piece = w.line.slice(start, k + 2);
+      start = k;
+      const pts = new Float64Array(piece.length);
+      for (let i = 0; i < piece.length; i++) pts[i] = piece[i] / 10;
+      const m = measure(pts);
+      if (m.len < 1) continue;
+      const e = {id: edges.length, name: w.t.name || "", cls: w.c, rank: RANK[w.c], width: w.width, oneway: w.oneway,
+        lanes: parseInt(w.t.lanes) || 0, a: node(piece[0], piece[1]), b: node(piece[piece.length - 2], piece[piece.length - 1]), ...m};
+      edges.push(e);
+      nodes[e.a].edges.push(e.id);
+      nodes[e.b].edges.push(e.id);
+    }
+  }
+  const index = grid(250);
+  for (const e of edges) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < e.pts.length; k += 2) {
+      x0 = Math.min(x0, e.pts[k]); x1 = Math.max(x1, e.pts[k]);
+      y0 = Math.min(y0, e.pts[k + 1]); y1 = Math.max(y1, e.pts[k + 1]);
+    }
+    index.add(e, x0, y0, x1, y1);
+  }
+  return {nodes, edges, index};
+}
+
+/** Unit direction leaving node `n` along edge `e`, measured over the first `reach` feet. */
+export function leaving(g, e, n, reach = 40) {
+  const p = along(e, e.a === n ? Math.min(reach, e.len) : Math.max(0, e.len - reach));
+  const o = g.nodes[n];
+  const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
+  return [dx / d, dy / d];
+}
+
+/** Nearest point on any edge within r feet: {e, s, x, y, d} or null. */
+export function nearestEdge(g, x, y, r = 40, accept = () => true) {
+  let best = null;
+  g.index.near(x, y, r, e => {
+    if (!accept(e)) return;
+    const {pts, cum} = e;
+    for (let k = 2; k < pts.length; k += 2) {
+      const ax = pts[k - 2], ay = pts[k - 1], dx = pts[k] - ax, dy = pts[k + 1] - ay, L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(px - x, py - y);
+      if (d <= r && (!best || d < best.d)) best = {e, s: cum[k / 2 - 1] + t * Math.sqrt(L2), x: px, y: py, d};
+    }
+  });
+  return best;
+}
+
+/** Clusters of points within `r` feet of each other (single link). */
+function clusters(points, r) {
+  const out = [], used = new Uint8Array(points.length);
+  for (let i = 0; i < points.length; i++) {
+    if (used[i]) continue;
+    const c = [i];
+    used[i] = 1;
+    for (let k = 0; k < c.length; k++)
+      for (let j = 0; j < points.length; j++)
+        if (!used[j] && Math.hypot(points[j][0] - points[c[k]][0], points[j][1] - points[c[k]][1]) <= r) {
+          used[j] = 1;
+          c.push(j);
+        }
+    out.push(c.map(i => points[i]));
+  }
+  return out;
+}
+
+/**
+ * Signalised intersections from mapped OpenStreetMap signal points (feet). Each has its centre, the
+ * mapped points, and one approach for each street leg that carries traffic toward it:
+ * {d: outward unit vector, half: half width, name, cross: the street it meets, group: 0 or 1,
+ *  post: [x, y], head: [x, y]}. The approach placement is illustration.
+ */
+export function signalPlan(g, points) {
+  const out = [];
+  for (const pts of clusters(points, 110)) {
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    // The busiest graph node near the cluster is the intersection centre.
+    let centre = null;
+    const near = [];
+    g.nodes.forEach((n, i) => {
+      if (Math.abs(n.x - cx) > 140 || Math.abs(n.y - cy) > 140) return;
+      const d = Math.hypot(n.x - cx, n.y - cy);
+      if (d > 120) return;
+      near.push(i);
+      if (n.edges.length >= 3 && (!centre || n.edges.length > centre.deg || (n.edges.length === centre.deg && d < centre.d)))
+        centre = {i, deg: n.edges.length, d};
+    });
+    let C;
+    const raw = [];
+    if (centre) {
+      C = g.nodes[centre.i];
+      for (const i of near) {
+        const n = g.nodes[i];
+        if (Math.hypot(n.x - C.x, n.y - C.y) > 70) continue;
+        for (const id of n.edges) {
+          const e = g.edges[id];
+          const other = e.a === i ? e.b : e.a;
+          const o = g.nodes[other];
+          // Skip short links inside the junction itself.
+          if (Math.hypot(o.x - C.x, o.y - C.y) < 70 && e.len < 110) continue;
+          const [dx, dy] = leaving(g, e, i, 60);
+          // Traffic must be able to drive toward the centre along this leg.
+          const toward = e.oneway === 0 || (e.oneway === 1 ? e.b === i : e.a === i);
+          raw.push({d: [dx, dy], e, toward});
+        }
+      }
+    } else {
+      const hit = nearestEdge(g, cx, cy, 60);
+      if (!hit) continue;
+      C = {x: hit.x, y: hit.y};
+      const p = along(hit.e, hit.s);
+      for (const s of [1, -1]) raw.push({d: [p.dx * s, p.dy * s], e: hit.e,
+        toward: hit.e.oneway === 0 || hit.e.oneway === (s === 1 ? -1 : 1)});
+    }
+    // Merge legs that point the same way (a divided street, a doubled way).
+    const legs = [];
+    for (const r of raw) {
+      const same = legs.find(l => l.d[0] * r.d[0] + l.d[1] * r.d[1] > Math.cos(Math.PI / 6));
+      if (same) {
+        same.toward = same.toward || r.toward;
+        if (r.e.rank > same.e.rank || (r.e.rank === same.e.rank && r.e.width > same.e.width)) same.e = r.e;
+        continue;
+      }
+      legs.push({...r});
+    }
+    if (legs.length < 2) continue;
+    const axis = legs.reduce((a, l) => (l.e.rank > a.e.rank || (l.e.rank === a.e.rank && l.e.width > a.e.width) ? l : a), legs[0]).d;
+    for (const l of legs) l.group = Math.abs(l.d[0] * axis[0] + l.d[1] * axis[1]) > Math.cos(Math.PI / 4) ? 0 : 1;
+    const crossHalf = group => Math.max(14, ...legs.filter(l => l.group !== group).map(l => l.e.width / 2));
+    const approaches = [];
+    for (const l of legs) {
+      if (!l.toward) continue;
+      const half = l.e.width / 2, t = [-l.d[0], -l.d[1]], r = [t[1], -t[0]];
+      const ahead = crossHalf(l.group) + 7;
+      const cross = legs.filter(o => o !== l && o.e.name && o.e.name !== l.e.name)
+        .sort((a, b) => Math.abs(a.d[0] * l.d[0] + a.d[1] * l.d[1]) - Math.abs(b.d[0] * l.d[0] + b.d[1] * l.d[1]))[0];
+      const twoWay = l.e.oneway === 0;
+      approaches.push({
+        d: l.d, half, name: l.e.name, cross: cross ? cross.e.name : "", group: l.group,
+        post: [C.x + t[0] * ahead + r[0] * (half + 4), C.y + t[1] * ahead + r[1] * (half + 4)],
+        head: [C.x + t[0] * ahead + r[0] * (twoWay ? half * 0.45 : 0), C.y + t[1] * ahead + r[1] * (twoWay ? half * 0.45 : 0)],
+        stop: crossHalf(l.group) + 4,
+      });
+    }
+    if (approaches.length) out.push({x: C.x, y: C.y, node: centre ? centre.i : -1, points: pts, approaches});
+  }
+  return out;
+}
+
+/** The phase of a signal group at time t seconds: "green", "yellow" or "red". Illustration. */
+export function signalPhase(group, t, offset = 0) {
+  const cycle = 56, s = (((t + offset) % cycle) + cycle) % cycle;
+  const a = s < 24 ? "green" : s < 28 ? "yellow" : "red";
+  const b = s >= 29 && s < 51 ? "green" : s >= 51 && s < 55 ? "yellow" : "red";
+  return group === 0 ? a : b;
+}
+
+/** True when (x, y) lies inside the illustrated carriageway of any street of the graph. */
+export function onRoad(g, x, y, margin = 0.3) {
+  let hit = false;
+  g.index.near(x, y, 30, e => {
+    if (hit) return;
+    const {pts} = e, h = e.width / 2 - margin;
+    for (let k = 2; k < pts.length && !hit; k += 2) {
+      const ax = pts[k - 2], ay = pts[k - 1], dx = pts[k] - ax, dy = pts[k + 1] - ay, L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      if (Math.hypot(ax + t * dx - x, ay + t * dy - y) < h) hit = true;
+    }
+  });
+  return hit;
+}
+
+/** A lookup of City polygons (driveways, sidewalks; flat tenths rings) by point. */
+export const polygonIndex = features => drivewayIndex(features);
+
+/** A lookup of City driveway polygons (flat tenths rings) by point. */
+export function drivewayIndex(features) {
+  const idx = grid(100);
+  for (const f of features || []) {
+    if (f.kind === "line" || f.kind === "point") continue;
+    for (const r of lines(f.g)) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let k = 0; k < r.length; k += 2) {
+        x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]);
+        y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]);
+      }
+      idx.add({r, x0: x0 / 10, y0: y0 / 10, x1: x1 / 10, y1: y1 / 10}, x0 / 10, y0 / 10, x1 / 10, y1 / 10);
+    }
+  }
+  return {
+    /** True when (x, y) lies within `pad` feet of a driveway's box and inside it or near it. */
+    hit(x, y, pad = 0) {
+      let found = false;
+      idx.near(x, y, pad + 1, d => {
+        if (found || x < d.x0 - pad || x > d.x1 + pad || y < d.y0 - pad || y > d.y1 + pad) return;
+        if (pad === 0 ? inRing(x, y, d.r) : inRing(x, y, d.r) || [[pad, 0], [-pad, 0], [0, pad], [0, -pad]].some(([a, b]) => inRing(x + a, y + b, d.r)))
+          found = true;
+      });
+      return found;
+    },
+  };
+}
+
+/** Points to keep clear of, by a radius each: [[x, y, r], ...] in feet. */
+function clearance(list) {
+  const idx = grid(100);
+  for (const p of list) idx.add(p, p[0] - p[2], p[1] - p[2], p[0] + p[2], p[1] + p[2]);
+  return (x, y) => {
+    let hit = false;
+    idx.near(x, y, 1, p => (hit = hit || Math.hypot(p[0] - x, p[1] - y) < p[2]));
+    return hit;
+  };
+}
+
+const LAMP_CLASSES = new Set(["primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "trunk"]);
+const PARK_CLASSES = new Set(["secondary", "tertiary", "unclassified", "residential", "living_street"]);
+
+/**
+ * Static street furniture along the graph: lamps [{x, y, u, v, kind}] (u, v the unit vector from the
+ * pole toward the street), parked cars [{x, y, h (heading, radians clockwise from north), seed}] and name
+ * blades [{x, y, names: [a, b], angle}]. `avoid` lists [x, y, r] points to keep clear (crossings,
+ * signals, stops); `drives` is a drivewayIndex.
+ */
+export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks = null} = {}) {
+  const lamps = [], parked = [], names = [];
+  const clear = clearance(avoid);
+  const signalAt = clearance(signals.map(s => [s.x, s.y, 120]));
+  const p = {x: 0, y: 0, dx: 1, dy: 0};
+  const junctionClear = (e, n) => {
+    const node = g.nodes[n];
+    if (node.edges.length < 3) return node.edges.length === 1 ? 6 : 0;
+    return Math.max(14, ...node.edges.map(id => g.edges[id].width / 2)) + 12;
+  };
+  for (const e of g.edges) {
+    const major = e.rank >= 3;
+    // Lamps: davit lamps on both sides of a main street, wooden utility poles on one side of a side street.
+    if (LAMP_CLASSES.has(e.cls) && e.len > 30) {
+      const s0 = junctionClear(e, e.a), s1 = e.len - junctionClear(e, e.b);
+      const spacing = major ? 105 : 125, side0 = hash(e.id, 7) < 0.5 ? 1 : -1;
+      let k = 0;
+      for (let s = s0 + spacing * (0.25 + 0.5 * hash(e.id, 3)); s < s1; s += spacing, k++) {
+        const side = major ? (k % 2 ? 1 : -1) : side0;
+        along(e, s, p);
+        const nx = p.dy * side, ny = -p.dx * side; // to the right of the line when side = 1
+        const off = e.width / 2 + (major ? 2.2 : 2.6);
+        const x = p.x + nx * off, y = p.y + ny * off;
+        if (clear(x, y) || (drives && drives.hit(x, y, 2)) || onRoad(g, x, y, -1)) continue;
+        lamps.push({x, y, u: -nx, v: -ny, kind: major ? "davit" : "utility", edge: e.id});
+      }
+    }
+    // Parked cars along the kerb.
+    if (PARK_CLASSES.has(e.cls) && e.width >= 22 && e.len > 40) {
+      const both = e.width >= 30 && !e.oneway;
+      // On a one-way street park on the right; on a two-way street on one side or, when wide, both.
+      const sides = both ? [1, -1] : e.oneway ? [e.oneway] : [hash(e.id, 11) < 0.5 ? 1 : -1];
+      const s0 = junctionClear(e, e.a) + 12, s1 = e.len - junctionClear(e, e.b) - 12;
+      for (const side of sides) {
+        const busy = e.rank >= 2 ? 0.62 : 0.48;
+        for (let s = s0 + 11; s < s1 - 9; s += 21.5) {
+          if (hash(e.id, s, side) > busy) continue;
+          along(e, s, p);
+          const nx = p.dy * side, ny = -p.dx * side;
+          const off = e.width / 2 - 3.9;
+          const x = p.x + nx * off, y = p.y + ny * off;
+          if (clear(x, y) || signalAt(x, y)) continue;
+          // Keep the kerb in front of a City driveway clear.
+          const kx = p.x + nx * (e.width / 2 + 1.5), ky = p.y + ny * (e.width / 2 + 1.5);
+          if (drives && (drives.hit(kx, ky, 6) || drives.hit(x, y, 4))) continue;
+          // The kerb must not be another carriageway (a median of a divided street).
+          if (onRoad(g, kx + nx * 2, ky + ny * 2, -0.5)) continue;
+          // Park facing the direction of travel on that side.
+          const dir = side === 1 ? 1 : -1;
+          const h = Math.atan2(p.dx * dir, p.dy * dir) + (hash(e.id, s, 5) - 0.5) * 0.03;
+          parked.push({x, y, h, seed: Math.floor(hash(e.id, s, side, 9) * 1e6)});
+        }
+      }
+    }
+  }
+  // Name blades at junctions where differently named streets meet.
+  g.nodes.forEach((n, i) => {
+    if (n.edges.length < 3) return;
+    const named = [...new Set(n.edges.map(id => g.edges[id]).filter(e => e.name && e.rank >= 0).map(e => e.name))];
+    if (named.length < 2 || signalAt(n.x, n.y)) return;
+    const es = n.edges.map(id => g.edges[id]);
+    const a = es.find(e => e.name === named[0]), b = es.find(e => e.name === named[1]);
+    const [ax, ay] = leaving(g, a, i), [bx, by] = leaving(g, b, i);
+    // The corner between the two streets, out past both kerbs.
+    let cx = ax + bx, cy = ay + by;
+    const cl = Math.hypot(cx, cy);
+    if (cl < 0.2) {
+      cx = -ay;
+      cy = ax;
+    } else {
+      cx /= cl;
+      cy /= cl;
+    }
+    const off = Math.max(a.width, b.width) / 2 + 5;
+    const sin = Math.abs(ax * by - ay * bx) || 1;
+    const k = Math.min(off / Math.max(0.5, sin), off * 1.8);
+    const x = n.x + cx * k, y = n.y + cy * k;
+    if (clear(x, y) || (drives && drives.hit(x, y, 1))) return;
+    names.push({x, y, names: [named[0], named[1]], dirs: [[ax, ay], [bx, by]]});
+  });
+  // Hydrants: one a block side near its start and one every 330 ft after, at the kerb (illustration).
+  // Litter bins at the corners of signalised junctions (illustration).
+  const fittings = [];
+  for (const e of g.edges) {
+    if (e.rank < 1 || e.rank > 4 || e.len < 60) continue;
+    const s0 = junctionClear(e, e.a) + 6, s1 = e.len - junctionClear(e, e.b) - 6;
+    const side = hash(e.id, 21) < 0.5 ? 1 : -1;
+    for (let s = s0 + 4 * hash(e.id, 23); s < s1; s += 330) {
+      along(e, s, p);
+      const nx = p.dy * side, ny = -p.dx * side, off = e.width / 2 + 1.6;
+      const x = p.x + nx * off, y = p.y + ny * off;
+      if (clear(x, y) || (drives && drives.hit(x, y, 3)) || onRoad(g, x, y, -0.8) || (walks && !walks.hit(x, y, 2.5))) continue;
+      fittings.push({kind: "hydrant", x, y, axis: Math.atan2(-ny, -nx)});
+    }
+  }
+  for (const sg of signals)
+    for (const a of sg.approaches) {
+      const t = [-a.d[0], -a.d[1]];
+      const x = a.post[0] - t[0] * 5 + t[1] * 1.5, y = a.post[1] - t[1] * 5 - t[0] * 1.5;
+      if (onRoad(g, x, y, -0.8) || (drives && drives.hit(x, y, 1)) || (walks && !walks.hit(x, y, 2.5))) continue;
+      fittings.push({kind: "bin", x, y, axis: Math.atan2(a.d[1], a.d[0])});
+    }
+  return {lamps, parked, names, fittings};
+}
+
+/** Bucket items with {x, y} by 1,000 ft tile key. */
+export function byTile(items, key) {
+  const out = new Map();
+  for (const it of items) {
+    const k = key(it.x, it.y);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push(it);
+  }
+  return out;
+}
+
+/** Shorten a street name for a blade: "Salem Street" -> "Salem St". */
+export function bladeName(name) {
+  return String(name)
+    .replace(/\bStreet$/, "St").replace(/\bAvenue$/, "Ave").replace(/\bRoad$/, "Rd").replace(/\bPlace$/, "Pl")
+    .replace(/\bParkway$/, "Pkwy").replace(/\bSquare$/, "Sq").replace(/\bTerrace$/, "Ter").replace(/\bCourt$/, "Ct")
+    .replace(/\bBoulevard$/, "Blvd").replace(/\bHighway$/, "Hwy").replace(/\bDrive$/, "Dr").replace(/\bLane$/, "Ln");
+}
