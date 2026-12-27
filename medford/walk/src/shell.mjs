@@ -139,7 +139,9 @@ export function shellMeshes(THREE, plans, mats, name = "") {
     const footing = new THREE.Color(masonry ? "#b9a99a" : L.finish === "block" ? "#a8a39a" : "#9d978d");
     const zG = p.floor + p.ground, zBody = zG + (p.levels - 1) * p.storey;
     const shopWalls = new Set(p.shopWalls || []);
-    const big = !COMMERCIAL.has(p.cls) && (p.cls === "apartment" || p.cls === "office" || p.cls === "civic") && p.levels >= 4;
+    // A tall block: a lighter stone base storey, a belt over it and piers (its shop street walls are
+    // drawn as a shop row instead).
+    const big = (p.cls === "apartment" || p.cls === "office" || p.cls === "civic" || p.cls === "shop") && p.levels >= 4;
     const wood = L.kind === "wood";
     const accent = new THREE.Color(L.accent);
     const site = [cur.cx, cur.cy];
@@ -193,7 +195,7 @@ export function shellMeshes(THREE, plans, mats, name = "") {
           cur.col = trimCol;
           prism(tb, w, 0, 0.5, p.floor - 0.2, zBody, 0.12, "fs");
         }
-        if (big && !w.facet) {
+        if (big && !shop && !w.facet) {
           cur.col = q.set("#d6cdbd");
           prism(tb, w, -0.2, w.len + 0.2, zG - 0.5, zG + 0.15, 0.6, "ftb");
           if (w.len >= 20) {

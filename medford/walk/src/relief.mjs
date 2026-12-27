@@ -323,7 +323,16 @@ export function* reliefSteps(THREE, plans, opts) {
           nx: w.nx, ny: w.ny, w: 1.6, h: 0.42, text: num[1], fg: L.kind === "wood" ? "#2b2b2b" : "#e8d9a8", face: 1});
         if (porch) return;
         const portico = wood && L.seed % 2 === 0;
-        if (portico) {
+        if (p.levels >= 4 && !wood) {
+          // The entrance of a tall block: a flat metal canopy on two rods, over glazed double doors.
+          const cw = Math.min(width + 1.5, 11);
+          box(0, dh + 1.5, 2.4, cw, 0.7, 4.8, "#3a3d40");
+          box(0, dh + 1.92, 2.4, cw - 0.2, 0.14, 4.6, "#4a4d51");
+          for (const s of [-1, 1]) slope(0, 0.55, s * (cw / 2 - 0.5), dh + 2.9, 2.2, 0.08, 0.08, 4.2, RAIL);
+          room = [dw + 4, p.storey, (L.seed % 977) * 0.41, OFFICE];
+          for (const s of [-1, 1]) pane(s * dw / 4, dh / 2 + 0.2, 0.06, dw / 2 - 0.3, dh - 1.2, "#2a3640");
+          room = null;
+        } else if (portico) {
           // A portico: two columns on the landing, an entablature and a pediment.
           for (const s of [-1, 1]) {
             box(s * (dw / 2 + 0.95), (dh + 1.1) / 2, 2.75, 0.42, dh + 1.1, 0.42, trim);
