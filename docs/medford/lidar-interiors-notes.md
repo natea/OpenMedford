@@ -149,7 +149,7 @@ Geometry mode must keep working. A scanned interior is illustration and carries 
 - `make-room.mjs` writes a self-made stand-in room: a 6 m by 4.5 m box with a door gap, a counter and two shelves, with vertex colours and no textures. It is not a scan and not a third-party asset. The output `room.glb` is **8,084 bytes** (264 vertices, 132 triangles).
 - `index.html` shows a brick box with a dark door. Clicking the door fades to black, loads `room.glb` with GLTFLoader only then, places it at the door, and fades in. **Back outside** fades, disposes the room and returns.
 
-It was tested in a local Chromium: the door click entered the room and the button returned outside, with no console errors apart from a missing favicon. To try it, run `node docs/medford/lidar-interiors-demo/make-room.mjs` and `npm ci --prefix viewer --ignore-scripts --no-audit --no-fund`. Then serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and open `/docs/medford/lidar-interiors-demo/`. The glb is generated and not committed.
+It was tested in a local Chromium: the door click entered the room and the button returned outside, with no console errors apart from a missing favicon. To try it, run `npm ci --prefix viewer --ignore-scripts --no-audit --no-fund`. Then serve the repository root with `python3 -m http.server 8000 --bind 127.0.0.1` and open `/docs/medford/lidar-interiors-demo/`. The committed `room.glb` is the 8,084-byte placeholder, and `make-room.mjs` regenerates it byte for byte.
 
 ## 6. Privacy and rights
 
