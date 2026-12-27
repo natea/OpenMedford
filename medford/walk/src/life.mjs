@@ -317,7 +317,9 @@ export function createLife(ctx) {
     }
     const g = new THREE.PlaneGeometry(1, 1);
     g.rotateX(-Math.PI / 2);
-    blobs = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({map, transparent: true, depthWrite: false, color: 0xffffff}), 96);
+    // [integration r2] room for the people's foot shade too (Cambridge's avenue-life keeps soft contact
+    // under feet when phones drop cast shadows; the light piece found people without any).
+    blobs = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({map, transparent: true, depthWrite: false, color: 0xffffff}), 160);
     blobs.name = "contact shadows";
     blobs.frustumCulled = false;
     blobs.renderOrder = 1;
@@ -797,14 +799,20 @@ export function createLife(ctx) {
     const b = blobShadows(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
     let n = 0;
     for (const c of cars) {
-      if (!c.at || n >= 96) continue;
+      if (!c.at || n >= 120) continue;
       q.setFromAxisAngle(up, -c.shown);
       b.setMatrixAt(n++, m.compose(p.set(c.at.x, ground(c.at.x, c.at.y) + ROAD_Z + 0.03, -c.at.y), q, sc.set(c.bike ? 2.2 : 7.6, 1, c.len + 2.5)));
     }
     for (const o of buses) {
-      if (!o.at || n >= 96) continue;
+      if (!o.at || n >= 120) continue;
       q.setFromAxisAngle(up, -o.at[2]);
       b.setMatrixAt(n++, m.compose(p.set(o.at[0], ground(o.at[0], o.at[1]) + ROAD_Z + 0.03, -o.at[1]), q, sc.set(10.5, 1, 43)));
+    }
+    // [integration r2] Soft contact under each person's feet, on the sidewalk they walk on.
+    for (const a of people) {
+      if (!a.at || n >= 160) continue;
+      q.setFromAxisAngle(up, -(a.shown || 0));
+      b.setMatrixAt(n++, m.compose(p.set(a.at.x, ground(a.at.x, a.at.y) + WALK_Z + 0.02, -a.at.y), q, sc.set(2.1, 1, 2.1)));
     }
     b.count = n;
     b.instanceMatrix.needsUpdate = true;

@@ -23,6 +23,7 @@ export function createPace(ctx) {
   function frame() {
     // The shell's work times include the last frame's render. Follow them, slowly upward and quickly down.
     const n = W.workTimes.length;
+    left = budget(); // [integration r2] a fresh slice every frame, even before the first work time
     if (!n) return;
     const last = Math.max(0, W.workTimes[n - 1] - used);
     spent += (last - spent) * (last > spent ? 0.2 : 0.5);
