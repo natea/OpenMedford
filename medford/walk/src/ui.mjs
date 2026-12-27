@@ -454,17 +454,24 @@ export function createUI(ctx) {
 
   function showBuilding(rec) {
     const m = data.manifest;
+    // Recorded height, or (Illustrated, buildings piece) the assessor storeys it is drawn from as illustration.
+    const storeys = rec.drawnFrom || rec.storeys;
     let h;
     if (rec.height !== null && rec.height !== undefined)
       h = `${rec.height.toFixed(1)} ft<br><small>Basis: ${esc(m.city.heights.basis)}. Unit not stated by the City; read as feet.</small>`;
-    else if (rec.storeys && ctx.style().name === "illustrated")
-      h = `<span class="illus">Height not recorded; drawn from ${rec.storeys} storeys as illustration.</span>` +
-        `<small>Storeys: assessor record${rec.storeysSource ? " " + esc(rec.storeysSource) : ""}. In Geometry it stays a low marker.</small>`;
+    else if (storeys && ctx.style().name === "illustrated")
+      h = `<span class="illus">Height not recorded; drawn from ${storeys} storeys as illustration.</span>` +
+        `<small>Storeys: MassGIS assessor record${rec.front ? ", parcel " + esc(rec.front.loc) : rec.storeysSource ? " " + esc(rec.storeysSource) : ""}. In Geometry it stays a low marker.</small>`;
     else h = "Height not recorded. Drawn as a low marker. No height is invented.";
+    // [gauntlet buildings] Illustrated fronts: what is drawn from the assessor record, and what is illustration.
+    const assessor = rec.front ? `<dt>Assessor (rank 1 parcel ${esc(rec.front.loc)})</dt><dd>${esc(rec.front.style || "no style")}` +
+      `${rec.front.stories ? ", " + rec.front.stories + " storeys" : ""}${rec.front.year ? ", built " + rec.front.year : ""}` +
+      `${rec.front.use ? "; " + esc(rec.front.use) : ""}${rec.front.main ? "" : ". Not the largest structure on the parcel."}</dd>` : "";
+    const illustrated = rec.illustration ? `<dt>Illustration</dt><dd>${esc(rec.illustration)}</dd>` : "";
     showInfo(`<h2>Structure ${esc(rec.struct)}</h2><dl>
       <dt>Snapshot and row</dt><dd>${esc(m.snapshot)}, row ${rec.row}</dd>
       <dt>Outline</dt><dd>${esc(rec.type)}, traced from ${esc(rec.imagery || "imagery not stated")} (${esc(rec.imageryDate || "no year")})</dd>
-      <dt>Height</dt><dd>${h}</dd></dl>
+      <dt>Height</dt><dd>${h}</dd>${assessor}${illustrated}</dl>
       <p class="links"><a href="${MAP}#struct=${encodeURIComponent(rec.struct)}">Open in the parcel map</a></p>
       <p class="small">Outline: MassGIS Building Structures. The imagery year is when the picture was taken, not when the building was built.</p>`);
   }

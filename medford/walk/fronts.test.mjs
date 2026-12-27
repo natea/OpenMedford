@@ -1,0 +1,156 @@
+// node --test medford/walk/fronts.test.mjs
+// Illustrated fronts (src/fronts.mjs, src/shell.mjs, src/relief.mjs) against the committed Medford data.
+// The scene tests need three from viewer/node_modules (npm ci --prefix viewer) and skip without it.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {existsSync, readFileSync} from "node:fs";
+import {gunzipSync} from "node:zlib";
+import {dirname, resolve} from "node:path";
+import {fileURLToPath, pathToFileURL} from "node:url";
+import {parseHeights, terrain, tileKey, tileOf} from "./src/geo.mjs";
+import {boxOf, buildingMeshes, illustrationsIn} from "./src/meshes.mjs";
+import {STYLES} from "./src/style.mjs";
+import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing} from "./src/fronts.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const json = p => JSON.parse(readFileSync(resolve(root, p), "utf8"));
+const gz = p => JSON.parse(gunzipSync(readFileSync(resolve(root, p))).toString("utf8"));
+const manifest = json("data/medford/walk/manifest.json");
+const ground = terrain(json("data/medford/layers/terrain.json"));
+const fronts = frontsTable(gz("data/medford/walk/fronts/fronts.json.gz"));
+const heights = manifest.city ? parseHeights(readFileSync(resolve(root, manifest.city.heights.path), "utf8")) : null;
+const square = manifest.places.find(p => p.key === "medford-square");
+const tileAt = (x, y) => {
+  const e = manifest.tiles.find(t => tileKey(...t.tile) === tileKey(...tileOf(x, y)));
+  return gz("data/medford/walk/" + e.file);
+};
+const tiles = [tileAt(square.point[0] / 10, square.point[1] / 10), tileAt(1032, 197)];
+const all = tiles.flatMap(t => t.b);
+const threePath = resolve(root, "viewer/node_modules/three/build/three.module.js");
+const THREE = existsSync(threePath) ? await import(pathToFileURL(threePath)) : null;
+
+test("every structure has its rank 1 parcel's assessor fields", () => {
+  for (const b of all) {
+    const f = fronts.get(b[0]);
+    assert.ok(f, "row " + b[0]);
+    assert.match(f.loc, /^[FM]_/);
+    assert.ok(["house", "threedecker", "apartment", "shop", "office", "industrial", "civic", "outbuilding", "other"].includes(f.front));
+  }
+});
+
+test("outlines are counter-clockwise and the oriented box holds them", () => {
+  for (const b of all.slice(0, 300)) {
+    const [s] = outlines(b);
+    if (!s) continue;
+    let a = 0;
+    for (let i = 0, j = s.pts.length - 1; i < s.pts.length; j = i++) a += s.pts[j][0] * s.pts[i][1] - s.pts[i][0] * s.pts[j][1];
+    assert.ok(a > 0);
+    const o = orientedBox(s.pts, s.area);
+    assert.ok(o.L >= o.W && o.fill > 0 && o.fill <= 1.0001);
+    for (const [x, y] of s.pts) {
+      const u = (x - o.cx) * o.ax + (y - o.cy) * o.ay, v = -(x - o.cx) * o.ay + (y - o.cy) * o.ax;
+      assert.ok(Math.abs(u) <= o.L + 1e-6 && Math.abs(v) <= o.W + 1e-6);
+    }
+  }
+});
+
+test("a roof is fitted inside the recorded height and walls carry whole storeys", {skip: !heights && "no City heights"}, () => {
+  let pitched = 0, planned = 0;
+  for (const b of all) {
+    const box = boxOf(b, heights, ground.height);
+    const p = plan(b, box, fronts.get(b[0]), ground.height);
+    if (!p) continue;
+    planned++;
+    if (box.height !== null) {
+      assert.ok(p.top <= box.top + 1e-6, "row " + b[0]);
+      assert.equal(p.drawnFrom, 0);
+    }
+    assert.ok(p.eave <= p.top + 1e-6 && p.levels >= 1 && p.storey >= 6 && p.storey <= 15, "row " + b[0]);
+    for (const w of p.walls) assert.ok(Math.max(w.z0, w.z1) <= p.top + 1e-6 && Math.min(w.z0, w.z1) >= p.eave - 1e-6);
+    if (p.roof.form !== "flat") {
+      pitched++;
+      assert.ok(p.eave - p.floor >= 7.5 - 1e-6);
+      // Each gable wall lies on one side of the ridge, so its top is a straight line.
+      const {cx, cy, ax, ay} = p.roof.box;
+      for (const w of p.roof.form === "gable" ? p.walls : []) {
+        const s0 = -(w.x0 - cx) * ay + (w.y0 - cy) * ax, s1 = -(w.x1 - cx) * ay + (w.y1 - cy) * ax;
+        assert.ok(Math.min(Math.abs(s0), Math.abs(s1)) <= 0.051 || s0 * s1 > 0, "a wall crosses the ridge");
+      }
+    }
+  }
+  assert.ok(planned > all.length * 0.8 && pitched > 50, `${planned} planned, ${pitched} pitched`);
+});
+
+test("with no recorded height only a parcel's largest structure is raised, from its assessor storeys", () => {
+  let raised = 0;
+  for (const b of all) {
+    const box = boxOf(b, null, ground.height);
+    assert.equal(box.height, null);
+    const info = fronts.get(b[0]);
+    const p = plan(b, box, info, ground.height);
+    if (!p) continue;
+    raised++;
+    assert.ok(info.main && info.stories > 0);
+    assert.equal(p.drawnFrom, info.stories);
+  }
+  assert.ok(raised > 0);
+});
+
+test("a front door or shopfront goes on a wall that faces a mapped street", () => {
+  const index = streetIndex([["Test St", [0, -200, 2000, -200], 0, 1, 2]]);
+  const b = [1, "x", "", "", "", [[[0, 0, 400, 0, 400, 300, 0, 300, 0, 0]]]];
+  const p = plan(b, {base: 0, top: 30, height: 30}, {main: true, stories: 2, front: "house", style: "Col/Garr/Tudor"}, () => 0);
+  const k = frontWall(p, index);
+  assert.ok(k >= 0);
+  assert.ok(p.walls[k].ny < -0.99, "the south wall faces the street to the south");
+  assert.ok(facing(index, p.walls[k]).d < 25);
+  const {n, slot} = bays(p.walls[k]);
+  assert.ok(n >= 4 && Math.abs(n * slot - p.walls[k].len) < 1e-9);
+});
+
+test("the shell labels every mesh and picks back to its records", {skip: !THREE && "three is not installed"}, async () => {
+  const {shellMeshes} = await import("./src/shell.mjs");
+  const {reliefSteps} = await import("./src/relief.mjs");
+  const m = () => new THREE.MeshLambertMaterial();
+  const mats = {masked: m, plain: m, roof: m(), flat: m(), trim: m(), solid: m(), glassFor: m};
+  const plans = [];
+  for (const b of tiles[1].b) {
+    const box = boxOf(b, heights, ground.height);
+    const p = plan(b, box, fronts.get(b[0]), ground.height);
+    if (!p) continue;
+    p.front = -1;
+    p.record = {row: b[0]};
+    plans.push(p);
+  }
+  const shell = shellMeshes(THREE, plans, mats, "test");
+  const scene = new THREE.Scene();
+  scene.add(shell);
+  assert.ok(shell.children.length >= 4);
+  for (const mesh of shell.children) {
+    assert.equal(mesh.userData.kind, "structures");
+    assert.ok(mesh.userData.illustration);
+    assert.equal(mesh.userData.starts.length, plans.length);
+    assert.ok(mesh.userData.starts.every((s, i, a) => !i || s >= a[i - 1]));
+  }
+  const near = plans.slice(0, 25);
+  const gen = reliefSteps(THREE, near, {eye: [near[0].roof.box.cx, near[0].roof.box.cy], fine: 100, mats, ground: ground.height});
+  let r;
+  do r = gen.next();
+  while (!r.done);
+  scene.add(r.value);
+  assert.ok(r.value.userData.counts.boxes > 0 && r.value.userData.counts.panes > 0);
+  const labels = illustrationsIn(scene);
+  for (const [name, label] of labels)
+    assert.ok(STYLES.illustrated.illustrations.some(x => label.includes(x.split(" ")[0])), name + ": " + label);
+});
+
+test("geometry mode draws records only: no front is planned and nothing is labelled", {skip: !THREE && "three is not installed"}, () => {
+  // buildings.mjs plans fronts only in Illustrated mode; Geometry mode builds buildingMeshes alone.
+  const b = buildingMeshes(THREE, tiles[1], heights, ground.height, STYLES.geometry);
+  const scene = new THREE.Scene();
+  scene.add(b.mesh);
+  if (b.outlines) scene.add(b.outlines);
+  assert.deepEqual(illustrationsIn(scene), []);
+  const src = readFileSync(resolve(root, "medford/walk/src/buildings.mjs"), "utf8");
+  assert.match(src, /style\.name === "illustrated" && fronts/);
+});

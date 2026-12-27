@@ -39,9 +39,13 @@ def main():
     # --- gauntlet pieces (walk-feel): the Walk search address list matches its builder.
     run(python, "-m", "medford_walk.feel", "--check")
     # --- end gauntlet pieces
+    # [gauntlet buildings] The assessor fields each structure's front is drawn from equal a rebuild.
+    run(python, "-m", "medford_walk.fronts", "--check")
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")
+        # [gauntlet buildings] Illustrated fronts: roofs inside the recorded height, storeys, labels.
+        run("node", "--test", "medford/walk/fronts.test.mjs")
     run(python, "layers/check.py", "--city", city)
     run(python, "baseline.py", "--check", "--city", city)
     run(python, "envelopes.py", "--check", "--city", city)

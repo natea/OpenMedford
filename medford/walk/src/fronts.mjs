@@ -1,0 +1,353 @@
+// Fronts: how the Walk draws a Medford structure in Illustrated mode, worked out from its records.
+// Pure functions, no three.js, so Node tests can run them.
+//
+// Records: the MassGIS outline, the City height when one is recorded, and the assessor style, storeys,
+// year and use of the structure's rank 1 parcel (data/medford/walk/fronts/, medford_walk/fronts.py).
+// Everything a plan adds is illustration: the roof form, wall finish, paint, storey lines, window bays,
+// the door and stoop, and a shopfront. A roof is fitted inside the recorded height, never above it.
+// A structure with no recorded height is raised from its parcel's assessor storeys only when it is the
+// largest structure on that parcel; the plan says so (plan.drawnFrom), and Geometry mode never asks.
+//
+// Units are feet on the Medford grid: x east, y north, z up (NAVD88 from the terrain).
+
+export const STOREY_FT = 10.5;
+export const BAY_FT = 8.1;
+
+export function hash(n) {
+  n = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  n ^= n >>> 13;
+  n = Math.imul(n, 0xc2b2ae35);
+  return (n ^ (n >>> 16)) >>> 0;
+}
+
+/** The fronts file as a lookup: get(source_row) -> assessor fields of the structure's parcel, or null. */
+export function frontsTable(json) {
+  const byRow = new Map();
+  for (const [row, parcel, main, share] of json.structures) byRow.set(row, [parcel, main, share]);
+  return {
+    snapshot: json.snapshot,
+    get(row) {
+      const s = byRow.get(row);
+      if (!s) return null;
+      const [loc, use, style, stories, year, units, front, useDesc] = json.parcels[s[0]];
+      return {loc, use, style: json.styles[style], stories, year, units, front: json.fronts[front],
+        useDesc: json.uses[useDesc], main: !!s[1], share: s[2]};
+    },
+  };
+}
+
+// ---------- geometry helpers ----------
+
+/** The outer rings of a structure in feet, largest first, each counter-clockwise, with its area. */
+export function outlines(b) {
+  const out = [];
+  for (const poly of b[5]) {
+    const r = poly[0], pts = [];
+    for (let k = 0; k < r.length; k += 2) pts.push([r[k] / 10, r[k + 1] / 10]);
+    if (pts.length > 2 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
+    let a = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    if (a < 0) pts.reverse();
+    // Drop repeated and nearly collinear points so walls are whole runs.
+    const clean = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[(i + pts.length - 1) % pts.length], q = pts[i], n = pts[(i + 1) % pts.length];
+      const ax = q[0] - p[0], ay = q[1] - p[1], bx = n[0] - q[0], by = n[1] - q[1];
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (la < 0.3) continue;
+      if (lb > 0.3 && Math.abs(ax * by - ay * bx) / (la * lb) < 0.035 && ax * bx + ay * by > 0) continue;
+      clean.push(q);
+    }
+    if (clean.length >= 3) out.push({pts: clean, area: Math.abs(a) / 2, holes: poly.length - 1});
+  }
+  return out.sort((p, q) => q.area - p.area);
+}
+
+/** The smallest rectangle around a ring: centre, long axis (unit), half length and half width, and fill. */
+export function orientedBox(pts, area) {
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (len < 1e-6) continue;
+    const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const [x, y] of pts) {
+      const a = x * ux + y * uy, b = -x * uy + y * ux;
+      a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+    }
+    const s = (a1 - a0) * (b1 - b0);
+    if (!best || s < best.s) best = {s, ux, uy, a0, a1, b0, b1};
+  }
+  const {ux, uy, a0, a1, b0, b1, s} = best;
+  const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
+  const cx = ca * ux - cb * uy, cy = ca * uy + cb * ux;
+  let ax = ux, ay = uy, L = (a1 - a0) / 2, W = (b1 - b0) / 2;
+  if (W > L) [ax, ay, L, W] = [-uy, ux, W, L];
+  return {cx, cy, ax, ay, L, W, fill: s > 0 ? area / s : 0};
+}
+
+// ---------- the look, chosen from the assessor record (illustration) ----------
+
+const PAINT = ["#f1eee1", "#bbcbc9", "#c4bcad", "#8d9c93", "#b5bbc1", "#d5cfb8", "#9eacb6", "#ece7d8", "#d9c6b7",
+  "#a6aba3", "#d6d9d5", "#768d9c", "#f0d59f", "#637a85", "#8e9b89", "#b9b9ab", "#8094ac", "#e4dccb", "#c9cfc4"];
+const TRIM = ["#efe8d6", "#ede6db", "#fbf8f0", "#e7e4dc"];
+const ACCENT = ["#3f5054", "#4f5a44", "#704738", "#354b57", "#745d50", "#454744", "#7a3b32", "#2f3f4f"];
+const BRICK = ["#ffffff", "#f3e6dc", "#e8ddd8", "#fbeee2"];
+const STUCCO = ["#d9d2c3", "#cfc6b4", "#e2ddd2", "#bdb6a8", "#c9c2b0"];
+const ROOFS = [[0.58, 0.58, 0.6], [0.5, 0.47, 0.45], [0.42, 0.44, 0.48], [0.62, 0.56, 0.5], [0.36, 0.37, 0.4]];
+
+// Medford assessor styles in the words the shared Cambridge detail code reads (viewer/details.js period()).
+const PERIOD_WORDS = [[/^Col|Garr|Tudor/i, "COLONIAL"], [/Cape/i, "CAPE"], [/Victorian/i, "VICTORIAN"],
+  [/3 Family/i, "THREE-DECKER"], [/2 Family|Duplex|Conv 2/i, "TWO-FAMILY"], [/Convent/i, "CONVENTIONAL"],
+  [/Modern|Contemp/i, "MODERN"], [/Mid\/Hi|Office/i, "CONDO-MID"], [/4-8|Apart|Garden|Dorm/i, "APARTMENTS"]];
+
+export function periodStyle(style) {
+  for (const [re, word] of PERIOD_WORDS) if (re.test(style || "")) return word;
+  return String(style || "").toUpperCase();
+}
+
+/**
+ * The drawing class of a structure: the parcel's front class for its largest structure, otherwise a
+ * garage or shed when small, or a house-like secondary building.
+ */
+export function classOf(info, area) {
+  if (!info) return area < 450 ? "outbuilding" : "other";
+  if (!info.main) return area < 900 ? "outbuilding" : info.front === "house" ? "house" : info.front;
+  if (info.front === "house" && area < 300) return "outbuilding";
+  return info.front;
+}
+
+/**
+ * The look of a structure: wall finish (boards, shingle, brick, tan, stucco or block), paint, trim and
+ * door colours, window shape and roof tint. All illustration; the assessor style and year only steer it.
+ */
+export function lookOf(row, cls, info) {
+  const seed = hash(row);
+  const year = info?.year || 0;
+  const style = periodStyle(info?.style);
+  let finish;
+  const r = (seed >>> 8) % 100;
+  if (cls === "house" || cls === "threedecker" || cls === "outbuilding" || cls === "other")
+    finish = cls === "outbuilding" ? (r < 70 ? "boards" : "stucco") :
+      r < 66 ? "boards" : r < 84 ? "shingle" : year && year < 1950 && r < 93 ? "brick" : "stucco";
+  else if (cls === "apartment") finish = r < 55 ? "brick" : r < 80 ? "tan" : "stucco";
+  else if (cls === "shop") finish = r < 50 ? "brick" : r < 70 ? "tan" : "stucco";
+  else if (cls === "office" || cls === "civic") finish = r < 45 ? "brick" : r < 70 ? "tan" : "stucco";
+  else finish = r < 60 ? "block" : r < 80 ? "brick" : "stucco";
+  const masonry = finish === "brick" || finish === "tan";
+  const wall = masonry ? BRICK[(seed >>> 4) % BRICK.length] :
+    finish === "stucco" || finish === "block" ? STUCCO[(seed >>> 4) % STUCCO.length] : PAINT[(seed >>> 10) % PAINT.length];
+  const shape = cls === "industrial" || cls === "office" || style === "MODERN" || style === "CONDO-MID" ||
+    (year >= 1960 && cls !== "house") ? "modern" :
+    cls === "threedecker" || cls === "apartment" || cls === "shop" || /COLONIAL/.test(style) ? "paired" : "single";
+  return {
+    seed, finish, wall, shape, year, style,
+    kind: finish === "boards" || finish === "shingle" ? "wood" : masonry ? "brick" : "stucco",
+    trim: TRIM[seed % TRIM.length],
+    accent: ACCENT[(seed >>> 3) % ACCENT.length],
+    roofTint: ROOFS[(seed >>> 6) % ROOFS.length],
+    flatTint: 0.62 + ((seed >>> 20) % 10) * 0.025,
+  };
+}
+
+/** Roof form and pitch (rise over half span), from the class and assessor style. Illustration. */
+export function roofOf(cls, info, box, seed) {
+  const style = info?.style || "";
+  const rect = box.fill > 0.86;
+  if (cls === "threedecker" || cls === "apartment" || cls === "shop" || cls === "office" || cls === "industrial")
+    return {form: "flat"};
+  if (cls === "civic") return /Church/i.test(style) && box.W < 40 ? {form: "gable", pitch: 1.0} : {form: "flat"};
+  if (box.W > 24 || box.fill < 0.6) return {form: "flat"};
+  if (cls === "outbuilding") return rect && box.W < 14 ? {form: "gable", pitch: 0.45} : {form: "flat"};
+  if (/Modern|Contemp/i.test(style)) return {form: "flat"};
+  let pitch = 0.72;
+  if (/Cape/i.test(style)) pitch = 0.92;
+  else if (/Ranch|Split/i.test(style)) pitch = 0.42;
+  else if (/Bungalow/i.test(style)) pitch = 0.62;
+  const hip = rect && ((/Ranch|Bungalow/i.test(style) && seed % 3 === 0) || (/Col|Convent|Family/i.test(style) && seed % 7 === 0));
+  return {form: hip ? "hip" : "gable", pitch};
+}
+
+// ---------- the plan ----------
+
+/**
+ * A structure's drawing plan, or null when it is drawn as a plain marker.
+ *   b      walk tile structure [row, struct, imageryDate, imagery, type, rings]
+ *   box    {base, top, height} from meshes.boxOf (height null when none is recorded)
+ *   info   fronts table entry or null
+ *   ground (x, y) -> z
+ * Returns {row, cls, look, roof, base, floor, eave, top, levels, storey, rings, walls, drawnFrom, ...}.
+ * walls: [{x0, y0, x1, y1, len, nx, ny, z0, z1, body}] where z0/z1 are the tops at each end (a gable end
+ * rises to its peak), and body is true for a wall that carries storeys of windows.
+ */
+export function plan(b, box, info, ground) {
+  const shapes = outlines(b);
+  if (!shapes.length) return null;
+  const main = shapes[0];
+  const area = shapes.reduce((a, s) => a + s.area, 0);
+  const cls = classOf(info, area);
+  let top = box.top, drawnFrom = 0;
+  if (box.height === null) {
+    // Height not recorded: only the largest structure on its parcel, with assessor storeys, is raised.
+    const st = info && info.main && info.stories > 0 && area >= 250 ? info.stories : 0;
+    if (!st) return null;
+    drawnFrom = st;
+  }
+  const obb = orientedBox(main.pts, main.area);
+  let hiGround = -Infinity;
+  for (const s of shapes) for (const [x, y] of s.pts) hiGround = Math.max(hiGround, ground(x, y));
+  const look = lookOf(b[0], cls, info);
+  const low = look.kind === "wood" ? 1.75 : cls === "shop" || cls === "industrial" ? 0.35 : 0.9;
+  const floor = Math.max(box.base + 0.3, hiGround + low);
+  let roof = roofOf(cls, info, obb, look.seed);
+  if (drawnFrom) {
+    const levels = Math.max(1, Math.floor(drawnFrom + 0.01));
+    const attic = drawnFrom - levels > 0.2;
+    const eave = floor + levels * (cls === "shop" || cls === "industrial" ? 12 : 10);
+    if (roof.form !== "flat") top = eave + Math.min(obb.W * roof.pitch, attic ? 12 : 9);
+    else top = eave + 2;
+  }
+  if (top - floor < 6) return null;
+  // Fit the roof inside the height: the eave keeps at least one 7.5 ft storey under it.
+  let rise = 0;
+  if (roof.form !== "flat" && shapes.length === 1 && !main.holes) {
+    rise = Math.min(obb.W * roof.pitch, 0.48 * (top - floor), top - floor - 7.5);
+    if (rise < 2.5) roof = {form: "flat"};
+  } else roof = {form: "flat"};
+  const eave = roof.form === "flat" ? top : top - rise;
+  // Storeys: the assessor count when it fits the wall, else the height over 10.5 ft.
+  const wallH = eave - floor - (roof.form === "flat" ? 1.6 : 0.4);
+  let levels = info && info.main && info.stories >= 1 ? Math.floor(info.stories + 0.01) : 0;
+  if (!levels || wallH / levels < 7.6 || wallH / levels > 14.5)
+    levels = Math.max(1, Math.round(wallH / (cls === "industrial" ? 14 : STOREY_FT)));
+  if (wallH / levels > 14.5) levels = Math.ceil(wallH / 13);
+  const storey = wallH / levels;
+  const walls = [];
+  const rings = [];
+  for (const s of shapes) {
+    let pts = s.pts;
+    const tops = [];
+    if (roof.form === "gable" && s === main) {
+      // Insert the points where the outline crosses the ridge line, so each wall is planar.
+      const side = ([x, y]) => -(x - obb.cx) * obb.ay + (y - obb.cy) * obb.ax;
+      const out = [];
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], q = pts[(i + 1) % pts.length], sp = side(p), sq = side(q);
+        out.push(p);
+        if ((sp > 0.05 && sq < -0.05) || (sp < -0.05 && sq > 0.05)) {
+          const t = sp / (sp - sq);
+          out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+        }
+      }
+      pts = out;
+      for (const p of pts) tops.push(eave + rise * Math.max(0, 1 - Math.abs(side(p)) / obb.W));
+    } else for (let i = 0; i < pts.length; i++) tops.push(eave);
+    rings.push({pts, tops, main: s === main});
+    for (let i = 0; i < pts.length; i++) {
+      const j = (i + 1) % pts.length;
+      const [x0, y0] = pts[i], [x1, y1] = pts[j];
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 0.05) continue;
+      // Counter-clockwise ring: the outward normal is to the right of the direction of travel.
+      walls.push({x0, y0, x1, y1, len, nx: (y1 - y0) / len, ny: -(x1 - x0) / len, z0: tops[i], z1: tops[j],
+        body: len >= 5.5 && wallH >= 6.5});
+    }
+  }
+  return {row: b[0], cls, look, roof: {...roof, rise, box: obb}, base: box.base, floor, eave, top, levels, storey,
+    wallH, rings, walls, drawnFrom, area, info};
+}
+
+// ---------- streets: which wall faces one ----------
+
+/** A grid of street centreline segments (feet) from data.streets.paths (tenths). */
+export function streetIndex(paths, cell = 120) {
+  const grid = new Map();
+  for (const [name, line, major] of paths || []) {
+    for (let k = 0; k + 3 < line.length; k += 2) {
+      const s = {x0: line[k] / 10, y0: line[k + 1] / 10, x1: line[k + 2] / 10, y1: line[k + 3] / 10, name, major};
+      const i0 = Math.floor(Math.min(s.x0, s.x1) / cell), i1 = Math.floor(Math.max(s.x0, s.x1) / cell);
+      const j0 = Math.floor(Math.min(s.y0, s.y1) / cell), j1 = Math.floor(Math.max(s.y0, s.y1) / cell);
+      for (let i = i0; i <= i1; i++)
+        for (let j = j0; j <= j1; j++) {
+          const key = i + "," + j;
+          if (!grid.has(key)) grid.set(key, []);
+          grid.get(key).push(s);
+        }
+    }
+  }
+  return {
+    near(x, y, r) {
+      const out = new Set();
+      for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++)
+        for (let j = Math.floor((y - r) / cell); j <= Math.floor((y + r) / cell); j++)
+          for (const s of grid.get(i + "," + j) || []) out.add(s);
+      return out;
+    },
+  };
+}
+
+/** Distance from a wall's midpoint, straight out along its normal, to the first street centreline. */
+export function facing(index, w, max = 75) {
+  const mx = (w.x0 + w.x1) / 2, my = (w.y0 + w.y1) / 2;
+  let best = null;
+  for (const s of index.near(mx + w.nx * max / 2, my + w.ny * max / 2, max / 2 + 10)) {
+    const ex = s.x1 - s.x0, ey = s.y1 - s.y0;
+    const den = w.nx * ey - w.ny * ex;
+    if (Math.abs(den) < 1e-6) continue;
+    const t = ((s.x0 - mx) * ey - (s.y0 - my) * ex) / den;
+    const u = ((s.x0 - mx) * w.ny - (s.y0 - my) * w.nx) / den;
+    if (t <= 0 || t > max || u < -0.02 || u > 1.02) continue;
+    const el = Math.hypot(ex, ey);
+    const along = Math.abs(w.nx * ex + w.ny * ey) / el; // 0 when the street runs along the wall
+    if (along > 0.55) continue;
+    if (!best || t < best.d) best = {d: t, name: s.name, major: s.major, square: 1 - along};
+  }
+  return best;
+}
+
+/** The wall a front door or shopfront goes on: the longest-facing, nearest wall that looks at a street. */
+export function frontWall(p, index) {
+  if (!index) return -1;
+  let best = -1, score = -Infinity;
+  p.walls.forEach((w, k) => {
+    if (!w.body || w.len < 7.5) return;
+    const f = facing(index, w);
+    if (!f || f.d > 70) return;
+    const s = Math.min(w.len, 40) * 0.6 - f.d * 0.5 + (f.name ? 6 : 0) + f.major * 4 + f.square * 8;
+    if (s > score) [score, best, w.streetD] = [s, k, f.d];
+  });
+  if (best >= 0) p.walls[best].street = true;
+  return best;
+}
+
+/**
+ * The window bays of a body wall: n bays of equal width, centred in the run. Shared by the painted far
+ * walls and the near relief, so a window sits in the same place in both.
+ */
+export function bays(w) {
+  const n = Math.max(1, Math.round(w.len / BAY_FT));
+  return {n, slot: w.len / n};
+}
+
+/**
+ * Storeys of front porch on the front wall of a wood house or three-decker, or 0. Medford's two-families
+ * and three-deckers often carry stacked porches; this is illustration, and only drawn with room to the
+ * street (the wall is at least 30 ft from the centreline).
+ */
+export function porchLevels(p) {
+  if (p.front < 0 || p.look.kind !== "wood" || (p.cls !== "house" && p.cls !== "threedecker")) return 0;
+  const w = p.walls[p.front];
+  if (!w || w.len < 15 || !(w.streetD >= 30) || bays(w).n < 2) return 0;
+  if (p.cls === "threedecker") return Math.min(3, p.levels);
+  if (/TWO-FAMILY|CONVENTIONAL/.test(p.look.style) && p.levels >= 2) return p.look.seed % 3 ? 2 : 1;
+  return p.look.seed % 3 === 0 ? 0 : 1;
+}
+
+/** The bay that holds the front door on a front wall (index), chosen so it repeats. */
+export function doorBay(p, w) {
+  const {n} = bays(w);
+  if (n <= 1) return 0;
+  if (n === 3 && /COLONIAL|CAPE/.test(p.look.style)) return 1;
+  return p.look.seed % 2 ? 0 : n - 1;
+}
