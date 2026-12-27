@@ -162,7 +162,10 @@ export function createSurfaces(THREE, {pixels = 1024, anisotropy = 4} = {}) {
   const walk = chain(standard(sidewalk(THREE, {size: 256, anisotropy}), true), "walk", walkFinish, matte(...MATTE.walk));
   const grass = chain(base.grass.mat.clone(), "grass", grassFinish);
   grass.aoMap = field;
-  const curb = chain(base.solid.mat.clone(), "curb", streetStone);
+  // [ground r4] Granite kerb joints kept faint: the shared stone draws a dark joint every 6.85 ft, which
+  // on a sloping Medford street reads as a staircase of level blocks. The kerb geometry follows the grade.
+  const softJoints = shader => { shader.fragmentShader = shader.fragmentShader.replace("(1.-.69*joint", "(1.-.16*joint"); };
+  const curb = chain(base.solid.mat.clone(), "curb", streetStone, softJoints);
   const ripple = grainMaps(false).normalMap;
   ripple.wrapS = ripple.wrapT = THREE.RepeatWrapping;
   const water = chain(new THREE.MeshStandardMaterial({color: 0x1b3a48, roughness: 0.22, metalness: 0, vertexColors: true,

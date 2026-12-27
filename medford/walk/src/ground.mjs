@@ -23,7 +23,8 @@ const STRIDE = 155; // ft the walker may move before the block is rebuilt, as in
 // ft the water lies below the surrounding ground behind its stone bank (illustration). The lidar
 // terrain already drops to the water; this is the last step, kept well above the far raster (SINK).
 const WATER_FT = 0.3;
-const SINK = 0.6;   // ft the far raster ground sits below the street section, so the block always covers it
+const SINK = 0.6;
+const DROP = 0.14; // [ground r4] ft a dropped kerb's flare starts above the road (a lip at a driveway)   // ft the far raster ground sits below the street section, so the block always covers it
 
 // A dropped kerb: viewer/ground.js curb() profile (granite, rounded arris) with its top at `top` ft
 // instead of the full kerb height, for driveway aprons.
@@ -325,6 +326,21 @@ export function createGround(ctx) {
     yield* lay(s.walks, walk, 0.39, white, s.walkKinds);
     // The walk carried across driveway aprons, and detectable warning panels at mapped crossings.
     yield* lay(s.aprons || [], walk, 0.39, white, null, KIND.concrete);
+    // [ground r4] Driveway flares: the apron's kerb-side strip slopes from the dropped kerb up to the walk.
+    near(s.apronSlopes || [], x, y, r, poly => {
+      const ring = poly[0], d = poly.d, h = k => DROP + (0.39 - DROP) * (d[k] / 30);
+      walk.kind = KIND.concrete;
+      const base = [];
+      for (let k = 0; k < ring.length; k += 2) base.push(walk.point(ring[k] / 10, ring[k + 1] / 10, h(k / 2), white));
+      for (let k = 1; k + 1 < base.length; k++) walk.ix.push(base[0], base[k], base[k + 1]);
+      // Each end closed down to the flare where it meets the level walk beside it.
+      for (let k = 0; k < base.length; k++) {
+        const m = (k + 1) % base.length, ha = h(k), hb = h(m);
+        if (Math.abs(ha - hb) < 0.05) continue;
+        const ax = ring[2 * k] / 10, ay = ring[2 * k + 1] / 10, bx = ring[2 * m] / 10, by = ring[2 * m + 1] / 10;
+        walk.quad([ax, ay, ha], [bx, by, hb], [bx, by, 0.39], [ax, ay, 0.39], white);
+      }
+    });
     yield* lay(s.bands || [], walk, 0.4, white, null, KIND.brick);
     yield* lay(s.ramps || [], walk, 0.405, tactile, null, KIND.brick);
     // Separate survey polygons leave hairline gaps; a recessed dark bedding strip keeps the lawn from
@@ -368,12 +384,44 @@ export function createGround(ctx) {
       if (++n % 200 === 0 || ctx.get("pace").due()) yield; // light builder
     }
     yield;
+    // [ground r4] Frontage: where a City sidewalk's back edge faces a paved lot and a building stands
+    // within 16 ft beyond it, the walk is carried to the wall (concrete, illustration), so a shop front
+    // has no strip of lot asphalt between its door and the walk.
+    if (lotGrid) {
+      const wallGrid = edgeGrid(walls(x, y, Math.min(r, 320)).filter(w => w.length >= 6).map(w => [w]));
+      const front = [];
+      near(s.walks, x, y, Math.min(r, 320), poly => front.push(poly));
+      for (const poly of front) {
+        const ring = poly[0], sgn = ringArea(ring) > 0 ? 1 : -1;
+        for (let i = 0; i < ring.length; i += 2) {
+          const j = (i + 2) % ring.length, ax = ring[i], ay = ring[i + 1], bx = ring[j], by = ring[j + 1];
+          const len = Math.hypot(bx - ax, by - ay);
+          if (len < 30) continue;
+          const nx = (sgn * (by - ay)) / len, ny = (-sgn * (bx - ax)) / len; // outward
+          const parts = Math.ceil(len / 100);
+          for (let k = 0; k < parts; k++) {
+            const t0 = k / parts, t1 = (k + 1) / parts, tm = (t0 + t1) / 2;
+            const mx = ax + (bx - ax) * tm, my = ay + (by - ay) * tm;
+            if (!(lotGrid.within(mx + nx * 20, my + ny * 20) >= 0)) continue;
+            const d = wallGrid.ray(mx + nx * 2, my + ny * 2, nx, ny, 160);
+            if (!(d < 160) || d < 10) continue;
+            const e = d + 12, px = ax + (bx - ax) * t0, py = ay + (by - ay) * t0, qx = ax + (bx - ax) * t1, qy = ay + (by - ay) * t1;
+            walk.kind = KIND.concrete;
+            walk.plane([[px, py, qx, qy, qx + nx * e, qy + ny * e, px + nx * e, py + ny * e].map(Math.round)], 0.385, white);
+          }
+        }
+        if (++n % 100 === 0 || ctx.get("pace").due()) yield; // light builder
+      }
+    }
     // [integration r1] Tree pits are drawn once, by green.mjs (mulch in a granite edge at every tree it
     // draws); s.wells stays in the street section for tests and other readers but is not laid here.
     walk.kind = 0;
     solid.paint = true;
     const tint = s.markingPaint;
-    yield* lay(s.markings, solid, 0.025, tint ? i => paints[tint[i]] : paints[0]);
+    // [ground r4] Paint 0.07 ft up: road and paint are draped on the terrain lattice with different
+    // triangles, which disagree by a few millimetres on a slope; at 0.025 ft the asphalt cut notches
+    // into the paint (the jog in the Medford Square centre line).
+    yield* lay(s.markings, solid, 0.07, tint ? i => paints[tint[i]] : paints[0]);
     solid.paint = false;
     const kerbs = [];
     near(s.curbs, x, y, r, l => kerbs.push(l));
@@ -381,7 +429,7 @@ export function createGround(ctx) {
       curb(solid, kerbs[i]);
       if (i % 64 === 63 || ctx.get("pace").due()) yield; // light builder
     }
-    near(s.apronKerbs || [], x, y, r, l => lowKerb(solid, l, 0.36));
+    near(s.apronKerbs || [], x, y, r, l => lowKerb(solid, l, DROP + 0.04)); // [ground r4] a real drop
     for (const l of aprons) curb(solid, l);
     const g = new THREE.Group();
     g.name = "street section";
