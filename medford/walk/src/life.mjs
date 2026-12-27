@@ -17,7 +17,7 @@ import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
   lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
-import {TRACK, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
+import {TRACK, createHider, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
 // Fleet dimensions follow viewer/walk-trains.js (Railwayback fleet records); the Orange Line cars are
@@ -57,7 +57,7 @@ const NEAR_TRAFFIC = {within: 220, min: 140, spawn: 320, cars: [6, 4]};
 const NEAR_PEOPLE = {within: 200, min: 70, people: [14, 7]};
 // Light menu looks (light.mjs look()) at dusk or night, when lamps and vehicle lights are lit.
 const DUSK_LOOKS = new Set(["blueHourEmber"]);
-let lit = false, fgTries = 0, fgMade = 0;
+let lit = false, fgTries = 0, fgMade = 0, hiddenNow = 0;
 
 export function createLife(ctx) {
   const {THREE, data} = ctx;
@@ -242,14 +242,18 @@ export function createLife(ctx) {
     if (stops) group.add(stops);
     const fittings = fittingMeshes(THREE, plan.fittingsByTile.get(t.key) || [], ground, phone);
     if (fittings) group.add(fittings);
+    hider.register("tile " + t.key, fittings);
     const track = trackMeshes(THREE, trackRuns(t.i, t.j), ground, phone);
     if (track) group.add(track);
     return group.children.length ? group : null;
   }
   ctx.on("untile", key => {
     signalSets.delete(key);
+    hider.drop("tile " + key);
     dropFronts(key);
   });
+  // Fittings the walker stands in are hidden until the walker moves on.
+  const hider = createHider(THREE);
 
   // ---------- kerbside furniture along shop and office frontage ----------
   // Built per tile once the buildings piece has that tile's records: the assessor use class says which
@@ -258,6 +262,7 @@ export function createLife(ctx) {
   function dropFronts(key) {
     const f = fronts.get(key);
     if (!f) return;
+    hider.drop("front " + key);
     if (f.group) {
       near.remove(f.group);
       f.group.traverse(o => o.geometry && o.geometry.dispose());
@@ -299,6 +304,7 @@ export function createLife(ctx) {
       if (f.group) {
         f.group.name = "kerbside furniture " + t.key;
         near.add(f.group);
+        hider.register("front " + t.key, f.group);
       }
       return; // one tile a call, nearest first: no frame builds more than one
     }
@@ -1013,6 +1019,7 @@ export function createLife(ctx) {
     if (dusk !== lit) setNight((lit = dusk));
     const cx = ctx.camera.position.x, cy = -ctx.camera.position.z;
     for (const sets of signalSets.values()) for (const s of sets) s.set(clock, cx, cy);
+    hiddenNow = hider.update(cx, cy);
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
     // Rebuilt every 70 ft, and every 2 s while standing, as structure records arrive.
     if (!parkedAt || Math.hypot(x - parkedAt[0], y - parkedAt[1]) > 70 || clock - parkedTime > 2 || parkedTooClose(x, y)) buildParked(x, y);
@@ -1098,7 +1105,7 @@ export function createLife(ctx) {
       clearFronts();
       near.visible = illustrated();
     },
-    stats: () => ({fg: [fgTries, fgMade], ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
+    stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).

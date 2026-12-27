@@ -543,6 +543,7 @@ export function fittingMeshes(THREE, items, ground, phone = false, what = LIFE_I
   if (!items.length) return null;
   const group = new THREE.Group();
   group.name = "street fittings";
+  group.userData.centres = items.map(it => [it.x, it.y]);
   const own = items.filter(it => OWN.has(it.kind));
   if (own.length) group.add(kerbsideMesh(THREE, own, ground));
   items = items.filter(it => !OWN.has(it.kind));
@@ -615,8 +616,10 @@ const BOXES = [0xb3262a, 0x1f5fa8, 0x2f7d4a, 0xe0b52b, 0xe8e6df, 0x3b3f44];
 
 /** One vertex-coloured mesh for the meters, newspaper boxes and sign posts of a tile. */
 function kerbsideMesh(THREE, items, ground) {
-  const parts = [];
+  const parts = [], ranges = [];
+  let at = 0;
   for (const it of items) {
+    const from = parts.length;
     const {x, y} = it, z = ground(x, y) + 0.38, X = x, Z = -y;
     const ry = Math.atan2(it.v ?? 0, it.u ?? 1); // local +x toward the walk, away from the street
     if (it.kind === "meter") {
@@ -637,11 +640,112 @@ function kerbsideMesh(THREE, items, ground) {
       parts.push(block(THREE, [X, z + 7.2, Z], [1.05, 1.6, 0.05], 0xf4f3ee, ry));
       for (const d of [1, -1]) parts.push(block(THREE, [X + nx * d, z + 7.55, Z + nz * d], [0.8, 0.5, 0.02], 0xb3262a, ry));
     }
+    // Each item's vertex range, so one can be hidden when the walker stands in it.
+    const count = parts.slice(from).reduce((n, g) => n + g.attributes.position.count, 0);
+    ranges.push([x, y, at, count]);
+    at += count;
   }
   const mesh = new THREE.Mesh(mergeGeometries(THREE, parts), vertexLambert(THREE));
+  mesh.userData.ranges = ranges;
   mesh.name = "kerbside meters, newspaper boxes and sign posts";
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
+}
+
+/**
+ * Hides the street fittings the walker stands in or against: a bench, bin or newspaper box seen from
+ * inside fills the view with a flat slab. register(key, group) indexes the instanced and merged pieces
+ * of a group; update(x, y) hides those within `r` ft of (x, y) and shows them again once the walker is
+ * past; drop(key) forgets a group that is gone.
+ */
+export function createHider(THREE, r = 4.5) {
+  const cell = 20, cells = new Map(), byKey = new Map(), hidden = new Set();
+  const m = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), p = new THREE.Vector3();
+  const cellKey = (x, y) => Math.floor(x / cell) + "," + Math.floor(y / cell);
+  function add(key, rec) {
+    const k = cellKey(rec.x, rec.y);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(rec);
+    byKey.get(key).push(rec);
+  }
+  function show(rec, on) {
+    if (rec.n !== undefined) {
+      rec.mesh.setMatrixAt(rec.n, on ? rec.matrix : zero);
+      rec.mesh.instanceMatrix.needsUpdate = true;
+    } else {
+      const pos = rec.mesh.geometry.attributes.position;
+      if (!rec.saved) rec.saved = pos.array.slice(rec.start * 3, (rec.start + rec.count) * 3);
+      if (on) pos.array.set(rec.saved, rec.start * 3);
+      else pos.array.fill(0, rec.start * 3, (rec.start + rec.count) * 3);
+      pos.needsUpdate = true;
+    }
+  }
+  function drop(key) {
+    const list = byKey.get(key);
+    if (!list) return;
+    const gone = new Set(list);
+    for (const rec of list) hidden.delete(rec);
+    for (const [k, recs] of cells) {
+      const keep = recs.filter(rec => !gone.has(rec));
+      if (keep.length) cells.set(k, keep);
+      else cells.delete(k);
+    }
+    byKey.delete(key);
+  }
+  return {
+    register(key, group) {
+      if (!group) return;
+      drop(key);
+      byKey.set(key, []);
+      // A piece belongs to the fitting whose centre is nearest it, so a bench goes as one.
+      const centres = new Map();
+      group.traverse(o => {
+        for (const c of o.userData.centres || []) {
+          const k = Math.floor(c[0] / 8) + "," + Math.floor(c[1] / 8);
+          if (!centres.has(k)) centres.set(k, []);
+          centres.get(k).push(c);
+        }
+      });
+      const owner = (x, y) => {
+        let best = [x, y], bd = 7;
+        const i0 = Math.floor(x / 8), j0 = Math.floor(y / 8);
+        for (let i = i0 - 1; i <= i0 + 1; i++)
+          for (let j = j0 - 1; j <= j0 + 1; j++)
+            for (const c of centres.get(i + "," + j) || []) {
+              const d = Math.abs(c[0] - x) + Math.abs(c[1] - y);
+              if (d < bd) {
+                bd = d;
+                best = c;
+              }
+            }
+        return best;
+      };
+      group.traverse(o => {
+        if (o.isInstancedMesh) {
+          for (let n = 0; n < o.count; n++) {
+            o.getMatrixAt(n, m);
+            p.setFromMatrixPosition(m);
+            const [x, y] = owner(p.x, -p.z);
+            add(key, {mesh: o, n, matrix: m.clone(), x, y});
+          }
+        } else if (o.userData.ranges) {
+          for (const [x, y, start, count] of o.userData.ranges) add(key, {mesh: o, start, count, x, y});
+        }
+      });
+    },
+    drop,
+    update(x, y) {
+      const now = new Set();
+      for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++)
+        for (let j = Math.floor((y - r) / cell); j <= Math.floor((y + r) / cell); j++)
+          for (const rec of cells.get(i + "," + j) || []) if (Math.hypot(rec.x - x, rec.y - y) < (hidden.has(rec) ? r + 0.8 : r)) now.add(rec);
+      for (const rec of hidden) if (!now.has(rec)) show(rec, true);
+      for (const rec of now) if (!hidden.has(rec)) show(rec, false);
+      hidden.clear();
+      for (const rec of now) hidden.add(rec);
+      return now.size;
+    },
+  };
 }
 
 export {label};
