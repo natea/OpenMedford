@@ -25,7 +25,7 @@ from layers.shapes import cumulative, snap, local
 MASSGIS_URL = "https://s3.us-east-1.amazonaws.com/download.massgis.digital.mass.gov/shapefiles/state/mbta_rapid_transit.zip"
 MASSGIS_EDITION = "2025-11"
 GRADES = {1: "Above ground, private right of way", 2: "Light rail with reservation in street",
-          3: "Light rail or bus in street with traffic", 4: "Elevated", 6: "Open cut", 7: "Underground subway"}
+          3: "Light rail or bus in street with traffic or tunnel", 4: "Elevated", 6: "Open cut", 7: "Underground subway"}
 LINE_OF = {"Red": "RED", "Green-D": "GREEN", "Green-E": "GREEN", "Orange": "ORANGE"}
 RISER_IN = 7.0               # assumed height of one step
 PLATFORM_ABOVE_RAIL_FT = {"Red": 4.0, "Green-D": 0.67, "Green-E": 0.67}   # assumed platform height above the rails
@@ -92,6 +92,8 @@ def nearest_grade(p, arcs, line):
                 gap = math.hypot(a + k * dx - p[0], b + k * dy - p[1])
                 if gap < best:
                     best, grade = gap, g
+    # MassGIS code 3 includes both street running and tunnels. It cannot
+    # establish a vertical position on its own. Keep the source code below.
     return grade if grade in GRADES else None
 
 
@@ -132,6 +134,9 @@ def platform_steps(archive):
 
 def build(feed, massgis, schedule_path):
     schedule = json.loads(schedule_path.read_text())
+    digest = sha256(feed.read_bytes()).hexdigest()
+    if digest != schedule["feed"].get("sha256"):
+        raise ValueError("Service shapes and pathway records must use the same MBTA feed")
     arcs = read_arcs(massgis)
     with ZipFile(feed) as archive:
         steps, stops = platform_steps(archive)
@@ -183,7 +188,8 @@ def build(feed, massgis, schedule_path):
                 over.append((d, -rise - allowance))
                 out_stations.setdefault(sid, {**row, "rise_ft": round(rise, 1), "track_height_ft": round(-rise - allowance, 1)})
         for k in range(1, len(pts)):
-            if None in (grade[k], grade[k - 1]):
+            # An ambiguous grade cannot locate a portal or ramp.
+            if grade[k] in (None, 3) or grade[k - 1] in (None, 3):
                 continue
             mid = (cum[k] + cum[k - 1]) / 2
             if (grade[k] == 7) != (grade[k - 1] == 7):
@@ -195,6 +201,9 @@ def build(feed, massgis, schedule_path):
             control = sorted(control)
             out = []
             for k, g in enumerate(grade):
+                if g == 3:
+                    out.append(None)
+                    continue
                 if g != wanted or not control:
                     out.append(None if g is None or g == wanted else 0.0)
                     continue
@@ -218,7 +227,7 @@ def build(feed, massgis, schedule_path):
                     f"at each vertex of the service shape in {schedule_path.as_posix()}. At a platform they come from the "
                     "net steps to the street times the assumed riser, with the assumed platform height above the rails. "
                     "Between platforms they are interpolated, and they fall to zero where the grade changes. "
-                    "Where grade is unknown, depth_ft and height_ft are both null. "
+                    "Where grade is unknown or ambiguous (3), depth_ft and height_ft are both null. "
                     "They are not a survey, a datum, a tunnel profile or a structure height."),
         "assumptions": {"riser_in": RISER_IN, "platform_above_rail_ft": PLATFORM_ABOVE_RAIL_FT, "beyond_end_ft": BEYOND_FT,
                         "match_ft": MATCH_FT, "paths": "walkways and stairs only; escalators and elevators have no step count"},
@@ -227,7 +236,7 @@ def build(feed, massgis, schedule_path):
             "massgis": {"url": MASSGIS_URL, "edition": MASSGIS_EDITION, "layer": "MBTA_ARC",
                         "sha256": sha256(massgis.read_bytes()).hexdigest()},
             "feed": {"url": schedule["feed"]["url"], "feed_version": schedule["feed"]["feed_version"],
-                     "sha256": sha256(feed.read_bytes()).hexdigest(), "tables": ["pathways", "levels", "stops"]},
+                     "sha256": digest, "tables": ["pathways", "levels", "stops", "trips", "stop_times"]},
             "shapes": schedule_path.as_posix(),
         },
         "stations": sorted(out_stations.values(), key=lambda s: s["stop_id"]),

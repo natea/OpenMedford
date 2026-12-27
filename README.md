@@ -4,7 +4,7 @@ We're recreating Cambridge, Massachusetts, block by block, as it looks today and
 
 [**Take the 3D tour**](https://burhanazeem.github.io/open-cambridge/tour/) · [**Walk the city**](https://burhanazeem.github.io/open-cambridge/walk.html) · [**Compare Central Square in 1916 and today**](https://burhanazeem.github.io/open-cambridge/journey/central/?split=50) · [**Explore the map**](https://burhanazeem.github.io/open-cambridge/baseline.html)
 
-[Make a postcard of your block](https://burhanazeem.github.io/open-cambridge/postcards/) · [Find a tree on your street](https://burhanazeem.github.io/open-cambridge/trees/)
+[Make a postcard of your block](https://burhanazeem.github.io/open-cambridge/postcards/) · [Find a tree on your street](https://burhanazeem.github.io/open-cambridge/trees/) · [See your street on old maps](https://burhanazeem.github.io/open-cambridge/topo/)
 
 The [Cambridge soundtrack](audio/README.md) changes with the ride, weather and era. Use the music note to choose a track, change volume or mute.
 
@@ -24,6 +24,8 @@ Try the [47-stop architecture tour](walk/DISTRICTS.md) in Walk, from Harvard Yar
 
 [**Explore curb parking estimates**](parking/) by street and block, with three scenarios and comparisons to City counts. [Method, checks and limits](parking/README.md).
 
+[**Cambridge on old maps**](topo/) lines up ten maps from 1854 to 1978 with today’s streets. Pick a building to see it on every date, or see where the Charles used to be. [Dates, method and limits](topo/README.md). The oldest is [H. F. Walling's map of 1854](https://burhanazeem.github.io/open-cambridge/topo/#date=1854), with houses and owners' names. [Source and fit](topo/OTHER-MAPS.md#walling-1854).
+
 ## Help get a block right
 
 - **Spotted a mistake?** [Point it out](https://github.com/burhanazeem/open-cambridge/issues/new?template=evidence.md). A place, a date and a source or [photo you took](evidence/README.md) can be enough. No coding required.
@@ -37,6 +39,8 @@ Buildings, storefronts and street geometry come first. Historic Harvard, the T, 
 
 ## Explore the data
 
+The [December 27 evidence review](docs/audit/) maps confidence in sewer and drain depths. Check [a conflicting pipe size](grid/#5,6~mains~depth~wet_gravity-1534), compare [two River Street elevations](grid/#1,6~mains~wet_manholes-821) or review the [dated checks for streets, transit, utilities and previously studied buildings](docs/audit/README.md).
+
 The [street atlas](grid/) divides Cambridge into 256 m cells. Search a street, inspect the records in its cell and open Walk at street level, in X-ray or below ground. Open [Broadway’s underground routes](grid/#4,4~routes) to inspect historical electric, gas and telecom drawings. Try [overhead wires on Grozier Road](grid/#-10,-1~wires) or [Verizon conduit on Vassar Street](grid/#4,8~routes~ducts). The [coverage and methods](grid/README.md) describe where the City has mapped pipes, where it has only indexed plans and how depth estimates work.
 
 This independent volunteer project uses a December 23, 2026 snapshot with 12,920 parcel polygons and 18,234 footprint features. Individual layers have different [source dates](BASELINE.md). An older model can show a building that has since changed.
@@ -44,6 +48,8 @@ This independent volunteer project uses a December 23, 2026 snapshot with 12,920
 [Take the full tour](TOUR.md) · [Download parcel data](data/cambridge-parcels-fy2027.csv) · [Layer catalog](layers/catalog.json) · [Try a sample block](https://burhanazeem.github.io/open-cambridge/examples/berkshire/) · [Parcel pilot](START.md)
 
 [Replay traffic at 19 Cambridge intersections](https://burhanazeem.github.io/open-cambridge/central-traffic.html) using a day of City counts. Each 15-minute interval preserves the recorded mix and directions. [See the sources and simulation limits](docs/traffic-counts.md).
+
+[See typical traffic by time of day](https://burhanazeem.github.io/open-cambridge/traffic/) from Harvard Square to Kendall Square. Follow a simulated car until it parks or leaves the map, and explore simulated crashes based on historical rates. [What is measured and what is estimated](traffic/README.md).
 
 ## Try it locally
 
@@ -87,7 +93,7 @@ The viewer checks also cover [postcards](postcards/) and [street trees](trees/).
 
 To run the street viewer locally, serve the project root with `python3 -m http.server 8000 --bind 127.0.0.1` and open [walk.html](http://127.0.0.1:8000/walk.html). It requires HTTP, WebGL 2 and support for gzip via DecompressionStream. The atlas HTML remains self-contained. Its Street view and Rooftops links use the public site when opened from a local file.
 
-After the first full build, edit the street viewer and run `python3 street_build.py`. The command combines the generated atlas with the included model registry and exterior hints, then bundles the browser code. [Zoning envelopes](ZONING.md) have their own source refresh. Separate [street](STREETS.md) and [3D](walk/MESHES.md) instructions cover source refreshes. The demo study in [pilot.js](viewer/pilot.js) is a curated input. Its 123 detailed models and remaining simplified forms can differ from the city mesh layer. Four pilot outlines omit interior rings. Only the source layers enter parcel calculations.
+After the first full build, edit the street viewer and run `python3 street_build.py`. [PERMITS.md](PERMITS.md) covers building permits and planned buildings. The command combines the generated atlas with the included model registry and exterior hints, then bundles the browser code. [Zoning envelopes](ZONING.md) have their own source refresh. Separate [street](STREETS.md) and [3D](walk/MESHES.md) instructions cover source refreshes. The demo study in [pilot.js](viewer/pilot.js) is a curated input. Its 123 detailed models and remaining simplified forms can differ from the city mesh layer. Four pilot outlines omit interior rings. Only the source layers enter parcel calculations.
 
 Walk’s illustrated view adds [residential roofs and windows](viewer/residential.md), [raised decks](viewer/neighborhoods/README.md) and [commercial façades and rooftop equipment](viewer/commercial.md). Switch to Geometry at the same camera to inspect the source model. The [coverage report](COVERAGE.md) explains the selection and counts.
 

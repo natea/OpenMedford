@@ -180,7 +180,9 @@ export function createLife(ctx) {
       if (!(st.rank >= 2)) continue;
       const bx = st.x - st.u * 3.2 + st.v * 7, by = st.y - st.v * 3.2 - st.u * 7;
       if (drives && drives.hit(bx, by, 1)) continue;
-      fittings.push({kind: "bench", x: bx, y: by, detail: [st.v * 6, -st.u * 6]});
+      // The seat faces the street: viewer/furniture.js puts the backrest on the left of the detail vector,
+      // and (u, v) points from the kerb to the street, so the vector runs with the street on its right.
+      fittings.push({kind: "bench", x: bx, y: by, detail: [-st.v * 6, st.u * 6]});
     }
     // Kerbside furniture keeps clear of crossings, stops, signal posts, hydrants, bins and poles.
     const kerbAvoid = [...avoid.map(([x, y, r]) => [x, y, Math.min(r, 16)]), ...fittings.map(o => [o.x, o.y, 7]),

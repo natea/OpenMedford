@@ -17,7 +17,7 @@ The URL, SHA-256 and expected rows of each file are in the profile, [cities/medf
 
 ```console
 $ python3 medford/counts.py data/medford/source-dates.csv
-253 rows
+260 rows
 ```
 
 ## Parcels: `parcels.csv`

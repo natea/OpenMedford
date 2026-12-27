@@ -38,7 +38,7 @@
 - [x] 6.1 Update `medford/walk/README.md`: a "Live vehicles" section (what is asked, how often, tolerances, age limit, what is and is not real, the phone cap), the table row, the "no third-party request unless" sentence and the Limits list. Verify: the Medford page link check in `check_project.py` passes.
 - [x] 6.2 Rebuild `medford/walk/app.js` with `node medford/walk/bundle.mjs`. Verify: `node medford/walk/bundle.mjs --check` reports a match.
 - [x] 6.3 Run `node --test medford/walk/walk.test.mjs`, `python3 check_project.py`, `python3 check_project.py --viewer`, `python3 -m unittest test_medford_walk test_medford_pages` and `openspec validate medford-live-vehicles`. Verify: all pass, and Cambridge outputs are unchanged (`git status` shows no Cambridge path).
-- [ ] 6.4 Report changed paths, evidence, tests run and anything unverified on the status page. Verify: the page is updated with the commit id.
+- [x] 6.4 Report changed paths, evidence, tests run and anything unverified on the status page. Verify: the page is updated with the commit id.
 
 ## Workflow follow-up
 
