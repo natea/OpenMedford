@@ -7,8 +7,10 @@ import {existsSync, readFileSync} from "node:fs";
 import {gunzipSync} from "node:zlib";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
-import {bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, terrain, tileKey, tileOf,
+import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, step, terrain, tileKey, tileOf,
   tilesNear, treeRecords, writeState} from "./src/geo.mjs";
+import {kerbLines, polygonsOf, streetGraph, streetSection, widen} from "./src/streets.mjs";
+import {viewerTerrain} from "./src/data.mjs";
 import {STYLES, roadWidth} from "./src/style.mjs";
 import {paintTile} from "./src/paint.mjs";
 import {boxOf, buildingMeshes, groundMesh, illustrationsIn, skyDome, stationMarkers, treeMarkers} from "./src/meshes.mjs";
@@ -161,4 +163,100 @@ test("illustrated mode labels every addition", {skip: !THREE && "three is not in
   assert.ok(labels.has("sky") && labels.has("ground and surface colours"));
   if (heights) assert.ok(labels.has("window rhythm"));
   for (const l of labels) assert.ok(STYLES.illustrated.illustrations.some(x => l.includes(x.split(" ")[0])) || l === "ground and surface colours", l);
+});
+
+function rawLayers(city = !!manifest.city) {
+  const out = {};
+  for (const ref of manifest.osm.layers) if (ref.key !== "boundary") out["osm:" + ref.key] = gz(ref.path).features;
+  if (city && manifest.city) for (const ref of manifest.city.layers) out["city:" + ref.key] = gz(ref.path).features;
+  return out;
+}
+
+const flatInts = a => Array.isArray(a) && a.length % 2 === 0 && a.every(Number.isInteger);
+
+test("the street section comes in the shapes viewer/ground.js and viewer/navigation.mjs read", async () => {
+  const trees = manifest.city ? treeRecords(gz(manifest.city.trees.path)) : [];
+  const s = streetSection(rawLayers(), trees);
+  for (const k of ["roads", "walks", "drives", "footpaths", "lawns", "markings", "water"]) {
+    assert.ok(Array.isArray(s[k]), k);
+    for (const poly of s[k].slice(0, 500)) assert.ok(poly.length >= 1 && poly.every(r => flatInts(r) && r.length >= 6), k);
+  }
+  for (const k of ["parking", "islands", "lights"]) assert.deepEqual(s[k], [], k + " is not mapped in Medford");
+  assert.ok(s.roads.length > 1000 && s.walks.length > 1000);
+  assert.ok(s.curbs.every(flatInts));
+  assert.ok(s.paths.every(p => typeof p[0] === "string" && flatInts(p[1]) && p[1].length >= 4 && (p[2] === 0 || p[2] === 1) &&
+    Number.isInteger(p[3]) && Number.isInteger(p[4])));
+  assert.ok(s.trees.every(t => t.length === 3 && Number.isInteger(t[0]) && t[2] >= 0));
+  // Every derived piece names what it adds.
+  assert.match(s.illustration.roads, /OpenStreetMap centerlines/);
+  if (manifest.city) {
+    assert.ok(s.walks.length >= manifest.city.layers.find(l => l.key === "sidewalks").count, "every City sidewalk outline");
+    assert.ok(s.curbs.length > 1000);
+    assert.match(s.illustration.curbs, /kerbs along City sidewalk edges/);
+    assert.ok(s.trees.length > 5000 && s.trees.some(t => t[2] > 0));
+  }
+  // The street graph joins at shared vertices: most nodes are junctions or ends, and walking follows it.
+  const {createNavigator} = await import(pathToFileURL(resolve(root, "viewer/navigation.mjs")));
+  const nav = createNavigator(s.paths);
+  const at = nav.nearest(square.point[0] / 10, square.point[1] / 10, {dx: 1, dy: 0});
+  assert.ok(at && at.dist < 60, "a street within 60 ft of Medford Square");
+  const p0 = nav.sample(at), p1 = nav.sample(nav.advance(at, 400));
+  assert.ok(Math.hypot(p1.x - p0.x, p1.y - p0.y) > 200, "walking 400 ft along the street moves the walker");
+  assert.ok(p0.name.length > 0);
+});
+
+test("without the City set the street section uses OpenStreetMap only and draws no kerb", () => {
+  const s = streetSection(rawLayers(false), []);
+  assert.deepEqual([s.drives, s.markings, s.curbs, s.trees], [[], [], [], []]);
+  assert.ok(s.walks.length > 0, "OpenStreetMap sidewalks widened");
+  assert.match(s.illustration.walks, /OpenStreetMap lines/);
+  assert.equal(s.illustration.curbs, undefined);
+});
+
+test("street graph, widening and kerb pieces", () => {
+  const f = (name, g, highway = "residential") => ({kind: "line", tags: {name, highway}, g: [g]});
+  const paths = streetGraph([f("A", [0, 0, 1000, 0, 2000, 0]), f("B", [1000, -1000, 1000, 0, 1000, 1000]), f("C", [5000, 0, 6000, 0], "proposed")]);
+  assert.equal(paths.length, 4, "A and B split where they cross; a proposed way is left out");
+  const ids = paths.map(p => [p[3], p[4]]).flat();
+  assert.equal(ids.filter(n => n === paths[0][4]).length, 4, "four ends meet at the shared vertex");
+  const quads = widen([0, 0, 100, 0], 10, false);
+  assert.deepEqual(quads[0][0], [0, 50, 0, -50, 100, -50, 100, 50]);
+  assert.equal(polygonsOf([[0, 0, 100, 0, 100, 100, 0, 100], [10, 10, 20, 10, 20, 20, 10, 20]]).length, 1);
+  const index = {edge: (x, y) => Math.abs(y) - 100}; // a street 20 ft wide along the x axis
+  const kerbs = kerbLines([[[0, 120, 500, 120, 500, 600, 0, 600]]], index, 9);
+  assert.deepEqual(kerbs, [[0, 120, 500, 120]], "only the sidewalk edge that faces the street");
+});
+
+test("the shared drape stands on the same ground as the walker", async () => {
+  const vt = viewerTerrain(ground, () => ({set(x, y, z) { return {x, y, z, normalize() { return this; }}; }}));
+  for (const [x, y] of [[-1398.3, -325.6], [-7627.1, 829.6], [1032.2, 197.1]]) assert.equal(vt.elevationAt(x, y), ground.surface(x, y));
+  assert.equal(Math.abs(vt.data.grid.west % 25), 0, "the 25 ft drape lattice meets the terrain posts");
+  assert.equal(Math.abs(vt.data.grid.north % 25), 0);
+  if (!THREE) return;
+  const {drapeGeometrySteps} = await import(pathToFileURL(resolve(root, "viewer/terrain.js")));
+  const geo = new THREE.PlaneGeometry(100, 100, 1, 1).rotateX(-Math.PI / 2).translate(-1398.3, 0.4, 325.6);
+  const it = drapeGeometrySteps(geo, vt, [-1398.3, -325.6]);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  const p = r.value.attributes.position;
+  assert.ok(p.count > 4, "cut along the 25 ft lattice");
+  for (let k = 0; k < p.count; k++) assert.ok(Math.abs(p.getY(k) - 0.4 - ground.surface(p.getX(k), -p.getZ(k))) < 0.05);
+});
+
+test("the walker cannot pass into a structure and slides along its wall", () => {
+  const b = tile.b.find(x => x[5][0][0].length >= 8);
+  const r = b[5][0][0];
+  const rec = {bbox: [Infinity, Infinity, -Infinity, -Infinity], rings: b[5]};
+  for (let k = 0; k < r.length; k += 2) {
+    rec.bbox = [Math.min(rec.bbox[0], r[k] / 10), Math.min(rec.bbox[1], r[k + 1] / 10), Math.max(rec.bbox[2], r[k] / 10), Math.max(rec.bbox[3], r[k + 1] / 10)];
+  }
+  const cx = (rec.bbox[0] + rec.bbox[2]) / 2, cy = (rec.bbox[1] + rec.bbox[3]) / 2;
+  if (!blocked(cx, cy, 0, [rec])) return; // an L-shaped outline can leave its box centre outside
+  const sx = rec.bbox[0] - 15;
+  let x = sx, y = cy;
+  for (let k = 0; k < 200; k++) [x, y] = step(x, y, 0.5, 0, 1, [rec]);
+  assert.ok(!blocked(x, y, 0, [rec]), "never inside");
+  assert.ok(x > sx + 5 || y !== cy, "moved up to the wall");
+  const [ix, iy] = step(cx, cy, 3, 0, 1, [rec]);
+  assert.deepEqual([ix, iy], [cx + 3, cy], "a walker who starts inside may walk out");
 });

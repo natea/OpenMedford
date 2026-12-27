@@ -8,7 +8,7 @@ The [Medford Walk](index.html) is a street-level 3D view of Medford. It opens at
 | --- | --- | --- | --- |
 | Structures | MassGIS Building Structures (2-D), 17,942 outlines | [data/medford/walk/](../../data/medford/walk/) tiles | A box per outline, from the lowest ground under it to the ground at its centroid plus its height |
 | Heights | City of Medford GIS `HEIGHT`, joined to 13,458 outlines | [data/medford/city/heights.csv](../../data/medford/city/README.md) | The box height. Basis: City of Medford GIS HEIGHT field; method and date not stated; reuse terms unconfirmed. Unit not stated; read as feet |
-| No height | | | A 1.5 ft violet slab, labelled "height not mapped". No height is invented |
+| No height | | | A pale 1.5 ft marker with a dark outline: the height is not recorded, not low. No height is invented |
 | Parcels | MassGIS Level 3 parcels, 14,823 `LOC_ID` | [data/medford/walk/](../../data/medford/walk/) tiles | Lot lines on the ground. Planning lines, not legal or surveyed boundaries |
 | Ground | USGS 3DEP lidar, 125 ft posts, NAVD88 feet | [data/medford/layers/terrain.json](../../data/medford/layers/README.md) | The ground surface every other layer sits on |
 | Streets, sidewalks, paths, crossings, signals, parks, water | OpenStreetMap extract of 2026-12-27T03:01:32Z, ODbL | [data/medford/osm/](../../data/medford/osm/README.md) | Mapped lines, points and areas painted on the ground |
@@ -22,8 +22,10 @@ The OpenStreetMap attribution "(c) OpenStreetMap contributors" is always visible
 
 ## Two modes
 
-- **Illustrated** (default): adds a sky, ground and surface colours, street widths (the OpenStreetMap `width` tag where mapped, else a class default), wall colours, a window rhythm on walls of structures 12 ft or taller, and canopy markers on tree records. A banner names all of it as illustration.
-- **Geometry only**: draws only what the records give, in flat colours keyed by source (MassGIS blue-grey, OpenStreetMap orange, City teal, MBTA purple, terrain neutral). Every three.js object drawn as illustration carries `userData.illustration`, and `walk.test.mjs` and `walk.e2e.cjs` check that geometry mode holds none.
+- **Illustrated** (default): one coherent daylight (sky with clouds, sun, hemisphere fill and fog from one look) with sun shadows; near the walker a street section of asphalt roads, raised sidewalks with paving, driveways, paths, lawns, water, lane paint and stone kerbs; wall colours, a roof edge band and window rows on mapped structures; signal posts at mapped signals; and canopy markers on tree records. A banner and the legend name all of it as illustration.
+- **Geometry only**: draws only what the records give, in flat colours keyed by source (MassGIS blue-grey, OpenStreetMap orange, City teal, MBTA purple, terrain neutral), with flat light and no shadow. Near the walker every mapped line and area is draped on the terrain as a vector shape, so it stays sharp. Every three.js object drawn as illustration carries `userData.illustration`; `walk.test.mjs` and `walk.e2e.cjs` check that geometry mode shows none.
+
+What Medford does not map is drawn as illustration and said so: road edges (roads are OpenStreetMap centerlines widened to their mapped `width`, else a class default), kerb lines (a kerb is drawn along a City sidewalk edge that faces a street), paint line width, roof forms, wall materials and street lights (none are drawn).
 
 The **City of Medford layers** switch removes every City feature at once: heights (every structure becomes a slab), sidewalk outlines, driveways, paint, parks, water, trails and trees. A build with `--no-city` names no City file, and the switch is then off and disabled.
 
@@ -33,9 +35,65 @@ The **City of Medford layers** switch removes every City feature at once: height
 
 Clicking a structure shows its `STRUCT_ID`, snapshot and row, the imagery it was traced from, and its height with the basis, with a link to the [parcel map](../map/) at `#struct=`. Clicking the ground shows the parcel `LOC_ID` there, with a link at `#lot=`.
 
+## Modules
+
+`src/app.mjs` is a thin shell. It owns the renderer, scene, camera, view state, the tile streaming loop and the frame loop, and knows nothing about what a module draws. Each module is one file behind a small interface, so one builder can rewrite one module without touching the others or the shell.
+
+Every module is created as `createX(ctx)` and returns any of these hooks:
+
+| Hook | Called | Contract |
+| --- | --- | --- |
+| `tile(t)` | once for each 1,000 ft tile, when it is built (the ground again when its detail level changes) | Return a `THREE.Object3D` or `null`. The shell adds it under the tile group and disposes its geometry and unshared materials when the tile leaves. `t` is `{i, j, key, d, level, data: {b, p}, items}`: `data.b` structures and `data.p` parcel parts from the walk tile, `items` the OpenStreetMap, City and MBTA features bucketed to the tile as `{layer, f}` |
+| `frame(dt, now)` | every frame, in creation order | Spend at most a few milliseconds. Long work is a generator run a slice at a time (see `ground.mjs`) |
+| `mode()` | after the drawing mode changes; the shell has already dropped every tile | Rebuild anything held outside tiles |
+| `streets()` | after the City switch reloads the layers | `ctx.data.streets` and `ctx.data.nav` are new |
+
+The shared context `ctx`:
+
+| Field | What |
+| --- | --- |
+| `THREE`, `renderer`, `scene`, `camera`, `world` | three.js. Put tile-independent objects under `world` (it is what the inspector picks from) |
+| `state` | `{x, y, heading, mode, city}`, kept in the address by `ctx.save()` |
+| `style()` | the current mode's style from `style.mjs` |
+| `data` | the data module (below) |
+| `phone()`, `ready()` | phone size; layers loaded |
+| `on(event, fn)`, `emit(event, payload)` | events: `tile`, `untile`, `block`, `layers`, `moved`, `pick`, `walking` |
+| `get(name)` | another module's public functions, for example `ctx.get("buildings").near(x, y, r)` |
+| `setMode(mode)`, `setCity(on)` | ask the shell to switch |
+| `W` | `window.medfordWalk`, the test and report hooks |
+
+The modules:
+
+| File | Piece | Public functions beyond the hooks |
+| --- | --- | --- |
+| `data.mjs` | data loading and block streaming | `load()`, `loadLayers(city)`, `walkTile(key)`, `plan(x, y, mode, built)`, `radius(mode)`; fields `manifest`, `terrain` (Medford surface), `viewerTerrain` (the same ground in the shape `viewer/terrain.js` drapes against), `layers`, `items`, `heights`, `trees`, `stations`, `boundary`, `streets`, `nav` |
+| `streets.mjs` | Medford layers in Cambridge street shapes, pure | `streetSection(layers, trees)` returns `{roads, walks, drives, parking, footpaths, lawns, islands, markings, curbs, paths, lights, water, trees, illustration}` in local tenths of a foot, as `viewer/ground.js` reads them; `paths` is the street graph `[name, line, major, fromNode, toNode]` for `viewer/navigation.mjs` |
+| `ground.mjs` | ground and street section | `settled()`, `stats()` |
+| `buildings.mjs` | buildings and fronts | `near(x, y, r)` structure records for collisions, `count()` |
+| `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()` |
+| `green.mjs` | trees and greenery | |
+| `movement.mjs` | movement and collisions | `goTo(x, y, heading)`, `setWalking(on)`, `walking()`, `inside(x, y)` |
+| `life.mjs` | street life and transit | |
+| `ui.mjs` | controls, place menu, minimap, inspector, display switches, Geometry toggle | `wire()`, `credits()`, `legend()`, `pick(x, y)` |
+
+Shared helpers: `geo.mjs` (terrain, tiles, address, collisions), `style.mjs` (the two styles and their illustration labels), `paint.mjs` (the tile painter), `drape.mjs` (geometry mode vector ground), `meshes.mjs` (structure, marker and post meshes).
+
+Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+
+## Capture
+
+`capture.cjs` saves matched screenshots for review: the Medford Walk in both modes at Medford Square, West Medford, the Salem Street shop block, a residential street (Vine Street) and Wellington (Third Street), and the Cambridge walk at `#street=central` and on Norfolk Street, each at 1400x900 and 390x844, after the scene has finished loading.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+NODE_PATH=<folder with playwright-core> node medford/walk/capture.cjs http://127.0.0.1:8000/ /tmp/walk-capture
+```
+
 ## Loading and frame time
 
-The view loads 1,000 ft tiles nearest first, within 2,000 ft of the camera on desktop and 1,400 ft at phone size, and drops tiles more than 900 ft beyond that. The ground tile under the camera is painted at 2,048 pixels (1,024 at phone size), nearby tiles at 1,024 (512), farther tiles at 256 (128). One tile is built a frame.
+The view loads 1,000 ft tiles nearest first, within 2,000 ft of the camera on desktop and 1,400 ft at phone size, and drops tiles more than 900 ft beyond that. In geometry mode, within 320 ft of the camera (200 ft at phone size), the streets, sidewalks, crossings, paint, driveways, parks and water are drawn as vector shapes draped on the terrain, so they stay sharp underfoot. In illustrated mode the street section block covers 640 ft around the walker (420 ft at phone size) and is rebuilt, a few milliseconds a frame, when the walker moves 155 ft from its centre. Nearby tiles are painted at 1,024 pixels (512 at phone size) and farther tiles at 256 (128). One tile is built a frame. Illustrated mode loads tiles within 1,500 ft (1,050 ft at phone size), since fog hides what is farther. A small overview map in the corner shows the town line from OpenStreetMap with your position and heading.
+
+Structures with no City height draw as a pale 1.5 ft marker with a dark outline: the height is unknown, not low. City bridges draw as a dark blue outline over a tinted fill. In illustrated mode the inspector says "Height not recorded. Drawn as a 1.5 ft marker. No height is invented." Illustrated mode adds kerb height on City sidewalks, a darker roof edge band and window rows (one per 10.5 ft of recorded height) on mapped structures, and signal posts at OSM signals; each carries its label and geometry mode drops it.
 
 Measured on 2026-12-27 in headless Chrome on an Apple M5 Mac (ANGLE Metal renderer), with `node medford/walk/walk.e2e.cjs` (walking 4 s at Medford Square) and a second run walking 8 s at running speed, about 224 ft, while new tiles were built:
 
@@ -78,7 +136,10 @@ node medford/walk/walk.e2e.cjs http://127.0.0.1:8000/medford/walk/ /tmp/shots   
 
 - Boxes, not buildings: no roof shapes, no floors, no facades. The City does not state what `HEIGHT` measures.
 - Outlines are traced from imagery of different years, mostly 2011. A newer building may be missing.
-- 4,484 structures have no City height and draw as slabs.
+- 4,484 structures have no City height and draw as low markers in both modes. Raising them from assessor storeys, labelled as illustration, is allowed but not done yet.
+- Without the City layers (the switch or `--no-city`) the street section uses OpenStreetMap alone: roads, mapped sidewalks widened to 5 ft and paths, with no kerbs, driveways or paint.
+- Roads are widened from centerlines, so a road edge can be off by a few feet, and a junction is a simple rounded patch.
+- The Walk button follows the OpenStreetMap street graph; it does not avoid structures that overlap a mapped street.
 - Structures outside the town line that the MassGIS extract counts in a neighbouring town are not drawn ([footprints-excluded.csv](../../data/medford/footprints-excluded.csv)).
-- No collisions: you can walk through a structure.
-- Shared materials from [walk/MATERIALS.md](../../walk/MATERIALS.md) are not used; the window rhythm is a small canvas pattern made in the browser. No Cambridge mesh, texture or place text is used.
+- Collisions are against footprint outlines with a 1 ft walker radius. A walker that starts inside a structure can walk out.
+- Shared procedural code and generic materials from `viewer/` (listed under Modules) are imported into this bundle. Hand-authored Cambridge content is not: no named building, Mass Ave, square, campus, Hampshire Street or place text.

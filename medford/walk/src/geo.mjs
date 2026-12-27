@@ -19,8 +19,21 @@ export function terrain(json) {
     const a = at(c, r), b = at(c + 1, r), d = at(c, r + 1), e = at(c + 1, r + 1);
     return a * (1 - tc) * (1 - tr) + b * tc * (1 - tr) + d * (1 - tc) * tr + e * tc * tr;
   }
+  /**
+   * Height of the drawn ground mesh at a point: each 125 ft cell is two triangles split from its
+   * south-west to its north-east post, as groundMesh builds it. Overlays and the walker use this,
+   * so they sit exactly on the drawn surface.
+   */
+  function surface(x, y) {
+    const fc = (x - g.west) / g.step, fs = (y - g.north) / g.step;
+    const c = Math.floor(fc), s = Math.floor(fs);
+    const u = fc - c, w = fs - s;
+    const r = -s; // the post row of the cell's south edge, counted south from the north edge
+    const za = at(c, r), zb = at(c + 1, r), zc = at(c, r - 1), zd = at(c + 1, r - 1);
+    return u >= w ? za + u * (zb - za) + w * (zd - zb) : za + w * (zc - za) + u * (zd - zc);
+  }
   const bounds = {west: g.west, north: g.north, east: g.west + (cols - 1) * g.step, south: g.north - (rows - 1) * g.step};
-  return {height, step: g.step, bounds, min: json.min_ft, max: json.max_ft};
+  return {height, surface, step: g.step, west: g.west, north: g.north, bounds, min: json.min_ft, max: json.max_ft};
 }
 
 export const tileOf = (x, y) => [Math.floor(x / TILE_FT), Math.floor(y / TILE_FT)];
@@ -101,11 +114,12 @@ export function parseHeights(text) {
 export function treeRecords(json) {
   const F = json.fields, S = json.strings;
   const col = name => F.indexOf(name);
-  const [id, e, n, cn] = ["OBJECTID", "east", "north", "Common_Name"].map(col);
+  const [id, e, n, cn, dbh] = ["OBJECTID", "east", "north", "Common_Name", "Diameter_at_Breast_Height"].map(col);
   return json.trees.map(t => {
     const name = t[cn] == null ? "" : S[t[cn]];
     const kind = /^vacant site/i.test(name) ? "vacant" : /^stump/i.test(name) ? "stump" : "tree";
-    return {id: t[id], x: t[e] / 10, y: t[n] / 10, name, kind};
+    // Diameter at breast height in inches as the City records it; 0 when not recorded.
+    return {id: t[id], x: t[e] / 10, y: t[n] / 10, name, kind, dbh: dbh >= 0 && t[dbh] > 0 ? t[dbh] : 0};
   });
 }
 
@@ -149,4 +163,35 @@ export function frameStats(times) {
   const s = [...times].sort((a, b) => a - b);
   const q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
   return {frames: s.length, median: +q(0.5).toFixed(2), p95: +q(0.95).toFixed(2)};
+}
+
+/**
+ * Whether a walker of radius r at (x, y) in feet touches a structure. `structures` are records with
+ * `bbox` [x0, y0, x1, y1] in feet and `rings` as polygons of flat rings in tenths of a foot.
+ */
+export function blocked(x, y, r, structures) {
+  const x10 = x * 10, y10 = y * 10, r10 = r * 10;
+  for (const s of structures) {
+    const b = s.bbox;
+    if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue;
+    for (const poly of s.rings) {
+      if (inRings(x10, y10, poly)) return s;
+      for (const ring of poly)
+        for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+          const ax = ring[j], ay = ring[j + 1], dx = ring[i] - ax, dy = ring[i + 1] - ay;
+          const t = Math.max(0, Math.min(1, ((x10 - ax) * dx + (y10 - ay) * dy) / (dx * dx + dy * dy || 1)));
+          if (Math.hypot(ax + t * dx - x10, ay + t * dy - y10) < r10) return s;
+        }
+    }
+  }
+  return null;
+}
+
+/** Move from (x, y) by (dx, dy), sliding along a structure instead of entering it. */
+export function step(x, y, dx, dy, r, structures) {
+  if (blocked(x, y, r, structures)) return [x + dx, y + dy]; // already inside one: let the walker out
+  if (!blocked(x + dx, y + dy, r, structures)) return [x + dx, y + dy];
+  if (!blocked(x + dx, y, r, structures)) return [x + dx, y];
+  if (!blocked(x, y + dy, r, structures)) return [x, y + dy];
+  return [x, y];
 }

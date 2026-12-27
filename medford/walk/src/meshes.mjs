@@ -44,7 +44,8 @@ export function boxOf(b, heights, ground) {
  */
 export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
   const pos = [], col = [], starts = [], records = [];
-  const win = [], winUv = [];
+  const win = [], winUv = [], edges = [];
+  const EDGE_FT = 0.8;
   const c = new THREE.Color();
   const illustrated = style.name === "illustrated";
   let tris = 0;
@@ -56,19 +57,36 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
   for (const b of tile.b) {
     const box = boxOf(b, heights, ground);
     starts.push(tris);
-    records.push({row: b[0], struct: b[1], imageryDate: b[2], imagery: b[3], type: b[4], ...box});
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (const poly of b[5])
+      for (let k = 0; k < poly[0].length; k += 2) {
+        bx0 = Math.min(bx0, poly[0][k] / 10); bx1 = Math.max(bx1, poly[0][k] / 10);
+        by0 = Math.min(by0, poly[0][k + 1] / 10); by1 = Math.max(by1, poly[0][k + 1] / 10);
+      }
+    records.push({row: b[0], struct: b[1], imageryDate: b[2], imagery: b[3], type: b[4], ...box,
+      bbox: [bx0, by0, bx1, by1], rings: b[5]});
     const mapped = box.height !== null;
     const bs = style.building;
     const wall = !mapped ? bs.slab : illustrated ? bs.walls[hash(b[0]) % bs.walls.length] : bs.wall;
     const roof = !mapped ? bs.slabRoof : bs.roof;
     for (const poly of b[5]) {
       for (const r of poly) {
+        // Illustrated: a darker band at the top of each wall marks the roof edge. It adds no height.
+        const band = illustrated && mapped && box.top - box.base > 4 ? EDGE_FT : 0;
         for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
           const x0 = r[j] / 10, y0 = r[j + 1] / 10, x1 = r[i] / 10, y1 = r[i + 1] / 10;
-          push(x0, box.base, y0); push(x1, box.base, y1); push(x1, box.top, y1);
-          push(x0, box.base, y0); push(x1, box.top, y1); push(x0, box.top, y0);
+          const mid = box.top - band;
+          push(x0, box.base, y0); push(x1, box.base, y1); push(x1, mid, y1);
+          push(x0, box.base, y0); push(x1, mid, y1); push(x0, mid, y0);
           color(wall, 6);
           tris += 2;
+          if (band) {
+            push(x0, mid, y0); push(x1, mid, y1); push(x1, box.top, y1);
+            push(x0, mid, y0); push(x1, box.top, y1); push(x0, box.top, y0);
+            color(bs.edge, 6);
+            tris += 2;
+          }
+          if (!mapped) edges.push(x0, box.top + 0.05, -y0, x1, box.top + 0.05, -y1);
         }
       }
       const outer = [], holes = [];
@@ -83,20 +101,22 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
         color(roof, 3);
         tris++;
       }
-      // Window rhythm: one textured strip per long outer wall of a mapped structure 12 ft or taller.
-      if (illustrated && mapped && box.height >= 12) {
+      // Window rhythm, illustrated: one textured strip per outer wall of a mapped structure 8 ft or taller.
+      // Rows follow the recorded height (one per 10.5 ft, at least one); bays are about 9 ft wide.
+      if (illustrated && mapped && box.height >= 8) {
         const r = poly[0];
-        const sign = area(r) > 0 ? 1 : -1;
-        const z0 = box.top - box.height + 3, z1 = box.top - 1.5;
+        const sign = area(r) > 0 ? 1 : -1; // outward of the ring
+        const z0 = box.top - box.height + 0.6, z1 = box.top - EDGE_FT - 0.2;
+        const rows = Math.max(1, Math.round(box.height / 10.5));
         for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
           const x0 = r[j] / 10, y0 = r[j + 1] / 10, x1 = r[i] / 10, y1 = r[i + 1] / 10;
           const len = Math.hypot(x1 - x0, y1 - y0);
-          if (len < 7 || z1 - z0 < 6) continue;
+          if (len < 6 || z1 - z0 < 5) continue;
           const nx = (sign * (y1 - y0)) / len * 0.2, ny = (-sign * (x1 - x0)) / len * 0.2;
           const a = [x0 + nx, y0 + ny], d = [x1 + nx, y1 + ny];
-          const u = Math.max(1, Math.round(len / 9)), v = Math.max(1, Math.round((z1 - z0) / 11));
+          const u = Math.max(1, Math.round(len / 9));
           win.push(a[0], z0, -a[1], d[0], z0, -d[1], d[0], z1, -d[1], a[0], z0, -a[1], d[0], z1, -d[1], a[0], z1, -a[1]);
-          winUv.push(0, 0, u, 0, u, v, 0, 0, u, v, 0, v);
+          winUv.push(0, 0, u, 0, u, rows, 0, 0, u, rows, 0, rows);
         }
       }
     }
@@ -109,6 +129,17 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
   const mesh = new THREE.Mesh(g, opts.material || new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}));
   mesh.name = "structures " + tile.tile.join("_");
   mesh.userData = {source: "MassGIS", heights: heights ? "City" : null, kind: "structures", starts, records};
+  if (illustrated) mesh.userData.illustration = "wall colours and roof edge band";
+  // Structures with no height: a dark outline on the low marker, so they read as outlines, not buildings.
+  let outlines = null;
+  if (edges.length) {
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute("position", new THREE.Float32BufferAttribute(edges, 3));
+    outlines = new THREE.LineSegments(eg, opts.edgeMaterial || new THREE.LineBasicMaterial({color: style.building.slabEdge}));
+    outlines.name = "height not mapped " + tile.tile.join("_");
+    outlines.userData = {source: "MassGIS", kind: "no-height outline"};
+    outlines.raycast = () => {};
+  }
   let windows = null;
   if (win.length) {
     const wg = new THREE.BufferGeometry();
@@ -119,7 +150,7 @@ export function buildingMeshes(THREE, tile, heights, ground, style, opts = {}) {
     windows.userData = {illustration: "window rhythm", kind: "windows"};
     windows.raycast = () => {};
   }
-  return {mesh, windows, starts, records};
+  return {mesh, windows, outlines, starts, records};
 }
 
 /** The ground of a tile: the terrain posts inside it, with the tile's painted texture. */
@@ -198,6 +229,32 @@ export function stationMarkers(THREE, stations, ground) {
   return group;
 }
 
+/** Simple posts at mapped OpenStreetMap traffic signals. Illustration: the post and head are drawn, not mapped. */
+export function signalPosts(THREE, points, ground) {
+  if (!points.length) return null;
+  const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.3, 1, 6),
+    new THREE.MeshLambertMaterial({color: 0x3d4043}), points.length);
+  const head = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 3.2, 1.1),
+    new THREE.MeshLambertMaterial({color: 0x2b2d2f}), points.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  points.forEach(([x, y], k) => {
+    const z = ground(x, y);
+    m.compose(p.set(x, z + 7, -y), q, s.set(1, 14, 1));
+    pole.setMatrixAt(k, m);
+    m.compose(p.set(x, z + 12.5, -y), q, s.set(1, 1, 1));
+    head.setMatrixAt(k, m);
+  });
+  const group = new THREE.Group();
+  group.name = "signal posts";
+  group.userData = {illustration: "signal posts", source: "OSM"};
+  for (const x of [pole, head]) {
+    x.userData = {illustration: "signal posts"};
+    x.raycast = () => {};
+    group.add(x);
+  }
+  return group;
+}
+
 /** A sky dome that follows the camera. Illustration only. */
 export function skyDome(THREE) {
   const g = new THREE.SphereGeometry(3800, 24, 12);
@@ -218,11 +275,45 @@ export function skyDome(THREE) {
   return m;
 }
 
-/** Every object under root that is marked as illustration, as [name, label]. */
+/** Every visible object under root that is marked as illustration, as [name, label]. A hidden object draws nothing. */
 export function illustrationsIn(root) {
   const out = [];
-  root.traverse(o => {
+  root.traverseVisible(o => {
     if (o.userData && o.userData.illustration) out.push([o.name, o.userData.illustration]);
   });
+  return out;
+}
+
+/**
+ * The vector ground of a tile from drape.drapeTile(): one mesh drawn over the terrain in pass order,
+ * plus kerb faces when a pass is raised. In illustrated mode both are labelled.
+ */
+export function overlayMeshes(THREE, d, style, tile) {
+  const out = [];
+  if (d.position.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(d.position, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(d.color, 4));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors: true, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4}));
+    m.name = "mapped ground " + tile.join("_");
+    m.renderOrder = 1;
+    m.userData = {kind: "overlay", sources: [...new Set(d.passes.map(p => p.source))], passes: d.passes};
+    if (style.name === "illustrated") m.userData.illustration = "ground and surface colours";
+    m.raycast = () => {};
+    out.push(m);
+  }
+  if (d.kerbs.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(d.kerbs, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({color: 0xb9b4aa, side: THREE.DoubleSide}));
+    m.name = "kerbs " + tile.join("_");
+    m.userData = {illustration: "kerb height"};
+    m.raycast = () => {};
+    out.push(m);
+  }
   return out;
 }

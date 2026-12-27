@@ -24,7 +24,10 @@ const result = await esbuild.build({
   target: "es2022",
   nodePaths: [resolve(viewer, "node_modules")],
   legalComments: "none",
-  banner: {js: "/*! Medford Walk. three.js: " + read("viewer/THREE-LICENSE").trim().replace(/\*\//g, "* /") + " */"},
+  // Shared Open Cambridge modules come in from viewer/; keep the licences of the code they carry.
+  banner: {js: "/*! Medford Walk. " + [["three.js", "viewer/THREE-LICENSE"], ["earcut", "viewer/EARCUT-LICENSE"],
+    ["Boston Drive (sky cloud banks in viewer/lighting.js)", "viewer/BOSTON-DRIVE-LICENSE"]]
+    .map(([name, f]) => name + ": " + read(f).trim().replace(/\*\//g, "* /")).join("\n\n") + " */"},
 });
 const js = result.outputFiles[0].text;
 const digest = createHash("sha256").update(js).digest("hex").slice(0, 12);
