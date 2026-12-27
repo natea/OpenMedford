@@ -213,3 +213,18 @@ An interior scan is closer to a photograph of someone's life than to a façade. 
 - Real file sizes for a cleaned room, because no real scan was made.
 
 Settle these with one scan of the owner's own room.
+
+## Local tests after the research (December 27, 2026)
+
+These ran on the owner's machine only. Nothing from them is in the repository.
+
+- **HM3D.** The three scenes in the public HM3D example set loaded through the same door demo. `gltf-transform optimize --compress meshopt --texture-compress webp --texture-size 1024 --simplify-ratio 0.5` cut them from 45.8, 66.8 and 82.2 MB to 7.9, 10.6 and 13.5 MB. The meshes are Z up and needed a -90 degree turn. Finding a place to stand by casting rays took 5 to 15 s, so a shipped interior should store its start point. HM3D stays out of the site (see `hm3d-matterport-notes.md` on the HM3D exploration branch).
+- **Modelar.** One room of the owner's home, scanned with Modelar.
+  - Mesh export appears only after **Build Mesh**. It then offers GLB, OBJ, PLY, SCN, STL and USDZ, with Up Axis and Origin settings. The App Store listing does not mention GLB, so check the app itself.
+  - The GLB was 34.7 MB with 19 textures at 4096 px, and had no location or app metadata.
+  - Optimised, it came to 3.7 MB (2048 px WebP, half the triangles) or 6.3 MB (4096 px, all triangles).
+  - The materials left metalness at the glTF default of 1 and drew black, so the loader sets metalness 0.
+  - The scan has no ceiling and has stray patches, so the floor search failed. The start point is now the exported floor centre.
+- **Quality.** The room looked melted on clutter, windows and thin objects, and full detail looked the same. The limit is the phone mesh, not compression. For the next scan, try a 4K camera feed, JPEG 85%, slow overlapping passes, even light and cleared surfaces. A Gaussian splat (Scaniverse, SPZ) is the comparison to try next.
+
+The plan that follows from this is the OpenSpec change `openspec/changes/medford-lidar-interiors/`.
