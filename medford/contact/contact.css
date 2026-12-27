@@ -1,0 +1,21 @@
+.ct-page{display:grid;grid-template-columns:5fr 6fr;gap:6%;padding:clamp(32px,5vw,72px) 0}
+.ct-intro>p:not(.kicker){font-size:clamp(18px,1.6vw,21px);margin:20px 0 30px}
+.ct-other{border-top:1px solid var(--line);padding-top:22px}
+.ct-other h2{font-size:22px;margin-bottom:8px}
+.ct-other p{font-size:16px;margin-bottom:10px}
+.ct{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:clamp(20px,3vw,34px);display:grid;gap:18px;align-self:start}
+.ct__f{display:grid;gap:6px}
+.ct__f label{font-weight:650;font-size:16px}
+.ct__f label span{font-weight:400;color:var(--quiet);font-size:14px;margin-left:6px}
+.ct input,.ct select,.ct textarea{font:inherit;font-size:17px;color:var(--ink);background:#fff;border:1px solid #26375255;border-radius:8px;padding:11px 12px;width:100%}
+.ct textarea{resize:vertical;min-height:160px}
+.ct [aria-invalid=true]{border-color:var(--rust);box-shadow:0 0 0 2px #c4521f33}
+.ct__f--trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.ct__end{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.ct button{border:0;cursor:pointer;font:inherit;font-weight:650}
+.ct button:disabled{opacity:.6;cursor:progress}
+.ct__note{font-size:14px;color:var(--quiet);max-width:40ch}
+.ct.is-done .ct__note{color:var(--teal);font-weight:650}
+.ct.is-error .ct__note{color:var(--rust);font-weight:650}
+nav a[aria-current=page]{color:var(--ink);text-decoration:underline}
+@media(max-width:760px){.ct-page{grid-template-columns:1fr;gap:28px}}

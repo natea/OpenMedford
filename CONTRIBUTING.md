@@ -1,3 +1,15 @@
+# Help map Medford
+
+OpenMedford is a fork of [Open Cambridge](https://github.com/burhanazeem/open-cambridge). This repository is [natea/OpenMedford](https://github.com/natea/OpenMedford), and the live site is [openmedford.org](https://openmedford.org).
+
+- **Share a correction, source or photo about Medford.** [Tell us what you noticed](https://github.com/natea/openmedford/issues/new?template=evidence.md). Give the date, a public link and the exact page, feature or detail someone else should check.
+- **Add an evidence record yourself.** The [Medford contributor guide](docs/medford/CONTRIBUTING.md) walks you through one record in about ten minutes.
+- **Change the code or the data.** Open a pull request against [natea/OpenMedford](https://github.com/natea/OpenMedford/pulls). Larger changes start as an OpenSpec proposal in [openspec/changes/](openspec/changes/). You can read the current ones at [openmedford.org/specs](https://openmedford.org/specs/).
+
+**Consider contributing upstream too.** We welcome contributions to this Medford fork. Many improvements are not about Medford at all: the shared viewer, the walk engine, the build and check scripts, the city profiles in [cities/](cities/README.md), and fixes to Cambridge data. Anything that would help both projects belongs in [Open Cambridge](https://github.com/burhanazeem/open-cambridge) first. Send it there, and we will merge it back into this fork. That keeps the two projects from drifting apart and lets other cities reuse the work.
+
+The rest of this page is the Open Cambridge guide. Its rules apply here too. Its links point to the upstream Cambridge repository.
+
 # Help map Cambridge
 
 Pick a place you know. A single observation can be useful, even if you never touch the code.
@@ -49,7 +61,7 @@ npm ci --prefix viewer --ignore-scripts --no-audit --no-fund
 python3 check_project.py --viewer
 ```
 
-These are the same checks configured for pull requests. [Rebuild the atlas and walk](README.md#rebuild-the-snapshot) before testing a change to their bundled code. Run `node viewer/coverage.cjs` for a change to illustration coverage. Run `python3 verify/build.py` for a change to building records or example links. The [layer guide](layers/README.md#where-to-make-a-change) explains which files to edit. Review the diff and rerun the checks. A passing check only validates structure and consistency. A person still reviews the evidence.
+These are the same checks configured for pull requests. [Rebuild the atlas and walk](README-Cambridge.md#rebuild-the-snapshot) before testing a change to their bundled code. Run `node viewer/coverage.cjs` for a change to illustration coverage. Run `python3 verify/build.py` for a change to building records or example links. The [layer guide](layers/README.md#where-to-make-a-change) explains which files to edit. Review the diff and rerun the checks. A passing check only validates structure and consistency. A person still reviews the evidence.
 
 ### Maintainer release inventory
 

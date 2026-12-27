@@ -283,6 +283,20 @@ body:has(.board:not([hidden])) #info{left:362px}
   .board-filters{padding:5px 12px}
 }
 /* --- end departures board --- */
+/* --- live vehicles (src/live.mjs): the Display switch's status line and the chip over the map --- */
+#live-label[title]{cursor:default}
+#live:disabled+*,#live-label:has(#live:disabled){color:var(--quiet)}
+#live-note{margin:2px 0 4px 24px}
+.live-status{margin:0 0 6px 24px;color:var(--ink);font-weight:600}
+#liveChip{position:fixed;left:21px;bottom:calc(var(--foot,24px) + 181px);max-width:min(300px,calc(100vw - 42px));padding:6px 11px;border-radius:15px;
+  font:600 12px/1.3 system-ui,sans-serif;color:#fffdf6;background:#12474f;z-index:3;pointer-events:auto}
+#liveChip[hidden]{display:none}
+#liveChip::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#ffb84a;vertical-align:1px}
+body[data-mode=geometry] #liveChip{display:none}
+@media (max-width:1050px){#liveChip{left:12px;bottom:calc(var(--foot,24px) + 151px)}}
+@media (max-width:790px){#liveChip{left:11px;bottom:calc(var(--foot,24px) + 186px);max-width:min(240px,calc(100vw - 150px));font-size:11px;padding:5px 9px}}
+@media (max-height:530px){#liveChip{bottom:calc(var(--foot,24px) + 110px)}}
+/* --- end live vehicles --- */
 @media (prefers-reduced-motion:reduce){#cover{transition:none}}
 /* [gauntlet feel r3] The last frame, held over the view while the other drawing is built. */
 #hold{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}

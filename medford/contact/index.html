@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact · Open Medford</title>
+<meta name="description" content="Write to the people who make Open Medford: a question, a correction, a source, or an idea.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; connect-src 'self'; form-action 'self'">
+<meta name="theme-color" content="#f6f1e4">
+<link rel="icon" href="../home/mark.svg">
+<link rel="stylesheet" href="../home/style.css">
+<link rel="stylesheet" href="contact.css">
+</head>
+<body>
+<header class="wrap">
+<a class="brand" href="../"><img width="44" height="44" src="../home/mark.svg" alt="">Open Medford</a>
+<nav><a href="../walk/">Walk</a><a href="../how-it-was-made/">How it was made</a><a href="../specs/">Specs</a><a href="./" aria-current="page">Contact</a><a href="https://github.com/natea/OpenMedford">GitHub</a></nav>
+</header>
+<main class="wrap ct-page">
+<section class="ct-intro">
+<p class="kicker">Contact</p>
+<h1>Write to us</h1>
+<p>A question, a correction, a source we missed, or an idea. A person reads every message and answers by email.</p>
+<div class="ct-other">
+<h2>Other ways</h2>
+<p>A correction with a public, dated source is best as <a href="https://github.com/natea/openmedford/issues/new?template=evidence.md">an evidence issue on GitHub</a>, where anyone can check it.</p>
+<p>Code and data changes go through <a href="https://github.com/natea/OpenMedford/pulls">pull requests</a>. The <a href="../../docs/medford/CONTRIBUTING.md">Medford contributor guide</a> explains how.</p>
+</div>
+</section>
+<form class="ct" id="contact" novalidate>
+<div class="ct__f">
+<label for="ct-name">Your name <span>optional</span></label>
+<input id="ct-name" name="name" type="text" autocomplete="name" maxlength="120">
+</div>
+<div class="ct__f">
+<label for="ct-email">Your email</label>
+<input id="ct-email" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com">
+</div>
+<div class="ct__f ct__f--trap" aria-hidden="true">
+<label for="ct-website">Leave this empty</label>
+<input id="ct-website" name="website" type="text" tabindex="-1" autocomplete="off">
+</div>
+<div class="ct__f">
+<label for="ct-topic">About</label>
+<select id="ct-topic" name="topic">
+<option>A question</option>
+<option>A correction or a source</option>
+<option>The Walk</option>
+<option>Helping out</option>
+<option>Something else</option>
+</select>
+</div>
+<div class="ct__f">
+<label for="ct-message">Your message</label>
+<textarea id="ct-message" name="message" rows="8" required minlength="10" maxlength="5000"></textarea>
+</div>
+<div class="ct__end">
+<button type="submit" class="go">Send</button>
+<p class="ct__note" role="status" aria-live="polite">We use your email only to answer you. Please leave out other people's personal details.</p>
+</div>
+</form>
+</main>
+<footer class="wrap">
+<p>An independent open-records project, built on <a href="https://github.com/burhanazeem/open-cambridge">Open Cambridge</a>. <a href="https://github.com/natea/OpenMedford">Source code on GitHub</a>. Not produced or endorsed by the City of Medford or MassGIS.</p>
+</footer>
+<script src="contact.js"></script>
+</body>
+</html>

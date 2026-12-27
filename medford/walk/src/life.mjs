@@ -8,15 +8,20 @@
 //   moving      cars that follow the street graph and stop for the illustrated signal phases, people on
 //               the sidewalks, buses on MBTA route shapes that pause at their stops, and trains on the
 //               MBTA lines that pause at stations. None of it is a live position.
+//   live        with Live vehicles on (live.mjs), the illustrated buses and trains are not drawn; buses and
+//               trains are drawn where the MBTA reports them instead, named and labelled as live positions
+//               (userData.live), never as illustration.
 // The plan (where things go) is pure, in life-streets.mjs; the furniture meshes are in life-props.mjs;
 // the actors are viewer/vehicles.js and viewer/fleet-detail.mjs.
 //
-// Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats()
+// Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setLive(on),
+// liveUpdate(vehicles), liveHold()
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
   lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
+import {MAX_AGE_MS, retarget, stepVehicle} from "./vehicles.mjs";
 import {TRACK, createHider, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
 
 const FT = 3.28084;
@@ -956,6 +961,19 @@ export function createLife(ctx) {
     }
   }
 
+  // Each car hangs between its two ends on the line, and the next car's front end is a coupler's
+  // length behind this one's rear end, measured straight: on a curve the cars stay coupled.
+  function hang(meshes, line, front, track) {
+    const spec = CONSISTS[line.route], gap = 3;
+    let s = front;
+    meshes.forEach((m, k) => {
+      const L = k === 0 && spec.lead ? spec.lead.length : spec.length;
+      const back = chordBack(line, s, L);
+      poseBetween(m, line, s, back, track, TRACK.railTop);
+      s = chordBack(line, back, gap);
+    });
+  }
+
   function moveTrains(dt) {
     for (let i = trains.length - 1; i >= 0; i--) {
       const t = trains[i];
@@ -963,15 +981,7 @@ export function createLife(ctx) {
       const lengths = t.meshes.map((m, k) => (k === 0 && spec.lead ? spec.lead.length : spec.length));
       const total = lengths.reduce((a, b) => a + b + gap, 0);
       runLiner(t, dt, total, 0, 2.6);
-      // Each car hangs between its two ends on the line, and the next car's front end is a coupler's
-      // length behind this one's rear end, measured straight: on a curve the cars stay coupled.
-      let s = t.s;
-      t.meshes.forEach((m, k) => {
-        const L = lengths[k];
-        const back = chordBack(t.line, s, L);
-        poseBetween(m, t.line, s, back, t.track, TRACK.railTop);
-        s = chordBack(t.line, back, gap);
-      });
+      hang(t.meshes, t.line, t.s, t.track);
       const cam = ctx.camera.position, head = along(t.line, t.s), tail = along(t.line, Math.max(0, t.s - total));
       const far = Math.min(Math.hypot(head.x - cam.x, head.y + cam.z), Math.hypot(tail.x - cam.x, tail.y + cam.z));
       if (t.s - total >= t.line.len - 1 || far > 2900) drop(trains, i);
@@ -1004,11 +1014,11 @@ export function createLife(ctx) {
     t.anisotropy = 4;
     return new THREE.MeshBasicMaterial({map: t});
   }
-  function signPanel(geometry, material, x, y, z, turn, name) {
+  function signPanel(geometry, material, x, y, z, turn, name, live) {
     const panel = new THREE.Mesh(geometry, material);
     panel.position.set(x, y, z);
     panel.rotation.y = turn;
-    panel.userData = {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
+    panel.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
     panel.name = name;
     panel.raycast = () => {};
     return panel;
@@ -1030,47 +1040,90 @@ export function createLife(ctx) {
     if (!railSigns.has(line.route)) railSigns.set(line.route, line.name ? litSign(line.name.toUpperCase()) : null);
     return railSigns.get(line.route);
   }
-  function makeBus(line) {
+  // `live` (a live vehicle's {id, route, headsign}) makes a live position: named and labelled as one,
+  // signed with the feed's route and trip headsign, never labelled illustration.
+  function makeBus(line, live = null) {
     if (!busShape) busShape = busGeometry();
     const mesh = new THREE.Mesh(busShape, vertexLambert(THREE));
-    mesh.userData = {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
-    mesh.name = "MBTA bus (illustration)";
+    mesh.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
+    mesh.name = live ? "MBTA bus (live position)" : "MBTA bus (illustration)";
     mesh.raycast = () => {};
-    const sign = line && line.route && busSign(line);
+    const sign = live ? liveBusSign(live) : line && line.route && busSign(line);
     if (sign) {
       // Panels in the bus model's own frame (front toward +z): over the windscreen, on the door side
       // and on the rear sign box.
       if (!signPanels) signPanels = {head: new THREE.PlaneGeometry(6.4, 1.2), side: new THREE.PlaneGeometry(2.7, 0.95), rear: new THREE.PlaneGeometry(2.6, 1.05)};
-      const name = "bus route sign (route " + line.route + ")";
-      mesh.add(signPanel(signPanels.head, sign.head, 0, 8.52, 20.0, 0, name),
-        signPanel(signPanels.side, sign.number, -4.47, 8.08, 11.34, -Math.PI / 2, name),
-        signPanel(signPanels.rear, sign.number, 0, 7.76, -19.95, Math.PI, name));
-      mesh.userData.route = line.route;
+      const route = live ? live.route : line.route;
+      const name = live ? "live bus sign (" + sign.text + ")" : "bus route sign (route " + route + ")";
+      mesh.add(signPanel(signPanels.head, sign.head, 0, 8.52, 20.0, 0, name, live),
+        signPanel(signPanels.side, sign.number, -4.47, 8.08, 11.34, -Math.PI / 2, name, live),
+        signPanel(signPanels.rear, sign.number, 0, 7.76, -19.95, Math.PI, name, live));
+      mesh.userData.route = route;
     }
     return [mesh];
   }
 
-  function makeTrain(line) {
+  // Live signs: route and the trip's headsign as the feed gives them (the route alone without one),
+  // painted as canvas text, so markup in a headsign is only characters. Headsigns are open-ended, so
+  // the textures are cached by text, at most LIVE_SIGNS of them; the least recently used one that no
+  // drawn vehicle shows is disposed.
+  const LIVE_SIGNS = 48, liveSigns = new Map();
+  function liveTexture(text) {
+    let m = liveSigns.get(text);
+    if (m !== undefined) {
+      liveSigns.delete(text);
+      liveSigns.set(text, m);
+      return m;
+    }
+    m = litSign(text);
+    liveSigns.set(text, m);
+    if (liveSigns.size > LIVE_SIGNS) {
+      const used = new Set();
+      for (const o of liveNow.values()) for (const t of o.texts) used.add(t);
+      // The newest few are kept too: a sign being made may still be fetching its second texture.
+      for (const key of [...liveSigns.keys()].slice(0, -8)) {
+        if (liveSigns.size <= LIVE_SIGNS) break;
+        if (used.has(key)) continue;
+        const old = liveSigns.get(key);
+        liveSigns.delete(key);
+        if (old) {
+          if (old.map) old.map.dispose();
+          old.dispose();
+        }
+      }
+    }
+    return m;
+  }
+  function liveBusSign(live) {
+    const text = live.headsign ? live.route + "  " + live.headsign.toUpperCase() : String(live.route);
+    const head = liveTexture(text), number = liveTexture(String(live.route));
+    return head && number ? {head, number, text, texts: [text, String(live.route)]} : null;
+  }
+
+  function makeTrain(line, live = null) {
     const spec = CONSISTS[line.route];
+    const liveText = live && line.name ? (line.name + (live.headsign ? "  " + live.headsign : "")).toUpperCase() : "";
     const n = ctx.phone() ? Math.min(spec.cars, 3) : spec.cars;
     const meshes = [];
     for (let k = 0; k < n + (spec.lead ? 1 : 0); k++) {
       const variant = spec.lead ? (k === 0 ? "loco" : "car") : k === 0 ? "head" : k === n - 1 ? "tail" : "car";
       const mesh = new THREE.Mesh(railShape(line.route, variant), vertexLambert(THREE));
-      mesh.userData = {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
-      mesh.name = line.route + " train (illustration)";
+      mesh.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
+      mesh.name = line.route + (live ? " train (live position)" : " train (illustration)");
       mesh.castShadow = !ctx.phone();
       mesh.raycast = () => {};
       // The sign box on each cab end (viewer/fleet-detail.mjs railGeometry: a 3.73 by 0.68 ft recess).
-      const sign = railSign(line), tram = !!spec.pantograph;
+      const sign = live ? liveText && liveTexture(liveText) : railSign(line), tram = !!spec.pantograph;
       const half = (variant === "loco" ? spec.lead.length : spec.length) / 2, top = variant === "loco" ? 14.1 : tram ? 10.55 : 11.93;
       const ends = variant === "loco" || variant === "head" ? [1] : variant === "tail" ? [-1] : [];
       if (sign) for (const e of ends) {
         if (!railPanel) railPanel = new THREE.PlaneGeometry(3.6, 0.62);
-        mesh.add(signPanel(railPanel, sign, 0, top - 1.13, e * (half + 0.012), e > 0 ? 0 : Math.PI, "train line sign (" + line.name + ")"));
+        mesh.add(signPanel(railPanel, sign, 0, top - 1.13, e * (half + 0.012), e > 0 ? 0 : Math.PI,
+          live ? "live train sign (" + liveText + ")" : "train line sign (" + line.name + ")", live));
       }
       meshes.push(mesh);
     }
+    if (live) meshes.texts = liveText ? [liveText] : [];
     return meshes;
   }
 
@@ -1087,6 +1140,11 @@ export function createLife(ctx) {
       q.setFromAxisAngle(up, -o.at[2]);
       b.setMatrixAt(n++, m.compose(p.set(o.at[0], ground(o.at[0], o.at[1]) + ROAD_Z + 0.03, -o.at[1]), q, sc.set(10.5, 1, 43)));
     }
+    for (const o of liveNow.values()) {
+      if (o.kind !== "bus" || !o.at || n >= 120) continue;
+      q.setFromAxisAngle(up, -o.at[2]);
+      b.setMatrixAt(n++, m.compose(p.set(o.at[0], ground(o.at[0], o.at[1]) + ROAD_Z + 0.03, -o.at[1]), q, sc.set(10.5, 1, 43)));
+    }
     // [integration r2] Soft contact under each person's feet, on the sidewalk they walk on.
     for (const a of people) {
       if (!a.at || n >= 160) continue;
@@ -1095,6 +1153,110 @@ export function createLife(ctx) {
     }
     b.count = n;
     b.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---------- live vehicles ----------
+  // Positions from live.mjs: each {row, shape, s}, the row read by vehicles.mjs readVehicles and
+  // snapped to a shape of its route and direction. A bus runs on that shape. A train runs on the
+  // drawn track: the point is projected again onto this module's rail line of the same route that
+  // runs the same way, and the consist hangs behind it. Movement follows vehicles.mjs retarget and
+  // stepVehicle: toward the latest report and never past it. Nothing is drawn that was not reported.
+  const liveGroup = new THREE.Group();
+  liveGroup.name = "live vehicles";
+  ctx.world.add(liveGroup);
+  const liveNow = new Map(); // id -> {id, kind, row, meshes, texts, v, line, track, at}
+  let liveOn = false, livePending = null;
+
+  function dropLive(id) {
+    const o = liveNow.get(id);
+    if (!o) return;
+    for (const m of o.meshes) liveGroup.remove(m);
+    liveNow.delete(id);
+  }
+  function clearLive() {
+    for (const id of [...liveNow.keys()]) dropLive(id);
+    livePending = null;
+  }
+  function setLive(on) {
+    liveOn = !!on;
+    clearLive();
+    // Switching on removes the illustrated buses and trains at once; switching off lets them return.
+    while (buses.length) drop(buses, 0);
+    while (trains.length) drop(trains, 0);
+    liners = 0;
+  }
+  // The rail line of this module (the drawn track) for a snapped train: same route, running the same
+  // way as the reported shape at that point, nearest first.
+  function trackFor(item) {
+    const q = along(item.shape, item.s, {});
+    let best = null;
+    for (const l of plan.railLines) {
+      if (l.route !== item.row.route) continue;
+      const hit = projectOn(l, [q.x, q.y]);
+      if (!hit) continue;
+      const t = along(l, hit.s, {}), same = t.dx * q.dx + t.dy * q.dy > 0;
+      const score = hit.d + (same ? 0 : 1e6);
+      if (!best || score < best.score) best = {score, line: l, s: hit.s};
+    }
+    return best;
+  }
+  function liveUpdate(list) {
+    if (!liveOn) return;
+    if (!illustrated() || !ensure()) return void (livePending = list);
+    livePending = null;
+    const seen = new Set();
+    for (const item of list) {
+      const {row} = item, rail = !!CONSISTS[row.route];
+      let fix;
+      if (rail) {
+        const t = trackFor(item);
+        if (!t) continue;
+        fix = {shape: t.line, s: t.s, status: row.status};
+      } else fix = {shape: item.shape, s: item.s, status: row.status};
+      seen.add(row.id);
+      let o = liveNow.get(row.id);
+      const tag = {id: row.id, route: row.route, headsign: row.headsign, updated: row.updated};
+      const look = row.route + "|" + row.headsign + "|" + (rail ? fix.shape.route : "");
+      if (o && o.look !== look) {
+        dropLive(row.id);
+        o = null;
+      }
+      if (!o) {
+        const meshes = rail ? makeTrain(fix.shape, tag) : makeBus(null, tag);
+        const texts = rail ? meshes.texts : (() => {
+          const sign = liveBusSign(tag);
+          return sign ? sign.texts : [];
+        })();
+        o = {id: row.id, kind: rail ? "rail" : "bus", meshes, texts, look, v: null};
+        for (const m of meshes) liveGroup.add(m);
+        liveNow.set(row.id, o);
+      }
+      for (const m of o.meshes) m.userData.live = tag;
+      o.row = row;
+      o.item = item;
+      o.v = retarget(o.v, fix);
+    }
+    for (const id of [...liveNow.keys()]) if (!seen.has(id)) dropLive(id);
+    poseLive();
+  }
+  /** After a failed request: every drawn vehicle stands where it is. */
+  function liveHold() {
+    for (const o of liveNow.values()) if (o.v) o.v = {...o.v, target: o.v.s, speed: 0};
+  }
+  function poseLive() {
+    for (const o of liveNow.values()) {
+      if (o.kind === "bus") o.at = poseOn(o.meshes[0], o.v.shape, o.v.s, 20, 5.5, ROAD_Z);
+      else hang(o.meshes, o.v.shape, o.v.s, TRACK.spacing / 2);
+    }
+  }
+  function moveLive(dt) {
+    if (!liveOn) return;
+    if (livePending) liveUpdate(livePending);
+    // A report older than the age limit is removed, also while the MBTA cannot be reached.
+    const now = Date.now();
+    for (const o of [...liveNow.values()]) if (now - o.row.updated > MAX_AGE_MS) dropLive(o.id);
+    for (const o of liveNow.values()) o.v = stepVehicle(o.v, dt);
+    poseLive();
   }
 
   let spawnTimer = 0, liners = 0, frontsTimer = 0;
@@ -1150,7 +1312,8 @@ export function createLife(ctx) {
       const around = people.reduce((n, a) => n + (a.at && Math.hypot(a.at.x - x, a.at.y - y) < NEAR_PEOPLE.within ? 1 : 0), 0);
       if (around < NEAR_PEOPLE.people[phone ? 1 : 0] && people.length < want[1] + NEAR_PEOPLE.people[0]) addPerson(x, y, NEAR_PEOPLE.min, false, NEAR_PEOPLE.within);
       liners -= 0.25;
-      if (liners <= 0) {
+      // With Live vehicles on, no illustrated bus or train is spawned: a vehicle in view is never a mix.
+      if (liners <= 0 && !liveOn) {
         liners = 4 + Math.random() * 6;
         if (buses.length < (phone ? 1 : 3)) addLiner(buses, plan.busLines, x, y, 700, makeBus, 26);
         if (trains.length < (phone ? 1 : 2)) {
@@ -1169,6 +1332,7 @@ export function createLife(ctx) {
     const t2 = performance.now();
     moveBuses(dt);
     moveTrains(dt);
+    moveLive(dt);
     updateBlobs();
     const t3 = performance.now();
     timing.push([t1 - t0, t2 - t1, t3 - t2]);
@@ -1197,6 +1361,10 @@ export function createLife(ctx) {
     plan = null;
     signalSets.clear();
     clearDynamic();
+    // The live vehicles were placed on the old plan's lines: place the last report again on the new one.
+    const last = [...liveNow.values()].map(o => o.item).filter(Boolean);
+    clearLive();
+    if (liveOn && last.length) livePending = last;
   });
 
   return {
@@ -1206,9 +1374,16 @@ export function createLife(ctx) {
       signalSets.clear();
       clearDynamic();
       clearFronts();
+      clearLive();
       near.visible = illustrated();
+      liveGroup.visible = illustrated();
     },
+    setLive,
+    liveUpdate,
+    liveHold,
     stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
+      live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
+        ids: [...liveNow.keys()]},
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).
