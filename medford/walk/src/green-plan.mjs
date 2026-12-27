@@ -238,27 +238,44 @@ export function segmentGrid(paths) {
   return {grid: gridOf(segs), reach};
 }
 /**
- * Where to stand the trunk of a lidar crown whose top is over a street: a crown that overhangs the
- * carriageway or the sidewalk grows from behind it, so the trunk is set back from the nearest street
- * centre line to the road's half width plus 11 ft (a sidewalk and a little more), straight out from the
- * line. Half widths are those the Walk draws: 22 ft for a major street, 13 ft for the rest
- * (illustration, as the roads are). Returns [x, y] for the trunk, or null when the top is clear.
+ * [round 4] A lookup over polygons in tenths of a foot ([outer ring, ...] or one flat ring): on(x, y) is
+ * true when the point (feet) lies inside one of them. Used with the carriageway the Walk draws, so a
+ * lidar crown whose top falls on the roadway is left undrawn rather than moved.
  */
-export function standOff(sg, x, y) {
-  let best = null;
-  for (const s of around(sg.grid, x, y, 40 + sg.reach)) {
-    const dx = s.bx - s.ax, dy = s.by - s.ay;
-    const u = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / (s.len * s.len)));
-    const fx = s.ax + u * dx, fy = s.ay + u * dy, d = Math.hypot(x - fx, y - fy);
-    const need = (s.major ? 22 : 13) + 11;
-    if (d < need && (!best || need - d > best.push)) best = {push: need - d, fx, fy, d, ux: dx / s.len, uy: dy / s.len, need};
-  }
-  if (!best) return null;
-  // Straight out from the line; a top right on the line goes to its left.
-  let nx = x - best.fx, ny = y - best.fy;
-  if (best.d < 0.01) [nx, ny] = [-best.uy, best.ux];
-  const n = Math.hypot(nx, ny);
-  return [best.fx + (nx / n) * best.need, best.fy + (ny / n) * best.need];
+export function polygonTest(polys, cell = 100) {
+  if (!polys || !polys.length) return () => false;
+  const pg = polygonGrid(polys, cell);
+  return (x, y) => {
+    for (const k of pg.cells.get(Math.floor(x / cell) + "_" + Math.floor(y / cell)) || []) {
+      const p = polys[k];
+      if (inRing(Array.isArray(p[0]) ? p[0] : p, x * 10, y * 10)) return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * [round 4] Why a tree is left undrawn, or null. A lidar crown (no City record) whose top falls on the
+ * carriageway the Walk draws is "carriageway": the lidar gives the crown top, not the trunk, and moving the
+ * tree would put a guessed trunk on the ground, so it is not drawn (its row stays in canopy.json.gz and in
+ * the Geometry markers). A City tree there is "city on carriageway" and is still drawn: the record says
+ * where its trunk stands, and the drawn carriageway is illustration.
+ */
+export function dropReason(t, onRoad) {
+  if (!onRoad(t.x, t.y)) return null;
+  return t.lidarOnly ? "carriageway" : "city on carriageway";
+}
+
+/**
+ * [round 4] The card for one tree. `lidar` is true only for a crown with no City record, and its title names
+ * no species (the lidar records none). A City tree keeps the City's species and object, and, when a lidar
+ * crown was found within 20 ft of it, that crown's height and width.
+ */
+export function treeCard(t) {
+  if (!t) return null;
+  const sized = t.lidar != null ? {height: Math.round(t.h), crown: Math.round(t.w)} : {};
+  if (t.lidarOnly) return {lidar: true, name: "Tree crown (species not recorded)", x: t.x, y: t.y, habit: t.form || "broadleaf", ...sized};
+  return {lidar: false, id: t.id, name: t.name || "Species not recorded", dbh: t.dbh, x: t.x, y: t.y, habit: t.form || "broadleaf", ...sized};
 }
 
 /** The direction [ux, uy] of the street segment nearest (x, y) within r feet, or null. */
@@ -329,9 +346,24 @@ export function treePits(trees, walks, walkGrid, streets = null) {
     const street = streets ? nearestSegment(streets, t.x, t.y, 60) : null;
     if (street) [best.ux, best.uy] = street;
     // A pit fits the walk: no wider than twice the distance to the nearest edge, nor under 2.5 ft.
-    const width = Math.max(2.5, Math.min(4, (best.d / 10) * 2 - 0.3));
-    const length = t.dbh > 14 ? 7 : 5.5;
-    out.push([t.x, t.y, best.ux, best.uy, length, width]);
+    // [round 4] Sized to the tree: a young tree's pit is about 4.5 by 3.5 ft.
+    const width = Math.max(2.5, Math.min(t.dbh > 0 && t.dbh <= 6 ? 3.5 : 4, (best.d / 10) * 2 - 0.3));
+    out.push([t.x, t.y, best.ux, best.uy, pitLength(t), width]);
+  }
+  return out;
+}
+const pitLength = t => (t.dbh > 14 ? 7 : t.dbh > 0 && t.dbh <= 6 ? 4.5 : 5.5);
+
+/**
+ * [round 4] A pit for each City tree whose record falls on the carriageway the Walk draws (the fitted
+ * road runs over the verge there): the tree is kept where recorded, in a planting pit along the street
+ * rather than in bare asphalt. Illustration, like every pit.
+ */
+export function roadPits(trees, streets) {
+  const out = [];
+  for (const t of trees) {
+    const [ux, uy] = (streets && nearestSegment(streets, t.x, t.y, 80)) || [1, 0];
+    out.push([t.x, t.y, ux, uy, pitLength(t) + 1, t.dbh > 0 && t.dbh <= 6 ? 3.5 : 4]);
   }
   return out;
 }

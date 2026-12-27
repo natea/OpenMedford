@@ -591,6 +591,33 @@ test("trees: wires and roof edges are not crowns, and a crown stops at the neare
   assert.ok(sizes.get(0).w <= 2 * 8 + 3 + 1, "a 50 ft crown 8 ft from a wall is drawn 19 ft across: " + sizes.get(0).w.toFixed(1));
 });
 
+test("trees: a lidar crown names no species, and none stands on the drawn carriageway (round 4)", {skip: !canopyDoc && "no canopy file"}, () => {
+  const rows = green.canopyRows(canopyDoc);
+  const table = manifest.city ? green.treeTable(treeRecords(gz(manifest.city.trees.path))) : [];
+  green.joinCanopy(table, rows, canopyDoc.city_clear);
+  // The Winthrop Street tap of round 3: a City Black Oak sized by its lidar crown keeps its City card; a crown
+  // with no City record is titled without a species.
+  for (const t of table.slice(0, 20000)) {
+    const c = green.treeCard(t);
+    if (t.lidarOnly) assert.ok(c.lidar === true && /species not recorded/.test(c.name) && c.id === undefined);
+    else assert.ok(c.lidar === false && c.name === (t.name || "Species not recorded"));
+  }
+  if (!manifest.city) return;
+  const oak = table.find(t => !t.lidarOnly && t.name === "Oak, Black" && Math.hypot(t.x + 5193, t.y - 2479) < 3);
+  assert.ok(oak && oak.lidar != null && green.treeCard(oak).height === 66, "the Winthrop Street oak keeps its species and lidar height");
+  // Park Street at Franklin Street: lidar crowns whose tops fall on the fitted carriageway (off the mapped
+  // walks) are left undrawn; the City Norway maple there stays, as recorded.
+  const s = streetSection(rawLayers(), treeRecords(gz(manifest.city.trees.path)));
+  const road = green.polygonTest(s.fitRoads(1471, -314, 200)), walk = green.polygonTest(s.walks);
+  const on = (x, y) => road(x, y) && !walk(x, y);
+  const here = table.filter(t => Math.hypot(t.x - 1471, t.y + 314) < 150);
+  const dropped = here.filter(t => green.dropReason(t, on) === "carriageway");
+  assert.ok(dropped.length >= 1 && dropped.every(t => t.lidarOnly), "lidar crowns on the roadway: " + dropped.length);
+  const maple = here.find(t => t.name === "Maple, Norway" && Math.hypot(t.x - 1473, t.y + 277) < 3);
+  assert.equal(green.dropReason(maple, on), "city on carriageway");
+  assert.ok(here.filter(t => !t.lidarOnly).every(t => green.dropReason(t, on) !== "carriageway"), "a City tree is never dropped");
+});
+
 test("trees: the far canopy starts where the drawn trees stop", () => {
   const items = [];
   for (let i = 0; i < 400; i++) items.push({x: (i % 20) * 100, y: Math.floor(i / 20) * 100, i});
