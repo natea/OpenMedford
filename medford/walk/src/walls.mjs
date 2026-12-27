@@ -34,10 +34,15 @@ function windowMask(THREE, wood, shape) {
   const style = {modern: "modern", single: "greek", paired: "colonial", shop: "modern"}[shape];
   if (shape === "shop") {
     // A ground-floor shopfront seen from afar: a tall glass band over a low base, under a fascia.
-    rect(2, 0, 0.45, width, 0.9);
-    rect(1, 0, 4.6, width - 0.9, 7.4);
-    rect(0, 0, 4.6, 0.35, 7.4);
-    rect(2, 0, 9.3, width, 1.5);
+    // A storefront from afar: piers at each side, a bulkhead, display glass, a transom over a bar, the
+    // blank sign band (fascia) and a cap. R and B take the shop colour; G is glass.
+    rect(2, 0, 0.6, width, 1.2);
+    rect(1, 0, 4.55, width - 1.4, 6.7);
+    rect(0, 0, 8.0, width - 1.2, 0.25);
+    rect(1, 0, 8.55, width - 1.4, 0.85);
+    rect(2, 0, 9.6, width, 1.2);
+    rect(0, 0, 10.35, width, 0.3);
+    for (const sx of [-1, 1]) rect(0, sx * (width / 2 - 0.35), 5.25, 0.7, 10.5);
   } else {
     detailBay({width, height, kind: wood ? "wood" : "brick", style, quality: 0, trim: "#ffffff", accent: "#ffffff"},
       (x, y, z, w, h, d, color) => rect(color === "#ffffff" ? 0 : 2, x, y, w, h),
@@ -99,7 +104,9 @@ export function createWallMaterials(THREE, renderer) {
     const mat = shared(new THREE.MeshLambertMaterial({map: mapOf(finish), vertexColors: true, side: THREE.DoubleSide}));
     shadeArchitecture(mat, "facade");
     const compile = mat.onBeforeCompile;
-    mat.customProgramCacheKey = () => "medford-front-windows";
+    // Shop glass reads as a lit interior from afar; house and office glass stays dark.
+    const glassTint = shape === "shop" ? "vec3(.42,.34,.24)" : "vec3(.055,.08,.105)";
+    mat.customProgramCacheKey = () => "medford-front-windows-" + (shape === "shop" ? "shop" : "bay");
     mat.defaultAttributeValues.framePaint = [1, 1, 1];
     mat.defaultAttributeValues.site = [0, 0];
     mat.onBeforeCompile = shader => {
@@ -115,7 +122,7 @@ export function createWallMaterials(THREE, renderer) {
           vec3 windowParts = texture2D(ocWindowMask, vMapUv).rgb * vFar;
           diffuseColor.rgb = diffuseColor.rgb * max(0., 1.-dot(windowParts,vec3(1.)))
             + vFramePaint * (windowParts.r + windowParts.b*.65)
-            + vec3(.055,.08,.105)*windowParts.g;
+            + ${glassTint}*windowParts.g;
           diffuseColor.a = 1.-.5*windowParts.g;
         `);
     };

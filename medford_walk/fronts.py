@@ -113,7 +113,8 @@ def assemble():
             year = num(p["year_built"], int)
             parcel_rows.append([p["loc_id"], p["use_code"], idx(styles, p["style"]), num(p["stories"]),
                                 year if 1600 < year < 2100 else 0, num(p["units"], int),
-                                FRONTS.index(front_class(p["use_code"], p["style"])), idx(uses, p["use_desc"])])
+                                FRONTS.index(front_class(p["use_code"], p["style"])), idx(uses, p["use_desc"]),
+                                " ".join(p["site_addr"].split())])
         main = largest[r["parcel_source_row"]][1] == r["source_row"]
         structures.append([int(r["source_row"]), index[r["parcel_source_row"]], int(main),
                            round(float(r["footprint_share_pct"]))])
@@ -129,7 +130,7 @@ def assemble():
               "record of a facade. Only the largest structure on a parcel (main = 1) takes the parcel's storeys.",
         sources=[ref(s) for s in SOURCES],
         fronts=list(FRONTS), styles=styles, uses=uses,
-        parcel_fields=["loc_id", "use_code", "style", "stories", "year_built", "units", "front", "use"],
+        parcel_fields=["loc_id", "use_code", "style", "stories", "year_built", "units", "front", "use", "site_addr"],
         parcels=parcel_rows,
         structure_fields=["source_row", "parcel", "main", "footprint_share_pct"],
         structures=structures,

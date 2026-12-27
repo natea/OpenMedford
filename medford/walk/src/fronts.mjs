@@ -29,8 +29,8 @@ export function frontsTable(json) {
     get(row) {
       const s = byRow.get(row);
       if (!s) return null;
-      const [loc, use, style, stories, year, units, front, useDesc] = json.parcels[s[0]];
-      return {loc, use, style: json.styles[style], stories, year, units, front: json.fronts[front],
+      const [loc, use, style, stories, year, units, front, useDesc, address] = json.parcels[s[0]];
+      return {loc, use, address: address || "", style: json.styles[style], stories, year, units, front: json.fronts[front],
         useDesc: json.uses[useDesc], main: !!s[1], share: s[2]};
     },
   };
@@ -90,12 +90,23 @@ export function orientedBox(pts, area) {
 // ---------- the look, chosen from the assessor record (illustration) ----------
 
 const PAINT = ["#f1eee1", "#bbcbc9", "#c4bcad", "#8d9c93", "#b5bbc1", "#d5cfb8", "#9eacb6", "#ece7d8", "#d9c6b7",
-  "#a6aba3", "#d6d9d5", "#768d9c", "#f0d59f", "#637a85", "#8e9b89", "#b9b9ab", "#8094ac", "#e4dccb", "#c9cfc4"];
-const TRIM = ["#efe8d6", "#ede6db", "#fbf8f0", "#e7e4dc"];
+  "#a6aba3", "#d6d9d5", "#768d9c", "#f0d59f", "#637a85", "#8e9b89", "#b9b9ab", "#8094ac", "#e4dccb", "#c9cfc4",
+  "#a65e4e", "#6f7f5e", "#c99a55", "#4f6577", "#8a5d6b", "#e6c879", "#5d6b58", "#b4473d", "#3f5566", "#d7b49a"];
+const TRIM = ["#efe8d6", "#ede6db", "#fbf8f0", "#e7e4dc", "#f4efe2", "#2f3a33", "#e9dfc5", "#4a3f36"];
 const ACCENT = ["#3f5054", "#4f5a44", "#704738", "#354b57", "#745d50", "#454744", "#7a3b32", "#2f3f4f"];
 const BRICK = ["#ffffff", "#f3e6dc", "#e8ddd8", "#fbeee2"];
 const STUCCO = ["#d9d2c3", "#cfc6b4", "#e2ddd2", "#bdb6a8", "#c9c2b0"];
 const ROOFS = [[0.58, 0.58, 0.6], [0.5, 0.47, 0.45], [0.42, 0.44, 0.48], [0.62, 0.56, 0.5], [0.36, 0.37, 0.4]];
+
+const lum = c => {
+  const n = parseInt(c.slice(1), 16);
+  return (0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255)) / 255;
+};
+/** Trim colour: mostly whites and creams; a dark trim only on a light wall, a light one on a dark wall. */
+function trimFor(wall, seed) {
+  const t = TRIM[seed % TRIM.length];
+  return lum(t) < 0.4 && lum(wall) < 0.62 ? TRIM[(seed >>> 5) % 5] : t;
+}
 
 // Medford assessor styles in the words the shared Cambridge detail code reads (viewer/details.js period()).
 const PERIOD_WORDS = [[/^Col|Garr|Tudor/i, "COLONIAL"], [/Cape/i, "CAPE"], [/Victorian/i, "VICTORIAN"],
@@ -144,7 +155,7 @@ export function lookOf(row, cls, info) {
   return {
     seed, finish, wall, shape, year, style,
     kind: finish === "boards" || finish === "shingle" ? "wood" : masonry ? "brick" : "stucco",
-    trim: TRIM[seed % TRIM.length],
+    trim: trimFor(wall, seed),
     accent: ACCENT[(seed >>> 3) % ACCENT.length],
     roofTint: ROOFS[(seed >>> 6) % ROOFS.length],
     flatTint: 0.62 + ((seed >>> 20) % 10) * 0.025,
@@ -195,11 +206,20 @@ export function plan(b, box, info, ground) {
     drawnFrom = st;
   }
   const obb = orientedBox(main.pts, main.area);
-  let hiGround = -Infinity;
-  for (const s of shapes) for (const [x, y] of s.pts) hiGround = Math.max(hiGround, ground(x, y));
+  let hiGround = -Infinity, loGround = Infinity;
+  for (const s of shapes)
+    for (const [x, y] of s.pts) {
+      const g = ground(x, y);
+      hiGround = Math.max(hiGround, g);
+      loGround = Math.min(loGround, g);
+    }
   const look = lookOf(b[0], cls, info);
-  const low = look.kind === "wood" ? 1.75 : cls === "shop" || cls === "industrial" ? 0.35 : 0.9;
-  const floor = Math.max(box.base + 0.3, hiGround + low);
+  const low = look.kind === "wood" ? 1.75 : COMMERCIAL.has(cls) || cls === "industrial" ? 0.35 : 0.9;
+  // A wood house sits on a foundation above its highest ground; a masonry or commercial block steps
+  // down to its street, so its ground storey starts near the low side (the uphill side is set into the
+  // slope). Where a wall still stands well above its ground, shell.mjs draws a lower storey of windows.
+  const sill = look.kind === "wood" ? hiGround : Math.min(hiGround, loGround + 2.5);
+  const floor = Math.max(box.base + 0.3, sill + low);
   let roof = roofOf(cls, info, obb, look.seed);
   if (drawnFrom) {
     const levels = Math.max(1, Math.floor(drawnFrom + 0.01));
@@ -222,7 +242,16 @@ export function plan(b, box, info, ground) {
   if (!levels || wallH / levels < 7.6 || wallH / levels > 14.5)
     levels = Math.max(1, Math.round(wallH / (cls === "industrial" ? 14 : STOREY_FT)));
   if (wallH / levels > 14.5) levels = Math.ceil(wallH / 13);
-  const storey = wallH / levels;
+  let storey = wallH / levels, groundH = storey;
+  if (COMMERCIAL.has(cls)) {
+    // A shop or office block: a tall ground storey for the shopfronts, the upper storeys share the rest.
+    if (levels === 1) groundH = wallH;
+    else {
+      groundH = Math.min(15, Math.max(13.5, storey));
+      if ((wallH - groundH) / (levels - 1) < 8.5) groundH = Math.max(storey, wallH - (levels - 1) * 8.5);
+      storey = (wallH - groundH) / (levels - 1);
+    }
+  }
   const walls = [];
   const rings = [];
   for (const s of shapes) {
@@ -251,11 +280,72 @@ export function plan(b, box, info, ground) {
       if (len < 0.05) continue;
       // Counter-clockwise ring: the outward normal is to the right of the direction of travel.
       walls.push({x0, y0, x1, y1, len, nx: (y1 - y0) / len, ny: -(x1 - x0) / len, z0: tops[i], z1: tops[j],
-        body: len >= 5.5 && wallH >= 6.5});
+        body: len >= 5.5 && wallH >= 6.5, g: Math.min(ground(x0, y0), ground(x1, y1)), ring: rings.length - 1});
     }
+    facets(walls.filter(w => w.ring === rings.length - 1), wallH);
   }
   return {row: b[0], cls, look, roof: {...roof, rise, box: obb}, base: box.base, floor, eave, top, levels, storey,
-    wallH, rings, walls, drawnFrom, area, info};
+    ground: groundH, wallH, rings, walls, drawnFrom, area, info};
+}
+
+/** Classes whose street walls carry shopfronts on a tall ground storey. */
+export const COMMERCIAL = new Set(["shop", "office"]);
+
+/** Height above the floor of storey `level`, and that storey's height. */
+export function levelZ(p, level) {
+  return level <= 0 ? 0 : p.ground + (level - 1) * p.storey;
+}
+export function storeyH(p, level) {
+  return level <= 0 ? p.ground : p.storey;
+}
+
+/**
+ * Curved and many-sided runs: consecutive short walls (under 9 ft) that turn less than 45 degrees
+ * between them. Each wall in a run of at least 10 ft is a facet: it carries the run's window rhythm
+ * (w.run = [offset along the run, run length]) in the painted far walls, so a rounded corner keeps
+ * its windows and storey lines instead of going blank.
+ */
+function facets(ring, wallH) {
+  const n = ring.length;
+  if (n < 3 || wallH < 6.5) return;
+  const short = w => w.len < 9;
+  const turn = (a, b) => Math.acos(Math.max(-1, Math.min(1, a.nx * b.nx + a.ny * b.ny)));
+  const joined = i => short(ring[i]) && short(ring[(i + 1) % n]) && turn(ring[i], ring[(i + 1) % n]) < Math.PI / 4;
+  // Start at a wall that does not continue the previous one.
+  let start = -1;
+  for (let i = 0; i < n; i++) if (!joined((i + n - 1) % n)) { start = i; break; }
+  if (start < 0) start = 0; // a fully round ring: one run all the way round
+  for (let k = 0; k < n;) {
+    const run = [ring[(start + k) % n]];
+    while (k + run.length < n && joined((start + k + run.length - 1) % n)) run.push(ring[(start + k + run.length) % n]);
+    k += run.length;
+    const total = run.reduce((a, w) => a + w.len, 0);
+    if (run.length < 2 || total < 10) continue;
+    let u = 0;
+    for (const w of run) {
+      w.run = [u, total];
+      w.facet = true;
+      w.body = true;
+      u += w.len;
+    }
+  }
+}
+
+/** Every body wall that faces a street within 60 ft of its centreline: shopfront walls on a corner block. */
+export function streetWalls(p, index) {
+  if (!index) return [];
+  const out = [];
+  p.walls.forEach((w, k) => {
+    if (!w.body || w.facet || w.len < 9) return;
+    if (k === p.front) return void out.push(k);
+    const f = facing(index, w);
+    if (f && f.d < 60) {
+      w.street = true;
+      w.streetD ??= f.d;
+      out.push(k);
+    }
+  });
+  return out;
 }
 
 // ---------- streets: which wall faces one ----------
@@ -326,8 +416,9 @@ export function frontWall(p, index) {
  * walls and the near relief, so a window sits in the same place in both.
  */
 export function bays(w) {
-  const n = Math.max(1, Math.round(w.len / BAY_FT));
-  return {n, slot: w.len / n};
+  const len = w.run ? w.run[1] : w.len;
+  const n = Math.max(1, Math.round(len / BAY_FT));
+  return {n, slot: len / n};
 }
 
 /**
@@ -338,10 +429,16 @@ export function bays(w) {
 export function porchLevels(p) {
   if (p.front < 0 || p.look.kind !== "wood" || (p.cls !== "house" && p.cls !== "threedecker")) return 0;
   const w = p.walls[p.front];
-  if (!w || w.len < 15 || !(w.streetD >= 30) || bays(w).n < 2) return 0;
+  if (!w || w.len < 15 || !(w.streetD >= 25) || bays(w).n < 2) return 0;
   if (p.cls === "threedecker") return Math.min(3, p.levels);
   if (/TWO-FAMILY|CONVENTIONAL/.test(p.look.style) && p.levels >= 2) return p.look.seed % 3 ? 2 : 1;
-  return p.look.seed % 3 === 0 ? 0 : 1;
+  return p.look.seed % 4 === 0 ? 0 : 1;
+}
+
+/** Porch depth: up to 6.5 ft, less where the house stands close to its street. */
+export function porchDepth(p) {
+  const w = p.walls[p.front];
+  return Math.max(4.5, Math.min(6.5, (w.streetD || 30) - 19));
 }
 
 /** The bay that holds the front door on a front wall (index), chosen so it repeats. */
