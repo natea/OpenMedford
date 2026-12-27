@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "vendor"))
 import numpy as np  # noqa: E402
 import shapefile  # noqa: E402
 import shapely  # noqa: E402
+import shapely.geometry  # noqa: E402
 from pyproj import Transformer  # noqa: E402
 
 import cities  # noqa: E402
