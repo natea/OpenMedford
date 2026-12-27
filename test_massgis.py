@@ -162,5 +162,99 @@ class ParcelOutputs(unittest.TestCase):
             self.assertFalse(banned & set(header), name)
 
 
+STRUCTURES = "sources/medford/buildings/structures_poly_176.zip"
+
+
+class FootprintOutputs(unittest.TestCase):
+    OUT = ROOT / "data" / "medford"
+
+    def rows(self, name="footprints.csv"):
+        import csv
+        with (self.OUT / name).open(newline="") as f:
+            return list(csv.DictReader(f))
+
+    def test_row_count_and_identity(self):
+        import cities
+        town = cities.load("medford").town
+        rows, excluded = self.rows(), self.rows("footprints-excluded.csv")
+        self.assertEqual(len(rows), town.town_rows)
+        self.assertEqual(len(excluded), town.structures.rows - town.town_rows)
+        self.assertEqual({r["snapshot"] for r in rows + excluded}, {town.snapshot})
+        self.assertEqual(len({int(r["source_row"]) for r in rows + excluded}), town.structures.rows)
+        self.assertTrue(all(r["town_id"] == "176" for r in rows))
+        self.assertTrue(all("176" in (r["town_id2"], r["town_id3"]) and r["town_id"] != "176" for r in excluded))
+        self.assertEqual(len({r["struct_id"] for r in rows}), len(rows))
+
+    def test_imagery_date_is_not_a_build_date(self):
+        header = self.rows()[0].keys()
+        self.assertIn("imagery_date", header)
+        self.assertFalse({"year_built", "build_date", "construction_date", "sourcedate"} & set(header))
+
+    @needs_libs
+    def test_a_row_from_another_snapshot_is_rejected(self):
+        from massgis.structures import lookup
+        path = self.OUT / "footprints.csv"
+        first = self.rows()[0]
+        self.assertEqual(lookup(path, first["snapshot"], int(first["source_row"]))["struct_id"], first["struct_id"])
+        with self.assertRaises(SystemExit) as stop:
+            lookup(path, "cambridge-2026-12-23", int(first["source_row"]))
+        self.assertIn("Rejected", str(stop.exception))
+
+    def test_the_query_command_rejects_another_snapshot(self):
+        import subprocess
+        import sys
+        done = subprocess.run([sys.executable, "-m", "massgis.structures", "--city", "medford", "--row", "1",
+                               "--snapshot", "medford-1999-01-01"], cwd=ROOT, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Rejected", done.stderr + done.stdout)
+
+    @needs_libs
+    @source(STRUCTURES)
+    def test_id_type_and_height_match_the_source_rows(self):
+        import io
+        import zipfile
+        import shapefile
+        from massgis.structures import HEIGHT_LIKE, imagery_date
+        z = zipfile.ZipFile(ROOT / STRUCTURES)
+        r = shapefile.Reader(dbf=io.BytesIO(z.read("structures_poly_176.dbf")))
+        names = [f[0] for f in r.fields[1:]]
+        self.assertFalse([n for n in names if any(h in n.upper() for h in HEIGHT_LIKE)])
+        source = r.records()
+        for row in self.rows():
+            rec = source[int(row["source_row"]) - 1]
+            self.assertEqual(row["struct_id"], rec["STRUCT_ID"].strip())
+            self.assertEqual(row["source_type"], rec["SOURCETYPE"].strip())
+            self.assertEqual(row["imagery_date"], imagery_date(rec["SOURCEDATE"]))
+            if row["height_basis"].startswith("City of Medford"):
+                continue  # a separate City height, checked by the height tests
+            self.assertEqual((row["height_ft"], row["height_basis"], row["height_source_date"]), ("", "", ""))
+
+    def test_imagery_date_forms(self):
+        if not LIBS:
+            self.skipTest("needs the build libraries")
+        from massgis.structures import imagery_date
+        self.assertEqual([imagery_date(v) for v in (20110000, 20130400, 20160511, 0)], ["2011", "2013-04", "2016-05-11", ""])
+
+
+@needs_libs
+@source(STRUCTURES)
+class HostedGeometry(unittest.TestCase):
+    def test_download_vertices_match_the_hosted_layer(self):
+        # The reprojection sample came from the hosted layer. The build reads the download.
+        import cities
+        from massgis import common
+        town = cities.load("medford").town
+        sample = json.loads(FIXTURE.read_text())
+        r = common.reader(common.members(common.archive(town.structure_archive), town.structures))
+        ids = {rec["STRUCT_ID"]: i for i, rec in enumerate(r.iterRecords(fields=["STRUCT_ID"]))}
+        worst = 0.0
+        for sid in sample["struct_ids"]:
+            pts = r.shape(ids[sid]).points
+            hosted = [p for ring in sample["native"][sid] for p in ring]
+            self.assertEqual(len(pts), len(hosted), sid)
+            worst = max([worst] + [abs(a - b) for p, q in zip(pts, hosted) for a, b in zip(p, q)])
+        self.assertLess(worst, 0.001, f"{worst} m")
+
+
 if __name__ == "__main__":
     unittest.main()

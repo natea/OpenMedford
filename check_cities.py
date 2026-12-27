@@ -20,7 +20,7 @@ SHARED = [
     "layers/check.py", "layers/scene.py", "layers/glb.py", "layers/terrain.py", "layers/shapes.py",
     "layers/mbta.py", "layers/bus.py", "layers/history.py", "layers/underground.py",
     "massgis/__init__.py", "massgis/common.py", "massgis/sample_reprojection.py",
-    "massgis/parcels.py",
+    "massgis/parcels.py", "massgis/structures.py",
 ]
 # Hosts that serve many cities or the project itself. A URL on one of them is still scanned in full.
 # s3.us-east-1.amazonaws.com is the MassGIS statewide download bucket, shared by every town.
