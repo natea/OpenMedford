@@ -138,6 +138,56 @@ export function chooseShrubs(lawns, x, y, budget, boxes) {
   return out.slice(0, budget.shrubs).map(([px, py, w, h]) => ["shrub", px, -py, w, h]);
 }
 
+/**
+ * [round 4] Foundation shrubs: low shrubs along the street-facing walls of small buildings (houses of 300
+ * to 2,600 sq ft), about 2 ft out from the wall, every 4.3 ft with gaps, where `front(x, y, nx, ny)` says
+ * the wall faces a street and the strip in front of it is planted (not a driveway, walk or road). `rings`
+ * are flat footprint rings in tenths of a foot. Returns shrub arguments as chooseShrubs does, nearest
+ * first. Illustration: no record maps a shrub.
+ */
+export function foundationShrubs(rings, x, y, budget, front) {
+  const r = budget.shrubReach, out = [];
+  for (const ring of rings) {
+    if (ring.length < 6 || Math.hypot(ring[0] / 10 - x, ring[1] / 10 - y) > r + 60) continue;
+    let area = 0;
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length;
+      area += ring[i] * ring[j + 1] - ring[j] * ring[i + 1];
+    }
+    const sq = Math.abs(area) / 200;
+    if (sq < 300 || sq > 2600) continue;
+    const side = area > 0 ? 1 : -1;
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length;
+      const ax = ring[i] / 10, ay = ring[i + 1] / 10, bx = ring[j] / 10, by = ring[j + 1] / 10;
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 8) continue;
+      const ux = (bx - ax) / len, uy = (by - ay) / len, nx = uy * side, ny = -ux * side; // outward
+      if (!front((ax + bx) / 2 + nx * 3, (ay + by) / 2 + ny * 3, nx, ny)) continue;
+      for (let s = 2.2; s < len - 1.8; s += 4.3) {
+        const px = ax + ux * s + nx * 2.2, py = ay + uy * s + ny * 2.2;
+        if ((px - x) ** 2 + (py - y) ** 2 > r * r) continue;
+        const h = hash2(px, py);
+        if (h < 0.18) continue;
+        out.push([px, py, 2.8 + 1.8 * hash2(py, px), 2.3 + 1.6 * h]);
+      }
+    }
+  }
+  out.sort((a, b) => (a[0] - x) ** 2 + (a[1] - y) ** 2 - ((b[0] - x) ** 2 + (b[1] - y) ** 2));
+  return out.slice(0, budget.shrubs).map(([px, py, w, h]) => ["shrub", px, -py, w, h]);
+}
+
+/** Distance (ft) from (x, y) to the nearest street centre line within r, or Infinity. */
+export function streetDistance(sg, x, y, r) {
+  let bd = Infinity;
+  for (const s of around(sg.grid, x, y, r + sg.reach)) {
+    const dx = s.bx - s.ax, dy = s.by - s.ay;
+    const u = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / (s.len * s.len)));
+    bd = Math.min(bd, Math.hypot(s.ax + u * dx - x, s.ay + u * dy - y));
+  }
+  return bd <= r ? bd : Infinity;
+}
+
 // ---------- merging generated batches ----------
 
 /**
@@ -469,13 +519,18 @@ export function fit(batches, place, under) {
     // A crown is drawn no wider than twice its distance to the nearest structure, plus a little, so its
     // branches stop at the wall instead of passing through it (at least 7 ft across).
     const W0 = p.w > 0 ? p.w : 2 * R * (s < 1 ? Math.sqrt(s) / s : 1);
-    const W = p.clear != null ? Math.min(W0, Math.max(7, 2 * p.clear + 3)) : W0;
-    const B = crownBase(H, p.form), up = (H - B) / Math.max(1, T - b);
+    const tight = p.clear != null ? Math.max(7, 2 * p.clear + 3) : Infinity;
+    // [round 4] A tall tree beside a house (40 ft and more) carries its crown over the roof, as such trees
+    // do: its crown starts above the eaves (28 ft at most) and keeps at least 60% of its recorded width.
+    const over = tight < W0 && H >= 40;
+    const W = over ? Math.min(W0, Math.max(tight, 0.6 * W0)) : Math.min(W0, tight);
+    const B = over ? Math.max(crownBase(H, p.form), Math.min(0.55 * H, 28)) : crownBase(H, p.form), up = (H - B) / Math.max(1, T - b);
     // Card centres spread by kx and cards scaled by cf, so that centres plus card reach the width.
-    let kx = Math.min(2.6, Math.max(0.3, W / 2 / R)), cf = s;
+    // [round 4] Cards grow at most 1.45 times (they streaked when seen edge-on at 1.9); the spread does the rest.
+    let kx = Math.min(3.2, Math.max(0.3, W / 2 / R)), cf = s;
     for (let it = 0; it < 3; it++) {
-      cf = s * Math.min(1.9, Math.max(0.55, Math.sqrt(kx * up))) * (p.h > 0 ? 1.12 : 1);
-      kx = Math.min(2.6, Math.max(0.3, (W / 2 - cf * hc) / Math.max(1, rc * s)));
+      cf = s * Math.min(1.45, Math.max(0.55, Math.sqrt(kx * up))) * (p.h > 0 ? 1.12 : 1);
+      kx = Math.min(3.2, Math.max(0.3, (W / 2 - cf * hc) / Math.max(1, rc * s)));
     }
     sizes.set(rec, {p, s, b, T, B, H, kx, up, cf});
     out.set(rec, {base: B, h: H, w: 2 * (kx * rc * s + cf * hc)});

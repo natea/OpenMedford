@@ -24,9 +24,10 @@
 //
 // Interface: createGreen(ctx) -> {frame(), mode(), streets(), settled(), stats(), record(i), inspect(hit)}
 import {generateTreeSteps, greenery} from "../../../viewer/green.js";
+import {tilesNear} from "./geo.mjs";
 import {canopyLight} from "../../../viewer/avenue-verge.mjs";
 import {finishNow} from "../../../viewer/slices.mjs";
-import {BUDGET, FAR, STRIDE, canopyRows, chooseShrubs, treeCard, dropReason, chooseTrees, farTrees, fit, gridOf, joinCanopy, mergeBatches, polygonGrid, polygonTest, seat, segmentGrid, roadPits, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
+import {BUDGET, FAR, STRIDE, canopyRows, chooseShrubs, foundationShrubs, streetDistance, treeCard, dropReason, chooseTrees, farTrees, fit, gridOf, joinCanopy, mergeBatches, polygonGrid, polygonTest, seat, segmentGrid, roadPits, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
 
 const CANOPY = "../../data/medford/walk/green/canopy.json.gz";
 
@@ -38,7 +39,7 @@ export const LABELS = {
   foot: "mulch rings and contact shade at the foot of trees outside pits, illustrated",
   marker: "tree crowns detected in the 2021 USGS lidar: position, height and width as recorded",
   shade: "ground shade under trees, illustrated",
-  shrubs: "shrubs along park edges, illustrated (no record maps them)",
+  shrubs: "shrubs along park edges and the street side of houses, illustrated (no record maps them)",
   pits: "planting pits where a recorded tree stands in a mapped sidewalk, illustrated",
 };
 
@@ -66,6 +67,7 @@ export function createGreen(ctx) {
     // [round 4] The class-width carriageway (never wider than the fitted one): enough for the far crowns.
     roadAt = polygonTest((data.streets && data.streets.roads) || []);
     walkAt = null;
+    driveAt = null;
   }
   // The carriageway the ground draws around (x, y), fitted to the kerbs (streets.mjs fitRoads), as a lookup.
   let roadAt = () => false;
@@ -75,7 +77,7 @@ export function createGreen(ctx) {
     // The ground lays the sidewalks over the road, so a point on a mapped walk is on the walk.
     return (px, py) => fitted(px, py) && !onWalk(px, py);
   }
-  let walkAt = null;
+  let walkAt = null, driveAt = null;
   function onWalk(x, y) {
     walkAt ??= polygonTest((data.streets && data.streets.walks) || []);
     return walkAt(x, y);
@@ -191,7 +193,23 @@ export function createGreen(ctx) {
     const near = chosen.near.filter(keep), distant = chosen.distant.filter(keep);
     yield;
     const lawns = (data.streets && data.streets.lawns) || [];
-    const shrubs = chooseShrubs(lawns, x, y, b, boxes);
+    // [round 4] Shrubs along the street side of houses, on the planted strip by the foundation, from the
+    // footprints of the tiles loaded so far (a tile that arrives later rebuilds the block).
+    const tiles = new Set(), rings = [];
+    for (const w of tilesNear(x, y, b.shrubReach + 60)) {
+      const t = ctx.W && ctx.W.tiles.get(w.key);
+      if (!t || !t.data || !t.data.b) continue;
+      tiles.add(w.key);
+      for (const bl of t.data.b) for (const poly of bl[5] || []) if (poly[0]) rings.push(poly[0]);
+    }
+    driveAt ??= polygonTest([...((data.streets && data.streets.drives) || []), ...((data.streets && data.streets.gravel) || [])]);
+    const front = (px, py, nx, ny) => {
+      const d0 = streetDistance(streetGrid, px, py, 90);
+      if (d0 === Infinity || !(streetDistance(streetGrid, px + nx * 12, py + ny * 12, 100) < d0 - 6)) return false;
+      return !road(px, py) && !onWalk(px, py) && !driveAt(px, py);
+    };
+    const shrubs = [...chooseShrubs(lawns, x, y, b, boxes), ...foundationShrubs(rings, x, y, b, front)]
+      .sort((p, q) => (p[1] - x) ** 2 + (p[2] + y) ** 2 - ((q[1] - x) ** 2 + (q[2] + y) ** 2)).slice(0, b.shrubs);
     const parts = {wood: [], leaves: [], shadows: []}, bush = {leaves: [], shadows: []};
     const add = (into, out) => {
       for (const k of Object.keys(into)) if (out[k]) into[k].push(out[k]);
@@ -311,7 +329,7 @@ export function createGreen(ctx) {
       yield;
     }
     const lidarDrawn = [...near, ...distant].filter(p => table[p[5]].lidar != null).length;
-    return {group: g, pits: pits ? pits.geometry.index.count / 12 : 0, near: near.length, distant: distant.length, shrubs: shrubs.length, shadows: cast,
+    return {tiles, group: g, pits: pits ? pits.geometry.index.count / 12 : 0, near: near.length, distant: distant.length, shrubs: shrubs.length, shadows: cast,
       far: far.reduce((a, m) => a + (m.material.userData.crownSun ? m.count : 0), 0), lidar: lidarDrawn, offRoad, cityOnRoad, stakes: stakes ? stakes.userData.count : 0};
   }
 
@@ -580,7 +598,7 @@ export function createGreen(ctx) {
       return;
     }
     const x = ctx.camera.position.x, y = -ctx.camera.position.z;
-    if (!job && (!block || Math.hypot(x - block.x, y - block.y) > STRIDE)) job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
+    if (!job && (!block || block.stale || Math.hypot(x - block.x, y - block.y) > STRIDE)) job = {x, y, it: build(x, y), t0: performance.now(), work: 0};
     if (!job || compiling) return;
     const t = performance.now(), until = t + (ctx.phone() ? 3 : 4);
     // [integration r1] Trees share the frame's building slice with the ground and the relief (pace.mjs).
@@ -597,7 +615,7 @@ export function createGreen(ctx) {
         compiling = false;
         if (job !== done) return release(value.group);
         const old = block;
-        block = {x: done.x, y: done.y, group: value.group};
+        block = {x: done.x, y: done.y, group: value.group, tiles: value.tiles};
         ctx.world.add(value.group);
         if (old) release(old.group);
         finish(done, value);
@@ -621,6 +639,11 @@ export function createGreen(ctx) {
     ctx.emit("green", stats);
   }
 
+  // [round 4] A building tile near the block that arrives after it was built brings its foundation shrubs.
+  ctx.on("tile", key => {
+    if (!block || block.stale || !block.tiles || block.tiles.has(key)) return;
+    if (tilesNear(block.x, block.y, budget().shrubReach + 60).some(w => w.key === key)) block.stale = true;
+  });
   ctx.on("layers", () => {
     drop();
     dropMarks();
