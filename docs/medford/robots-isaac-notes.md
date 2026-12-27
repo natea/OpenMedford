@@ -62,6 +62,8 @@ Plainly: ARM64 is officially supported on DGX Spark only, not on other ARM machi
 
 ## 2. The Microduck
 
+For how the Microduck compares with the Open Duck Mini and Flashduck, including how to buy a Flashduck kit, see [robots-proof/DUCKS.md](robots-proof/DUCKS.md).
+
 - What it is: "a small two-legged robot from Pollen Robotics" ([course](https://docs.nvidia.com/learning/physical-ai/getting-started-with-isaac-lab/latest/train-a-microduck/index.html)). About 25 cm tall and 825 g, with an Apache 2.0 software stack ([Pollen](https://pollen-robotics.com/microduck/), [pollen-robotics/microduck](https://github.com/pollen-robotics/microduck)). Pollen says 15 motors. The course model has 14 Dynamixel XL330 servos ([configure the robot](https://docs.nvidia.com/learning/physical-ai/getting-started-with-isaac-lab/latest/train-a-microduck/02-configure-the-robot-and-sensors.html)). We did not resolve the difference.
 - It is not the Open Duck Mini. Open Duck Mini is a separate Apache 2.0 design, about 42 cm tall ([apirrone/Open_Duck_Mini](https://github.com/apirrone/Open_Duck_Mini)). No page we read states a lineage between them.
 - The asset: a USD at `{ISAACLAB_NUCLEUS_DIR}/Robots/PollenRobotics/MicroDuck/microduck_walk.usd`, with servos modelled by the Rhoban BAM model. The licence of this USD is not stated on the course page. If it falls under the Isaac Sim Asset License, we may not be free to redistribute its meshes on our site. This needs checking before anything ships.
