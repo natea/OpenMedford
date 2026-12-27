@@ -9,6 +9,7 @@ import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, step, terrain, tileKey, tileOf,
   tilesNear, treeRecords, writeState} from "./src/geo.mjs";
+import {aprons, crossingPaint, rampPanels} from "./src/streets.mjs"; // [ground r2]
 import {edgeGrid, fitRoad, kerbLines, paintMarkings, pairedLines, polygonsOf, streetGraph, streetSection, surfaceKind, walkKinds,
   widen} from "./src/streets.mjs";
 import {viewerTerrain} from "./src/data.mjs";
@@ -208,7 +209,10 @@ test("the street section comes in the shapes viewer/ground.js and viewer/navigat
 
 test("without the City set the street section uses OpenStreetMap only and draws no kerb", () => {
   const s = streetSection(rawLayers(false), []);
-  assert.deepEqual([s.drives, s.markings, s.curbs, s.trees], [[], [], [], []]);
+  assert.deepEqual([s.drives, s.curbs, s.trees], [[], [], []]);
+  // [ground r2] Without City paint the only markings are OpenStreetMap marked crossings, drawn white.
+  assert.ok(s.markingPaint.every(c => c === 0) && s.aprons.length === 0 && s.ramps.length === 0);
+  assert.match(s.illustration.crossings, /OpenStreetMap marked crossings/);
   assert.ok(s.walks.length > 0, "OpenStreetMap sidewalks widened");
   assert.match(s.illustration.walks, /OpenStreetMap lines/);
   assert.equal(s.illustration.curbs, undefined);
@@ -357,6 +361,42 @@ test("the street section's finish pieces hold the shapes the ground reads", () =
   const lots = json("data/medford/walk/ground/parcel-ground.json");
   assert.ok(lots.paved.length > 100 && lots.paved.every(id => typeof id === "string"));
   assert.match(lots.illustration, /illustration/);
+});
+// ---- ground round 2: driveway aprons, crossing paint, kerb ramps, building skirts ----
+test("sidewalks carry across City driveways; mapped crossings get paint and kerb ramps", async () => {
+  // Two sidewalk pieces 10 ft apart along a street, a City driveway between them.
+  const walksTwo = [[[0, 100, 500, 100, 500, 250, 0, 250]], [[600, 100, 1100, 100, 1100, 250, 600, 250]]];
+  const street = {edge: (x, y) => y - 100}; // the carriageway lies below y = 10 ft
+  const drive = edgeGrid([[[480, 60, 620, 60, 620, 400, 480, 400]]]);
+  const a = aprons(walksTwo, drive, street);
+  assert.equal(a.polys.length, 1, "one apron across the driveway");
+  const r = a.polys[0][0];
+  assert.deepEqual([Math.min(...r.filter((v, i) => i % 2 === 0)), Math.max(...r.filter((v, i) => i % 2 === 0))], [500, 600]);
+  assert.deepEqual(a.kerbs[0].filter((v, i) => i % 2 === 1), [100, 100], "a dropped kerb on the street side");
+  assert.equal(a.skip.size, 2);
+  assert.ok(!kerbLines(walksTwo, street, 9, a.skip).some(l => l.some((v, i) => i % 2 === 0 && v === 500 && l[i + 1] === 250)),
+    "no kerb across the walk at the bridged ends");
+  // No driveway, a 10 ft gap: the pieces stay apart (a gap can be a path or a lane).
+  assert.equal(aprons(walksTwo, edgeGrid([]), street).polys.length, 0);
+  // An OpenStreetMap marked crossing across a street 30 ft wide gets bars; an unmarked one does not.
+  const across = {edge: (x, y) => Math.abs(y) - 150};
+  const way = tags => ({kind: "line", tags, g: [[0, -300, 0, 300]]});
+  assert.ok(crossingPaint([way({crossing: "marked", "crossing:markings": "zebra"})], [], across).polys.length >= 4);
+  assert.equal(crossingPaint([way({crossing: "unmarked"})], [], across).polys.length, 0);
+  assert.equal(crossingPaint([way({crossing: "marked"})], [{p: {Type: "CROSSWALK"}, g: [[0, -100, 0, 100]]}], across).polys.length, 0,
+    "the City paint is the record where it exists");
+  // A ramp panel lies on the walk side of the kerb where a crossing ends.
+  const walk = edgeGrid([[[-500, 150, 500, 150, 500, 250, -500, 250]]]);
+  const ramp = rampPanels([[-500, 150, 500, 150]], [[0, 160]], across, walk);
+  assert.equal(ramp.length, 1);
+  assert.ok(ramp[0][0].filter((v, i) => i % 2 === 1).every(y => y >= 150 && y <= 180));
+  // Building skirts: a band outside the footprint, mitred, whichever way the ring runs.
+  const {skirt} = await import("./src/ground.mjs");
+  for (const ring of [[0, 0, 100, 0, 100, 100, 0, 100], [0, 0, 0, 100, 100, 100, 100, 0]]) {
+    const k = skirt(ring, 20);
+    assert.equal(k.quads.length, 4);
+    assert.deepEqual(k.outer.slice(0, 2).map(Math.abs), [20, 20]);
+  }
 });
 // --- green.mjs (trees and greenery): green-plan.mjs, the pure part of the trees ---
 const green = await import("./src/green-plan.mjs");

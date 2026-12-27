@@ -17,9 +17,57 @@ import {drapeTile} from "./drape.mjs";
 import {paintTile} from "./paint.mjs";
 import {groundMesh, overlayMeshes} from "./meshes.mjs";
 import {tileKey, tilesNear} from "./geo.mjs";
+import {edgeGrid} from "./streets.mjs";
 
 const STRIDE = 155; // ft the walker may move before the block is rebuilt, as in viewer/walk-visibility.mjs
 const SINK = 0.6;   // ft the far raster ground sits below the street section, so the block always covers it
+
+// A dropped kerb: viewer/ground.js curb() profile (granite, rounded arris) with its top at `top` ft
+// instead of the full kerb height, for driveway aprons.
+const kerbTop = {r: 0.765, g: 0.741, b: 0.698}, kerbSide = {r: 0.616, g: 0.592, b: 0.557};
+function lowKerb(batch, line, top) {
+  const [a, b, c, d] = line.map(v => v / 10), len = Math.hypot(c - a, d - b);
+  if (len < 0.3) return;
+  const nx = (-(d - b) / len) * 0.26, ny = ((c - a) / len) * 0.26;
+  const row = (x, y) => [[x - nx, y - ny, -0.05], [x - nx, y - ny, top - 0.05], [x - nx * 0.84, y - ny * 0.84, top],
+    [x + nx * 0.84, y + ny * 0.84, top], [x + nx, y + ny, top - 0.05], [x + nx, y + ny, -0.05]];
+  const p = row(a, b), q = row(c, d);
+  for (let j = 0; j < 5; j++) batch.quad(p[j], q[j], q[j + 1], p[j + 1], j === 0 || j === 4 ? kerbSide : kerbTop, 0, len);
+}
+
+/**
+ * A band `w` tenths wide just outside a footprint ring (flat tenths): one quad an edge, mitred at the
+ * corners. Returns {quads, outer} with `outer` the closed outside line, for a kerb.
+ */
+export function skirt(ring, w) {
+  let r = ring;
+  const n0 = r.length;
+  if (n0 > 4 && r[0] === r[n0 - 2] && r[1] === r[n0 - 1]) r = r.slice(0, n0 - 2);
+  const n = r.length / 2;
+  if (n < 3) return {quads: [], outer: []};
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1];
+  }
+  const s = area > 0 ? 1 : -1; // outward normal of edge (dx, dy) is s * (dy, -dx)
+  const normal = i => {
+    const j = (i + 1) % n, dx = r[2 * j] - r[2 * i], dy = r[2 * j + 1] - r[2 * i + 1], l = Math.hypot(dx, dy) || 1;
+    return [(s * dy) / l, (-s * dx) / l];
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = normal((i + n - 1) % n), [bx, by] = normal(i);
+    const k = w / Math.max(0.35, 1 + ax * bx + ay * by);
+    out.push(Math.round(r[2 * i] + (ax + bx) * k), Math.round(r[2 * i + 1] + (ay + by) * k));
+  }
+  const quads = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    quads.push([[r[2 * i], r[2 * i + 1], r[2 * j], r[2 * j + 1], out[2 * j], out[2 * j + 1], out[2 * i], out[2 * i + 1]]]);
+  }
+  return {quads, outer: [...out, out[0], out[1]]};
+}
 
 const boxes = new WeakMap();
 function near(items, x, y, r, draw) {
@@ -153,12 +201,17 @@ export function createGround(ctx) {
 
   function* build(x, y) {
     const s = data.streets, sf = surfaces(), m = sf.mats, r = blockRadius();
+    // The street section works out its finish the first time a block asks; one piece a frame.
+    for (const k of ["walkKinds", "curbs", "markings", "ramps"]) {
+      void s[k];
+      yield;
+    }
     const grass = new Batch(m.grass), road = new Batch(m.pave), walk = new Batch(m.walk), solid = new Batch(m.curb);
     walk.alignSlabs = true;
     walk.types = [];
     solid.ink = true;
     solid.relief = true;
-    const white = new THREE.Color(0xffffff), water = new THREE.Color(0x517f93);
+    const white = new THREE.Color(0xffffff), water = new THREE.Color(0x517f93), tactile = new THREE.Color(0xc0705a);
     const paints = [new THREE.Color(0xeee9d9), new THREE.Color(0xf2c23e)];
     let n = 0;
     const lay = function* (items, batch, h, color = white, kinds = null, kind = 0) {
@@ -181,7 +234,9 @@ export function createGround(ctx) {
         if (pavedLots.has(p[0]) && p[2] !== "WATER") lots.push(...p[3]);
         else if (/^(FEE|TAX)$/.test(p[2])) yards.push(...p[3]);
       }
-    yield* lay(yards, grass, 0.29);
+    // Each yard a slightly different green (mowing, shade, care), so lot lines read on the lawn.
+    const greens = [0xffffff, 0xf1f6e4, 0xe6eed8, 0xfaf4e2, 0xdfe8d0, 0xf6f0dc].map(c => new THREE.Color(c));
+    yield* lay(yards, grass, 0.29, i => greens[(yards[i][0][0] * 7 + yards[i][0][1] * 13 >>> 0) % greens.length]);
     yield* lay(lots, road, 0.3);
     yield* lay(s.lawns, grass, 0.31);
     yield* lay(s.water, solid, -0.13, water);
@@ -195,6 +250,9 @@ export function createGround(ctx) {
     yield* lay(s.plazas || [], walk, 0.36, white, null, KIND.concrete);
     yield* lay(s.footpaths, walk, 0.365, white, s.pathKinds);
     yield* lay(s.walks, walk, 0.39, white, s.walkKinds);
+    // The walk carried across driveway aprons, and detectable warning panels at mapped crossings.
+    yield* lay(s.aprons || [], walk, 0.39, white, null, KIND.concrete);
+    yield* lay(s.ramps || [], walk, 0.405, tactile, null, KIND.brick);
     // Separate survey polygons leave hairline gaps; a recessed dark bedding strip keeps the lawn from
     // shining through, as viewer/ground.js does. The outlines themselves are not moved.
     const bed = new THREE.Color(0x796f61);
@@ -209,6 +267,32 @@ export function createGround(ctx) {
         solid.quad([a0 - u, b0 - v, 0.354], [c0 - u, d0 - v, 0.354], [c0 + u, d0 + v, 0.354], [a0 + u, b0 + v, 0.354], bed);
       }
     });
+    // Around buildings: on paved lots a 4 ft concrete apron with a kerb (cars stop short of the walls);
+    // in yards a 2 ft mulch bed along the foundation. Both illustration.
+    const lotGrid = lots.length ? edgeGrid(lots) : null, driveGrid = s.driveGrid, mulch = new THREE.Color(0x8a6a50);
+    const paved = (px, py) => (lotGrid && lotGrid.within(px, py) >= 0) || (driveGrid && driveGrid.within(px, py) >= 0);
+    const aprons = [];
+    for (const ring of walls(x, y, Math.min(r, 320))) {
+      if (ring.length < 6) continue;
+      if (Math.hypot(ring[0] / 10 - x, ring[1] / 10 - y) > Math.min(r, 320)) continue;
+      const {quads, outer} = skirt(ring, 40);
+      const m = quads.length;
+      let run = null;
+      for (let i = 0; i < m; i++) {
+        // Paved beside this wall (a lot or a driveway 6 ft out): a concrete apron and kerb; else a mulch bed.
+        const q = quads[i][0], mx = (q[4] + q[6]) / 2, my = (q[5] + q[7]) / 2, ix = (q[0] + q[2]) / 2, iy = (q[1] + q[3]) / 2;
+        const onLot = paved(ix + (mx - ix) * 1.5, iy + (my - iy) * 1.5);
+        walk.kind = onLot ? KIND.concrete : KIND.earth;
+        walk.plane(onLot ? quads[i] : [[q[0], q[1], q[2], q[3], (q[2] + q[4]) >> 1, (q[3] + q[5]) >> 1, (q[0] + q[6]) >> 1, (q[1] + q[7]) >> 1]],
+          onLot ? 0.39 : 0.3, onLot ? white : mulch);
+        if (onLot) {
+          if (!run) run = [q[6], q[7]];
+          run.push(q[4], q[5]);
+        } else if (run) aprons.push(run), (run = null);
+      }
+      if (run) aprons.push(run);
+      if (++n % 200 === 0 || ctx.get("pace").due()) yield; // light builder
+    }
     yield;
     // [integration r1] Tree pits are drawn once, by green.mjs (mulch in a granite edge at every tree it
     // draws); s.wells stays in the street section for tests and other readers but is not laid here.
@@ -223,6 +307,8 @@ export function createGround(ctx) {
       curb(solid, kerbs[i]);
       if (i % 64 === 63 || ctx.get("pace").due()) yield; // light builder
     }
+    near(s.apronKerbs || [], x, y, r, l => lowKerb(solid, l, 0.36));
+    for (const l of aprons) curb(solid, l);
     const g = new THREE.Group();
     g.name = "street section";
     grass.mount(g, "Lawns and parks");
@@ -238,7 +324,8 @@ export function createGround(ctx) {
       "Sidewalks and paths": "paving texture" + (s.illustration.walks ? "; " + s.illustration.walks : "") + "; " + s.illustration.footpaths +
         (s.illustration.finish ? "; " + s.illustration.finish : ""),
       "Kerbs, paint and water": (s.illustration.curbs ? s.illustration.curbs + " and kerb height; " : "") + s.illustration.markings +
-        (s.illustration.centreLines ? "; centre line colour " + s.illustration.centreLines : "") + "; water colour",
+        (s.illustration.centreLines ? "; centre line colour " + s.illustration.centreLines : "") +
+        (s.illustration.crossings ? "; " + s.illustration.crossings : "") + "; dropped kerbs at driveway aprons; water colour",
     };
     for (const mesh of g.children) {
       mesh.userData = {illustration: label[mesh.name], kind: "street section"};
