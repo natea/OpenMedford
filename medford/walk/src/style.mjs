@@ -112,7 +112,8 @@ const ILLUSTRATED = {
     // [gauntlet buildings] fronts drawn from the assessor record
     "roof forms and covers (fitted inside the recorded height)", "eaves, rakes and cornices", "wall finishes and paint",
     "window bays and rhythm, glass and rooms",
-    "doors and stoops", "shopfronts (only on a retail or mixed-use assessor record)",
+    "doors, stoops, porches, porticoes and bay windows",
+    "shopfronts, awnings and blank sign boards (only on a retail, mixed-use or office assessor record)",
     "height of a structure with none recorded, drawn from its parcel's assessor storeys",
     // --- green.mjs (trees): what of a tree is drawn rather than recorded ---
     "tree branches, leaves and the stem below the crown (the City records each tree's place, trunk diameter and species; the 2021 USGS lidar its height and crown width)",

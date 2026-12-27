@@ -10,7 +10,7 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 import {parseHeights, terrain, tileKey, tileOf} from "./src/geo.mjs";
 import {boxOf, buildingMeshes, illustrationsIn} from "./src/meshes.mjs";
 import {STYLES} from "./src/style.mjs";
-import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing} from "./src/fronts.mjs";
+import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing, levelZ, storeyH, COMMERCIAL} from "./src/fronts.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const json = p => JSON.parse(readFileSync(resolve(root, p), "utf8"));
@@ -81,6 +81,39 @@ test("a roof is fitted inside the recorded height and walls carry whole storeys"
   assert.ok(planned > all.length * 0.8 && pitched > 50, `${planned} planned, ${pitched} pitched`);
 });
 
+test("storeys stack to the wall height, and a shop or office has the tallest ground storey", () => {
+  let shops = 0;
+  for (const b of all) {
+    const p = plan(b, boxOf(b, heights, ground.height), fronts.get(b[0]), ground.height);
+    if (!p) continue;
+    assert.ok(Math.abs(levelZ(p, p.levels) - p.wallH) < 1e-6, "row " + b[0]);
+    for (let l = 0; l < p.levels; l++) assert.ok(storeyH(p, l) >= 6, "row " + b[0]);
+    if (COMMERCIAL.has(p.cls) && p.levels > 1) {
+      shops++;
+      assert.ok(p.ground >= p.storey - 1e-6 && p.storey >= 8.5 - 1e-6, "row " + b[0]);
+    }
+  }
+  assert.ok(shops > 0);
+});
+
+test("a curved run of short walls carries one window rhythm round the curve", () => {
+  // A 60 by 40 ft block with a rounded east end of 12 short facets.
+  const r = [0, 0, 600, 0];
+  for (let i = 1; i < 12; i++) {
+    const a = -Math.PI / 2 + Math.PI * i / 12;
+    r.push(Math.round(600 + 200 * Math.cos(a)), Math.round(200 + 200 * Math.sin(a)));
+  }
+  r.push(600, 400, 0, 400, 0, 0);
+  const b = [2, "y", "", "", "", [[r]]];
+  const p = plan(b, {base: 0, top: 30, height: 30}, {main: true, stories: 2, front: "shop", style: "Mixed Use Comm"}, () => 0);
+  const facets = p.walls.filter(w => w.facet);
+  assert.ok(facets.length >= 10, facets.length + " facets");
+  const total = facets[0].run[1];
+  assert.ok(Math.abs(facets.reduce((a, w) => a + w.len, 0) - total) < 1e-6);
+  for (const w of facets) assert.ok(w.body && w.run[0] + w.len <= total + 1e-6);
+  assert.ok(Math.abs(bays(facets[3]).n * bays(facets[3]).slot - total) < 1e-6);
+});
+
 test("with no recorded height only a parcel's largest structure is raised, from its assessor storeys", () => {
   let raised = 0;
   for (const b of all) {
@@ -114,11 +147,15 @@ test("the shell labels every mesh and picks back to its records", {skip: !THREE 
   const m = () => new THREE.MeshLambertMaterial();
   const mats = {masked: m, plain: m, roof: m(), flat: m(), trim: m(), solid: m(), glassFor: m};
   const plans = [];
-  for (const b of tiles[1].b) {
+  for (const b of [...tiles[0].b, ...tiles[1].b]) {
     const box = boxOf(b, heights, ground.height);
     const p = plan(b, box, fronts.get(b[0]), ground.height);
     if (!p) continue;
-    p.front = -1;
+    // The longest body wall stands for the street wall, 40 ft from a centreline: porches, porticoes, bay
+    // windows and (on shop and office records) shopfronts all get drawn.
+    p.front = p.walls.reduce((k, w, i) => (w.body && !w.facet && (k < 0 || w.len > p.walls[k].len) ? i : k), -1);
+    if (p.front >= 0) p.walls[p.front].streetD = 40;
+    p.shopWalls = COMMERCIAL.has(p.cls) && p.front >= 0 ? [p.front] : [];
     p.record = {row: b[0]};
     plans.push(p);
   }
@@ -132,7 +169,8 @@ test("the shell labels every mesh and picks back to its records", {skip: !THREE 
     assert.equal(mesh.userData.starts.length, plans.length);
     assert.ok(mesh.userData.starts.every((s, i, a) => !i || s >= a[i - 1]));
   }
-  const near = plans.slice(0, 25);
+  const near = [...plans.filter(p => p.shopWalls.length).slice(0, 12), ...plans.filter(p => p.cls === "house").slice(0, 40)];
+  assert.ok(near.some(p => p.shopWalls.length));
   const gen = reliefSteps(THREE, near, {eye: [near[0].roof.box.cx, near[0].roof.box.cy], fine: 100, mats, ground: ground.height});
   let r;
   do r = gen.next();

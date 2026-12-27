@@ -20,7 +20,7 @@
 //   near(x, y, r)  structure records of loaded tiles within r ft of a point (bbox in feet, rings in tenths)
 import {inRings, tilesNear} from "./geo.mjs";
 import {boxOf, buildingMeshes} from "./meshes.mjs";
-import {frontsTable, plan, streetIndex, frontWall} from "./fronts.mjs";
+import {frontsTable, plan, streetIndex, frontWall, streetWalls, COMMERCIAL} from "./fronts.mjs";
 import {shellMeshes} from "./shell.mjs";
 import {createWallMaterials} from "./walls.mjs";
 import {reliefSteps} from "./relief.mjs";
@@ -97,7 +97,42 @@ export function createBuildings(ctx) {
     relief.at = [x, y];
     relief.dirty = false;
   }
+  // ---------- the picked structure ----------
+  // A tapped structure is ringed at its foot in a bright outline (its MassGIS outline, a
+  // record), until the card closes. Both modes.
+  let picked = null, pickedRec = null;
+  const pickMat = new THREE.LineBasicMaterial({color: 0xffb21a, depthTest: false, transparent: true, opacity: 0.95});
+  pickMat.userData.shared = true;
+  function showPicked() {
+    const rec = ctx.W && ctx.W.selected;
+    const want = rec && rec.rings && rec.bbox ? rec : null;
+    if (want === pickedRec) return;
+    if (picked) {
+      ctx.world.remove(picked);
+      picked.geometry.dispose();
+      picked = null;
+    }
+    pickedRec = want;
+    if (!want) return;
+    const pos = [];
+    const g0 = data.terrain.surface((want.bbox[0] + want.bbox[2]) / 2, (want.bbox[1] + want.bbox[3]) / 2);
+    const zs = [Math.max(want.base, g0 - 2) + 0.5, Math.max(want.base, g0 - 2) + 1.1, Math.max(want.base, g0 - 2) + 1.7];
+    for (const poly of want.rings)
+      for (const r of poly.slice(0, 1))
+        for (let k = 0; k + 3 < r.length; k += 2)
+          for (const z of zs) pos.push(r[k] / 10, z, -r[k + 1] / 10, r[k + 2] / 10, z, -r[k + 3] / 10);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    picked = new THREE.LineSegments(g, pickMat);
+    picked.name = "picked structure";
+    picked.renderOrder = 10;
+    picked.userData = {marker: "the structure whose card is open (its MassGIS outline)"};
+    picked.raycast = () => {};
+    ctx.world.add(picked);
+  }
+
   function frame() {
+    showPicked();
     if (ctx.style().name !== "illustrated" || !walls) return;
     const x = ctx.camera.position.x, y = -ctx.camera.position.z;
     if (!relief.job && (relief.dirty || Math.hypot(x - relief.at[0], y - relief.at[1]) > (ctx.phone() ? 45 : 70)))
@@ -148,6 +183,7 @@ export function createBuildings(ctx) {
           continue;
         }
         p.front = frontWall(p, index);
+        p.shopWalls = COMMERCIAL.has(p.cls) ? streetWalls(p, index) : [];
         let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
         for (const poly of b[5])
           for (let k = 0; k < poly[0].length; k += 2) {
@@ -156,12 +192,12 @@ export function createBuildings(ctx) {
           }
         const info = p.info;
         p.record = {row: b[0], struct: b[1], imageryDate: b[2], imagery: b[3], type: b[4], ...box,
-          bbox: [bx0, by0, bx1, by1], rings: b[5],
+          bbox: [bx0, by0, bx1, by1], rings: b[5], address: info && info.address || "",
           drawnFrom: p.drawnFrom || 0, drawnTop: p.top,
           front: info ? {loc: info.loc, style: info.style, stories: info.stories, year: info.year,
             use: info.useDesc, useCode: info.use, main: info.main, cls: p.cls} : null,
-          illustration: `Roof form (${p.roof.form}), wall finish, paint, windows, doors` + (p.cls === "shop" ? ", shopfront" : "") +
-            " are illustration."};
+          illustration: `Roof form (${p.roof.form}), wall finish, paint, windows, doors` +
+            (p.shopWalls.length ? ", shopfronts, awnings and blank sign boards" : "") + " are illustration."};
         planned.push(p);
       }
       if (planned.length) {
@@ -176,6 +212,8 @@ export function createBuildings(ctx) {
       const b = buildingMeshes(THREE, {...t.data, b: rest}, data.heights, ground, style, materials);
       b.mesh.castShadow = b.mesh.receiveShadow = true;
       group.add(...[b.mesh, b.windows, b.outlines].filter(Boolean));
+      // The assessor site address of a structure's rank 1 parcel titles its card (a record, both modes).
+      if (fronts) for (const r of b.records) r.address = fronts.get(r.row)?.address || "";
       recs = recs.concat(b.records);
     }
     group.userData.records = recs;

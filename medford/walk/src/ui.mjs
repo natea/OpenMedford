@@ -512,7 +512,11 @@ export function createUI(ctx) {
       `${f.use ? "; " + esc(f.use) : ""}${f.main ? "" : ". Not the largest structure on the parcel."}</dd>` : "";
     const illustrated = rec.illustration ? `<dt>Illustration</dt><dd>${esc(rec.illustration)}</dd>` : "";
     const loc = parcelOf(rec);
-    showInfo(`<h2 id="infoTitle">${loc ? "Structure on parcel " + esc(loc) : "Structure " + esc(rec.struct)}</h2>` +
+    // [gauntlet buildings] The rank 1 parcel's assessor site address titles the card when there is one;
+    // otherwise the feel piece's parcel title, renamed once the address list is in.
+    const title = rec.address ? esc(rec.address) + `<small> · structure ${esc(rec.struct)}</small>`
+      : loc ? "Structure on parcel " + esc(loc) : "Structure " + esc(rec.struct);
+    showInfo(`<h2 id="infoTitle">${title}</h2>` +
       (what ? `<p class="what">${what}</p>` : "") +
       `<dl><dt>Height</dt><dd>${h}</dd></dl>
       <p class="links"><a href="${MAP}#struct=${encodeURIComponent(rec.struct)}">Open in the parcel map</a></p>
@@ -525,7 +529,7 @@ export function createUI(ctx) {
       <p class="small">Outline: MassGIS Building Structures. The imagery year is when the picture was taken, not when the building was built.
       The address is the MassGIS site address of the parcel the structure stands on.</p></details>`);
     // The heading becomes the parcel's site address once the address list is in (it loads on first use).
-    if (loc && search) search.addressOf(loc).then(name => {
+    if (!rec.address && loc && search) search.addressOf(loc).then(name => {
       const t = $("#infoTitle");
       if (name && t && ctx.W.selected === rec) t.textContent = name;
     });
