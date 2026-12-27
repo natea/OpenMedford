@@ -27,7 +27,7 @@ The mark ([mark.svg](mark.svg)) adds two roof oranges (`#ec9b62` and `#d9713f`) 
 
 Rules:
 - Teal means "you can click this". Don't use it for decoration.
-- Rust is for emphasis and errors. Use it at 16 px semibold or larger: against paper it falls just short of AA contrast for small body text.
+- Rust is for emphasis and errors. It measures 4.07:1 against paper, which passes WCAG AA only for large text (19 px bold or 24 px regular). The 16 px kicker currently falls short. Prefer the statistic sizes, or darken the token if small rust text is needed.
 - One dark band (`.next`, ink background) at most per page, as a closing call to action.
 - The warm paper background is the site's deliberate choice, so design hooks that flag a "cream palette" are suppressed for these pages in `.impeccable/config.json`.
 
