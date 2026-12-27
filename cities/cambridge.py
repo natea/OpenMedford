@@ -3,7 +3,7 @@
 Every value here was moved unchanged from the build scripts. Do not edit one without
 rebuilding and reviewing the outputs that depend on it.
 """
-from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher
+from cities import Addresses, Grid, Layer, Parcels, Profile, Publisher, Register, RegisterEntry
 
 GIS = "https://www.cambridgema.gov/gis/gisdatadictionary/"
 DOWNLOAD = "https://gis.cambridgema.gov/download/shp/"
@@ -13,6 +13,15 @@ def city_layer(name, sha256, metadata=None, **kw):
     """A City GIS shapefile download. metadata defaults to the dictionary page named after the layer."""
     page = metadata or name.split("_")[0].lower() + "/" + name.lower()
     return Layer(name=name, sha256=sha256, metadata=GIS + page, download=DOWNLOAD + name + ".shp.zip", **kw)
+
+ARCGIS = "https://gisserver.cambridgema.gov/arcgis/rest/services/Images/"
+IMAGERY = {1916: "Bromley_1916", 2023: "Bluesky_2023"}
+
+
+def imagery(year):
+    ident = IMAGERY.get(year, "Cambridge_" + str(year))
+    return RegisterEntry(ident, str(year), "atlas publication" if year == 1916 else "city service year label",
+                         ARCGIS + ident + "/MapServer", "city, live request")
 
 
 PROFILE = Profile(
@@ -81,6 +90,22 @@ PROFILE = Profile(
         fields=("address_id", "full_addr", "maplot", "building_id", "type", "latitude", "longitude"),
         min_rows=20000,
         table="addresses.csv",
+    ),
+    register=Register(
+        edition="2026-12-23",
+        snapshot="cambridge-2026-12-23",
+        inspect_url="https://burhanazeem.github.io/open-cambridge/baseline.html#",
+        entries=(
+            RegisterEntry("Municipal 3D models", "2010-2023", "per-model source dates in walk/tiles/models.csv",
+                          "https://www.cambridgema.gov/gis/3d/3ddata"),
+            RegisterEntry("Property records", "FY2027", "fiscal year",
+                          "https://data.cambridgema.gov/Assessing/Cambridge-Property-Database-FY2016-FY2027/eey2-rv59"),
+            *(imagery(year) for year in (1916, 1947, 1978, 2010, 2018, 2023, 2026)),
+        ),
+        furniture_coverage="Hampshire corridor",
+        corridor_coverage="Central Square corridor",
+        buildings=18234,
+        models=13567,
     ),
     # The two Carleton studies drawn at the Kendall station.
     walk_studies=(18211, 18213),

@@ -73,6 +73,29 @@ class Addresses:
 
 
 @dataclass(frozen=True)
+class RegisterEntry:
+    """One row of data/source-dates.csv that no layer file supplies."""
+    layer: str
+    date: str
+    date_type: str
+    source: str
+    coverage: str = "city"
+
+
+@dataclass(frozen=True)
+class Register:
+    """Values baseline.py writes into the source and building date tables."""
+    edition: str                          # date the snapshot was checked, also its suffix
+    snapshot: str                         # snapshot id that observation files must name
+    inspect_url: str                      # baseline page that opens one lot and row
+    entries: tuple[RegisterEntry, ...]    # rows after the layer files, in table order
+    furniture_coverage: str               # coverage label for walk/furniture-sources.json layers
+    corridor_coverage: str                # coverage label for data/central-transit.json sources
+    buildings: int                        # drawn footprint rows expected in walk/sites.dat
+    models: int                           # rows expected in walk/tiles/models.csv
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     title: str
@@ -83,6 +106,7 @@ class Profile:
     street_publisher: Publisher
     atlas: str                 # self-contained atlas page written by atlas.py at the repository root
     addresses: Addresses | None = None
+    register: Register | None = None
     walk_studies: tuple[int, ...] = ()   # rows of walk/memorial-buildings.json that Walk loads at startup
     traffic_pages: tuple[str, ...] = ()  # pages under viewer/ that street_build.py fills with the traffic bundle
 
