@@ -36,6 +36,8 @@ def main():
     # the rebuild check skips without the build libraries; --viewer adds the bundle and scene tests.
     run(python, "-m", "medford_walk.check")
     run(python, "-m", "medford_walk.build", "--check")
+    # Medford Walk ground (gauntlet ground builder): the paved-lot list matches the assessor table.
+    run(python, "-m", "medford_walk.ground", "--check")
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")

@@ -67,8 +67,8 @@ The modules:
 | File | Piece | Public functions beyond the hooks |
 | --- | --- | --- |
 | `data.mjs` | data loading and block streaming | `load()`, `loadLayers(city)`, `walkTile(key)`, `plan(x, y, mode, built)`, `radius(mode)`; fields `manifest`, `terrain` (Medford surface), `viewerTerrain` (the same ground in the shape `viewer/terrain.js` drapes against), `layers`, `items`, `heights`, `trees`, `stations`, `boundary`, `streets`, `nav` |
-| `streets.mjs` | Medford layers in Cambridge street shapes, pure | `streetSection(layers, trees)` returns `{roads, walks, drives, parking, footpaths, lawns, islands, markings, curbs, paths, lights, water, trees, illustration}` in local tenths of a foot, as `viewer/ground.js` reads them; `paths` is the street graph `[name, line, major, fromNode, toNode]` for `viewer/navigation.mjs` |
-| `ground.mjs` | ground and street section | `settled()`, `stats()` |
+| `streets.mjs` | Medford layers in Cambridge street shapes, pure | `streetSection(layers, trees)` returns `{roads, walks, drives, parking, footpaths, lawns, islands, markings, curbs, paths, lights, water, trees, illustration}` plus the finish the ground reads: `fitRoads(x, y, r)` (roads reaching the kerbs, fitted a block at a time), `walkKinds`, `pathKinds`, `gravel`, `plazas`, `wells`, `markingPaint` and `paintPads` in local tenths of a foot, as `viewer/ground.js` reads them; `paths` is the street graph `[name, line, major, fromNode, toNode]` for `viewer/navigation.mjs` |
+| `ground.mjs` | ground and street section | `settled()`, `stats()`. Paving materials live in `surfaces.mjs`; paved lots come from `data/medford/walk/ground/parcel-ground.json` (`python3 -m medford_walk.ground`) |
 | `buildings.mjs` | buildings and fronts | `near(x, y, r)` structure records for collisions, `count()` |
 | `light.mjs` | light, sky, shadows, fog and post | `render()`, `stats()` |
 | `green.mjs` | trees and greenery | |
@@ -78,7 +78,7 @@ The modules:
 
 Shared helpers: `geo.mjs` (terrain, tiles, address, collisions), `style.mjs` (the two styles and their illustration labels), `paint.mjs` (the tile painter), `drape.mjs` (geometry mode vector ground), `meshes.mjs` (structure, marker and post meshes).
 
-Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
+Imported from `viewer/` without change, through `bundle.mjs`: `ground.js` (`Batch`, `curb`), `grain.js` (`grainMaps`), `paving-grain.mjs` (`pavingGLSL`, `pavingGrain`), `paving-stone.mjs` (`stoneGLSL`, `streetStone`), `memorial-lawn.mjs` (`grassFinish`) and `journey/central/sidewalk.mjs` (`sidewalk`) for the paving materials in `surfaces.mjs`, whose road and sidewalk shaders are Medford's own, `terrain.js` (`drapeGroundSteps`), `finishes.js` (`materials`, `sky`), `lighting.js` (`createLighting`, `lightName`) with `architecture.js`, `street-sky.js`, `rooms.js` and `river-daylight.mjs`, and `navigation.mjs` (`createNavigator`). Their licences (three.js, earcut, and Boston Drive for the cloud banks in `lighting.js`, viewer/BOSTON-DRIVE-LICENSE) are kept in the bundle header. `viewer/terrain.js` `createTerrain` checks the Cambridge origin, so Medford passes `data.viewerTerrain` instead; no Cambridge file was changed.
 
 ## Capture
 
@@ -138,6 +138,7 @@ node medford/walk/walk.e2e.cjs http://127.0.0.1:8000/medford/walk/ /tmp/shots   
 - Outlines are traced from imagery of different years, mostly 2011. A newer building may be missing.
 - 4,484 structures have no City height and draw as low markers in both modes. Raising them from assessor storeys, labelled as illustration, is allowed but not done yet.
 - Without the City layers (the switch or `--no-city`) the street section uses OpenStreetMap alone: roads, mapped sidewalks widened to 5 ft and paths, with no kerbs, driveways or paint.
+- The street section finish is illustration drawn from records: roads reach the City sidewalk edges (the class default width where no kerb lies within 12 ft of it), asphalt is laid under every City paint line, crosswalk bars are 1.5 ft wide and paired City road lines are drawn yellow, a 4 ft tree pit is cut at each City tree that stands in a City sidewalk, sidewalks are concrete slabs unless OpenStreetMap records brick or asphalt there, private parcels are lawn and commercial or industrial parcels (by assessed use) are paved. Slab joints, cracks, kerb stone and paint wear are texture, not record.
 - Roads are widened from centerlines, so a road edge can be off by a few feet, and a junction is a simple rounded patch.
 - The Walk button follows the OpenStreetMap street graph; it does not avoid structures that overlap a mapped street.
 - Structures outside the town line that the MassGIS extract counts in a neighbouring town are not drawn ([footprints-excluded.csv](../../data/medford/footprints-excluded.csv)).
