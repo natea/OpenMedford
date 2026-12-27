@@ -478,6 +478,7 @@ export function createUI(ctx) {
     $("#mode").addEventListener("click", () => switchMode("geometry"));
     $("#info").addEventListener("click", e => {
       if (e.target.closest(".close")) hideInfo();
+      else if (e.target.dataset.departures && ctx.W.board) ctx.W.board.open(e.target.dataset.departures);
     });
     ctx.on("pick", ({x, y}) => pick(x, y));
     ctx.on("moved", () => {
@@ -826,7 +827,9 @@ export function createUI(ctx) {
       showGround(hit.point.x, -hit.point.z, u.parcels);
     } else if (u.kind === "station") {
       ctx.W.selected = {station: u.station.name};
-      showInfo(`<h2>${esc(u.station.name)} station</h2><p>MBTA schedule feed station point, approximate. Routes: ${esc(u.station.routes.join(", "))}.</p>`);
+      showInfo(`<h2>${esc(u.station.name)} station</h2><p>MBTA schedule feed station point, approximate. Routes: ${esc(u.station.routes.join(", "))}.</p>
+        <p class="act"><button type="button" class="pine" data-departures="${esc(u.station.id)}">Live departures</button></p>
+        <p class="small">Live departures are requested from the MBTA by your browser while the board is open.</p>`);
     } else if (u.record && u.describe) {
       // Any module may describe its own objects: userData.describe() returns the card's HTML.
       ctx.W.selected = u.record;
