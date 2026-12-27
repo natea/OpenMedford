@@ -58,8 +58,13 @@ const ctx = {
   },
   get: name => modules[name],
   save() {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => history.replaceState(null, "", location.pathname + writeState(ctx.state)), 150);
+    // [gauntlet feel] At most every 150 ms, and still while walking (a timer reset every frame never fired),
+    // so a copied link puts you where you are.
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = 0;
+      history.replaceState(null, "", location.pathname + writeState(ctx.state));
+    }, 150);
   },
   setMode, setCity,
 };

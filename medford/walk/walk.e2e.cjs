@@ -177,6 +177,30 @@ async function check(browser, phone) {
   assert.ok(hit.moved > 1 && hit.toCentre < hit.start, "the walker moved toward the wall");
   assert.ok(hit.ground < 0.01, "the walker stays on the terrain");
   assert.ok(await page.locator("#overview").isVisible(), "the overview map shows");
+  // [gauntlet feel r3] Walk at 4x from Medford Square: the walked line keeps within a few feet of the
+  // centreline, the view turns smoothly (no jink at the polyline's vertices), and the link follows.
+  await page.locator("#views > summary").click();
+  await page.selectOption("#place", "medford-square");
+  await settle(page);
+  const hash0 = page.url().split("#")[1];
+  const track = await page.evaluate(async () => {
+    const W = window.medfordWalk, m = W.ctx.get("movement"), nav = W.ctx.data.nav, out = [];
+    m.setPace(4);
+    m.setWalking(true);
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 100));
+      const x = W.camera.position.x, y = -W.camera.position.z;
+      out.push([nav.nearest(x, y).dist, -W.camera.rotation.y]);
+    }
+    m.setWalking(false);
+    m.setPace(1);
+    return out;
+  });
+  const wrap = a => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  assert.ok(Math.max(...track.map(t => t[0])) < 4, "Walk keeps to the street's centreline");
+  assert.ok(Math.max(...track.slice(1).map((t, i) => wrap(t[1] - track[i][1]))) < 0.3, "Walk turns the view smoothly");
+  await page.waitForTimeout(300);
+  assert.notEqual(page.url().split("#")[1], hash0, "the link follows the walker");
   await page.locator("#views > summary").click();
   await page.selectOption("#place", "medford-square");
   await settle(page);
