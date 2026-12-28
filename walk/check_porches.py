@@ -13,6 +13,10 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent if HERE.name == 'walk' else HERE
 sys.path.insert(0, str(ROOT / "vendor"))
+sys.path.insert(0, str(ROOT))
+import cities  # noqa: E402
+if __name__ == "__main__":
+    cities.check_argv(only=("cambridge",))
 import numpy as np
 import shapely as g
 
@@ -34,7 +38,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dir", type=Path, default=HERE)
     p.add_argument("--sites", type=Path, help="Optional viewer sites.dat to check building IDs and gaps")
+    cities.add_argument(p)
     args = p.parse_args()
+    cities.load(args.city, only=("cambridge",))  # walk/ holds Cambridge
     manifest = json.loads((args.dir / "porch-sources.json").read_bytes())
 
     def load(name):

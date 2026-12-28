@@ -5,7 +5,7 @@ From the repository root, choose a NEW output directory, for example
     python3 -m layers.fetch_grid_water ../inputs-2027/city-wet
 
 The standard library client issues read-only queries against the City's public
-ArcGIS REST directory. It writes 19 pairs of <key>.json.gz and
+ArcGIS REST directory. It writes 20 pairs of <key>.json.gz and
 <key>.provenance.json for layers.grid_water.build(Path(...)). It never replaces
 existing snapshots. After review, use the new parent folder as the street grid
 input root alongside the other required downloads.
@@ -28,6 +28,10 @@ from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cities  # noqa: E402
 
 
 ROOT = "https://gisserver.cambridgema.gov/arcgis/rest/services/AxisGIS/"
@@ -48,6 +52,8 @@ LAYERS = {
     "wfittings": ("Water", 27, "Fittings", PART),
     "gravity": ("DPW", 22, "Gravity Mains", f"FACILITYID MATERIAL DIAMETER HEIGHT WIDTH {INVERTS} "
                 "LIFECYCLESTATUS OBJECTID SUBTYPEFIELD WATERTYPE"),
+    "sections": ("DPW", 24, "Over / Under", f"FACILITYID MATERIAL DIAMETER HEIGHT WIDTH {INVERTS} "
+                 "LIFECYCLESTATUS OBJECTID SUBTYPEFIELD WATERTYPE PIPESHAPE FROMSTRID TOSTRID"),
     "mwra": ("DPW", 25, "MWRA Mains", f"OBJECTID SUBTYPEFIELD LIFECYCLESTATUS WATERTYPE {INVERTS} "
              "DIAMETER HEIGHT WIDTH MATERIAL FACILITYID"),
     "force": ("DPW", 20, "Force Mains", "FACILITYID MATERIAL DIAMETER OBJECTID SUBTYPEFIELD WATERTYPE"),
@@ -63,7 +69,7 @@ LAYERS = {
     "structures": ("DPW", 28, "Underground Structures", "FACILITYID Type WaterType Material OBJECTID"),
     "bmp": ("DPW", 27, "Stormwater BMP", "Type Material OBJECTID"),
 }
-LINES = {"water", "whydrants", "blowoff", "wabandon", "gravity", "mwra", "force", "drains"}
+LINES = {"water", "whydrants", "blowoff", "wabandon", "gravity", "sections", "mwra", "force", "drains"}
 POLYGONS = {"structures", "bmp"}
 
 
@@ -181,7 +187,9 @@ def refresh(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Download selected Cambridge water and DPW GIS layers.")
     parser.add_argument("directory", type=Path, help="new snapshot folder, typically INPUT_ROOT/city-wet")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    cities.load(args.city, only=("cambridge",))  # these sources are Cambridge's
     try:
         refresh(args.directory)
     except (ValueError, KeyError, OSError) as error:

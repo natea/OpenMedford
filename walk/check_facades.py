@@ -8,6 +8,9 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parent
+import sys  # noqa: E402
+sys.path.insert(0, str(ROOT.parent))
+import cities  # noqa: E402
 FACADES = '0535194e6b1a447f325c9ef64176723f2fba944223e2120e230e2e50ab16cac3'
 EVIDENCE = '3f9bd374d9b7eb75d83d750aa4639490fc4e6f8e63ed3326d3a84304d42e0d13'
 BASELINE = '31f12ea72ceebeaacae356a7e755b7b11fe9997ba6cc849a917bef8f3a390e4b'
@@ -54,7 +57,9 @@ if __name__=='__main__':
     parser.add_argument('--buildings',type=Path, default=ROOT.parent/'buildings.json')
     parser.add_argument('--tiles',type=Path,default=ROOT/'tiles')
     parser.add_argument('--models',type=Path,default=ROOT/'tiles/models.csv')
+    cities.add_argument(parser)
     args=parser.parse_args()
+    cities.load(args.city, only=("cambridge",))  # walk/ holds Cambridge
     features={b[4]:b for b in json.loads(args.buildings.read_text())}
     with args.models.open(encoding='utf8',newline='') as stream:
         meshes={int(r['row']) for r in csv.DictReader(stream)}

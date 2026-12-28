@@ -5,6 +5,7 @@ __pycache__/
 vendor/
 node_modules/
 viewer/bundle.js
+viewer/city-atlas.bundle.js
 atlas.b64
 buildings.json
 pilot.json
@@ -13,3 +14,14 @@ answer.json
 proposal.md
 *.local.*
 !/verify/buildings.json
+!/openspec/**/proposal.md
+/sources/medford/
+.env
+.env.*
+!/viewer/campus/inside/buildings.json
+
+# Building models: downloaded photos, laser points and outputs stay local
+/building-models/work/
+
+# Staged site for wrangler deploy (deploy/stage.sh)
+deploy/site/

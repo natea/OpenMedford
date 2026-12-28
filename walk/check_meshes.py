@@ -5,10 +5,15 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import numpy as np
-from check_facades import verify
+import sys
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
+import cities  # noqa: E402
+if __name__ == "__main__":
+    cities.check_argv(only=("cambridge",))
+import numpy as np  # noqa: E402
+from check_facades import verify  # noqa: E402
 
 
 def audit(buildings, folder, attributes=None):
@@ -74,5 +79,7 @@ if __name__ == '__main__':
     ap.add_argument('--buildings',type=Path,default=ROOT.parent/'buildings.json')
     ap.add_argument('--tiles',type=Path,default=ROOT/'tiles')
     ap.add_argument('--attributes',type=Path,help='Alternate folder for facade files')
+    cities.add_argument(ap)
     args=ap.parse_args()
+    cities.load(args.city, only=("cambridge",))  # walk/ holds Cambridge
     audit(args.buildings,args.tiles,args.attributes)

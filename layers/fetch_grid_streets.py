@@ -26,6 +26,10 @@ import shutil
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 from urllib.request import urlopen
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cities  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,7 +141,9 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path, help="input root used by layers.street_grid --work")
     parser.add_argument("--reuse", type=Path, help="another root containing locally cached input files")
     parser.add_argument("--offline", action="store_true", help="require local files and disable downloads")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    cities.load(args.city, only=("cambridge",))  # these sources are Cambridge's
     try:
         fetch(args.directory, args.reuse, args.offline)
     except (ValueError, KeyError, OSError, EOFError) as error:

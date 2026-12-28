@@ -19,21 +19,30 @@ import math
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "data/terrain.json"
-ORIGIN = (761000, 2963000)
-SERVICE = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
-PROJECT = "MA_CentralEastern_2021_B21"
-FEET = 3937 / 1200  # US survey feet in a metre
+sys.path.insert(0, str(ROOT))
+import cities  # noqa: E402
 
-# The raster: pixel centres every 10 ft, local east and north feet, first row in the north.
-RASTER = {"west": -13800, "north": 10200, "step": 10, "cols": 2731, "rows": 2041}
-# The grid: every street in the walk plus the ground seen past the last one.
-GRID = {"west": -13500, "north": 9750, "step": 125, "cols": 207, "rows": 157}
+SERVICE = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
+FEET = 3937 / 1200  # US survey feet in a metre
 AVERAGE_FT = 90      # half width of the tent-shaped average around each grid point
-PIT_FT = -0.5        # land below this is under the level of the Charles River
 PIT_REACH = 2        # grid steps around such a point that may belong to the same pit
+
+
+def use(city):
+    """Point the module at one city's grid, lidar project, raster bounds and output file."""
+    global CITY, ORIGIN, PROJECT, RASTER, GRID, PIT_FT, OUTPUT
+    if city.terrain is None:
+        raise SystemExit(f"No terrain values in the {city.name} profile.")
+    # Cambridge writes data/terrain.json. A city with a town section writes to its own layers folder.
+    OUTPUT = ROOT / "data/terrain.json" if city.town is None else ROOT / city.town.out / "layers/terrain.json"
+    CITY, ORIGIN, PROJECT = city, city.grid.origin, city.terrain.project
+    RASTER, GRID, PIT_FT = city.terrain.raster, city.terrain.grid, city.terrain.pit_ft
+
+
+use(cities.load())
 
 
 def request_url():
@@ -41,10 +50,11 @@ def request_url():
     r, half = RASTER, RASTER["step"] / 2
     west, north = ORIGIN[0] + r["west"], ORIGIN[1] + r["north"]
     east, south = west + (r["cols"] - 1) * r["step"], north - (r["rows"] - 1) * r["step"]
+    EPSG = int(CITY.grid.crs.removeprefix("EPSG:"))
     rule = {"mosaicMethod": "esriMosaicNorthwest", "where": f"Name = '{PROJECT}'"}
     return SERVICE + "/exportImage?" + urlencode({
         "bbox": f"{west - half},{south - half},{east + half},{north + half}",
-        "bboxSR": 2249, "imageSR": 2249, "size": f"{r['cols']},{r['rows']}",
+        "bboxSR": EPSG, "imageSR": EPSG, "size": f"{r['cols']},{r['rows']}",
         "format": "bsq", "pixelType": "F32", "interpolation": "RSP_BilinearInterpolation",
         "mosaicRule": json.dumps(rule), "f": "image"})
 
@@ -89,8 +99,8 @@ def average(raster):
 
 
 def fill_pits(grid):
-    """Bridge excavations that were open on the flight dates. No Cambridge street is below the
-    river, so a point under PIT_FT marks a pit. Raise it and its rim to a grey closing."""
+    """Treat lows below PIT_FT as possible excavations on the flight dates.
+    Grey closing can also raise real depressions. Only use this surface for illustration."""
     import numpy as np
     k = PIT_REACH
 
@@ -121,11 +131,11 @@ def build(raw, checked):
             "request": request_url(),
             "project": PROJECT,
             "resolution": "1 metre bare earth DEM, requested at 10 ft",
-            "acquired": ["2021-03-20", "2021-04-24"],
+            "acquired": list(CITY.terrain.acquired),
             "license": "Public domain",
             "sha256": sha256(raw).hexdigest(),
         },
-        "crs": "EPSG:2249",
+        "crs": CITY.grid.crs,
         "vertical_datum": "NAVD88",
         "vertical_unit": "US survey foot",
         "grid": {
@@ -144,8 +154,8 @@ def build(raw, checked):
 def validate(data):
     if data.get("schema_version") != 1 or data.get("layer") != "terrain":
         raise ValueError("Unsupported terrain file")
-    if (data["crs"], data["vertical_datum"], data["vertical_unit"]) != ("EPSG:2249", "NAVD88", "US survey foot"):
-        raise ValueError("Terrain needs EPSG:2249 and NAVD88 US survey feet")
+    if (data["crs"], data["vertical_datum"], data["vertical_unit"]) != (CITY.grid.crs, "NAVD88", "US survey foot"):
+        raise ValueError(f"Terrain needs {CITY.grid.crs} and NAVD88 US survey feet")
     date.fromisoformat(data["checked"])
     g = data["grid"]
     if g["origin_east_north"] != list(ORIGIN) or not g["step"] > 0:
@@ -189,10 +199,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("raster", type=Path, nargs="?", help="Saved raster from the USGS service")
     parser.add_argument("--fetch", action="store_true", help="Download the raster to that path first")
-    parser.add_argument("--write", action="store_true", help="Write data/terrain.json")
+    parser.add_argument("--write", action="store_true", help="Write data/terrain.json (or the city's layers/terrain.json)")
     parser.add_argument("--date", default=date.today().isoformat(), help="Date the source was checked")
-    parser.add_argument("--check", action="store_true", help="Validate data/terrain.json offline")
+    parser.add_argument("--check", action="store_true", help="Validate the shipped terrain file offline")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
     if args.check:
         data = json.loads(OUTPUT.read_text(encoding="utf-8"))
         validate(data)
@@ -204,6 +216,7 @@ def main():
         data = build(args.raster.read_bytes(), args.date)
         validate(data)
         if args.write:
+            OUTPUT.parent.mkdir(parents=True, exist_ok=True)
             OUTPUT.write_text(encode(data), encoding="utf-8", newline="\n")
     print(summary(data))
 

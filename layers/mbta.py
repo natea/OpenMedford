@@ -10,6 +10,19 @@ import math
 from pathlib import Path
 from zipfile import ZipFile
 
+import cities
+
+
+def use(city):
+    """Keep the stops that the feed tags with this city's municipality."""
+    global MUNICIPALITY
+    if city.transit is None:
+        raise SystemExit(f"No transit values in the {city.name} profile.")
+    MUNICIPALITY = city.transit.municipality
+
+
+use(cities.load())
+
 
 def records(archive, table):
     with archive.open(table + ".txt") as stream:
@@ -50,14 +63,14 @@ def read_feed(path):
             if info.get("feed_id") != "mbta-ma-us":
                 raise ValueError("Expected the MBTA schedule feed (mbta-ma-us)")
             stops = by_id(records(archive, "stops"), "stop_id")
-            if not any(row.get("municipality") == "Cambridge" for row in stops.values()):
-                raise ValueError("No Cambridge municipality tags. Cannot determine coverage.")
+            if not any(row.get("municipality") == MUNICIPALITY for row in stops.values()):
+                raise ValueError(f"No {MUNICIPALITY} municipality tags. Cannot determine coverage.")
             levels = by_id(records(archive, "levels"), "level_id") if "levels.txt" in archive.namelist() else {}
             pathways = by_id(records(archive, "pathways"), "pathway_id") if "pathways.txt" in archive.namelist() else None
 
     # Keep station complexes together. A city tag selects candidates, never
     # a surveyed boundary or a claim that a bus actually serves a stop today.
-    keep = {key for key, row in stops.items() if row.get("municipality") == "Cambridge"}
+    keep = {key for key, row in stops.items() if row.get("municipality") == MUNICIPALITY}
     while True:
         parents = {stops[key]["parent_station"] for key in keep if stops[key]["parent_station"]}
         if not parents.issubset(stops):
@@ -131,6 +144,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path)
     parser.add_argument("--graph", action="store_true", help="Emit the full local station and stop graph")
+    cities.add_argument(parser)
     args = parser.parse_args()
+    use(cities.load(args.city))
     graph = read_feed(args.zip)
     print(json.dumps(graph if args.graph else summary(graph), indent=2, allow_nan=False))

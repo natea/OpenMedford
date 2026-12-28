@@ -3,6 +3,7 @@
 import * as T from "three";
 import data from "../walk/parkway-traffic.json" with { type: "json" };
 import { rollingGeometry } from "./vehicles.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { sample, lane, end } from "./memorial-course.mjs";
 
 const lanes = data.paths.map(({ area, bus, gap, xy }) => {
@@ -53,7 +54,8 @@ const fleet = lanes.flatMap(({ nodes, area, length, gap, bus }, route) => {
 
 export function trafficAt(seconds, areas) {
   const list = [];
-  for (const f of fleet) {
+  for (let id = 0; id < fleet.length; id++) {
+    const f = fleet[id];
     if (!areas[f.area]) continue;
     const d = (f.start + seconds * f.velocity) % f.length;
     // Walk uses flat ground. Avoid crossing at grade where the drive has
@@ -70,13 +72,92 @@ export function trafficAt(seconds, areas) {
       pose = sample(d, lane(d));
       if (areas.graded) pose.h += 0.07;
     }
-    list.push({ ...pose, bus: f.bus, paint: f.paint, fade, route: f.route, d });
+    // speed in ft/s along the lane, for the street sound Doppler.
+    list.push({ ...pose, bus: f.bus, paint: f.paint, fade, route: f.route, d, speed: f.velocity, id });
   }
   return list;
 }
 
+// The illustrative fire truck. Scenery only: it has no record, no card and
+// no live label, and Walk never picks traffic. Every 3 to 6 minutes of street
+// time, if the visitor is within FIRE_NEAR ft of a simulated lane, one truck
+// runs that lane past them at about 48 mph with its siren on.
+export const FIRE_SPEED = 70, // ft/s
+  FIRE_NEAR = 250,
+  FIRE_RUN = 700; // ft before and after the visitor's nearest point
+const unit = (i) => {
+  const v = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+  return v - Math.floor(v);
+};
+// The most recent scheduled slot at or before this street time, or null.
+export function fireTruckSlot(seconds) {
+  let start = 180 + 180 * unit(0),
+    index = 0;
+  if (!(seconds >= start)) return null;
+  for (;;) {
+    const next = start + 180 + 180 * unit(index + 1);
+    if (next > seconds) return { index, start };
+    start = next;
+    index++;
+  }
+}
+// Plan a run along the simulated lane nearest (x, y), or null when none is near.
+export function launchFireTruck(x, y, seconds, areas) {
+  let best = null;
+  lanes.forEach((l, route) => {
+    if (!l.nodes || !areas[l.area]) return;
+    for (let i = 0; i < l.nodes.length; i++) {
+      const n = l.nodes[i],
+        dist = Math.hypot(n.x - x, n.y - y);
+      if (dist < FIRE_NEAR && (!best || dist < best.dist)) best = { route, d: n.length, dist };
+    }
+  });
+  if (!best) return null;
+  const l = lanes[best.route];
+  return { route: best.route, t0: seconds, from: Math.max(0, best.d - FIRE_RUN), to: Math.min(l.length, best.d + FIRE_RUN) };
+}
+// The truck's pose at this time, or null once the run is over.
+export function fireTruckAt(run, seconds) {
+  const d = run.from + (seconds - run.t0) * FIRE_SPEED;
+  if (!(d >= run.from && d <= run.to)) return null;
+  const { nodes } = lanes[run.route],
+    a = point(nodes, Math.max(0, d - 8)),
+    b = point(nodes, d + 8),
+    p = point(nodes, d),
+    yaw = Math.atan2(b.x - a.x, b.y - a.y);
+  // Hold toward the centre line, where traffic makes way for it.
+  const left = 5;
+  const fade = T.MathUtils.smoothstep(Math.min(d - run.from, run.to - d), 0, 90);
+  return { x: p.x - Math.cos(yaw) * left, y: p.y + Math.sin(yaw) * left, yaw, h: 0, grade: 0, d, fade,
+    speed: FIRE_SPEED, siren: true, fire: true, bus: false, id: "fire-" + run.t0 };
+}
+
+function fireTemplate() {
+  const body = rollingGeometry(true, 1);
+  const c = body.attributes.color,
+    color = new T.Color();
+  for (let i = 0; i < c.count; i++) {
+    const hex = color.fromBufferAttribute(c, i).getHex();
+    // Transit livery to fire red with a white band.
+    if ([0xe7e6de, 0xdce1da, 0xb0b3ad, 0xabb1a9].includes(hex)) c.setXYZ(i, ...color.setHex(0xa8141c).toArray());
+    else if (hex === 0xf7a645) c.setXYZ(i, ...color.setHex(0xf2efe6).toArray());
+  }
+  // A roof light bar: red and warm white halves, both drawn bright.
+  const bar = new T.BoxGeometry(6.4, 0.6, 1.5).translate(0, 11.35, 16.5);
+  bar.deleteAttribute("uv");
+  const bc = new Float32Array(bar.attributes.position.count * 3);
+  for (let i = 0; i < bar.attributes.position.count; i++)
+    color.setHex(bar.attributes.position.getX(i) < 0 ? 0xb53428 : 0xffefca).toArray(bc, i * 3);
+  bar.setAttribute("color", new T.BufferAttribute(bc, 3));
+  bar.setAttribute("hub", new T.BufferAttribute(new Float32Array(bar.attributes.position.count * 2), 2));
+  return finishTemplate(mergeGeometries([body, bar]));
+}
+
 function template(bus, paint) {
-  const g = rollingGeometry(bus, bus ? 1 : paint + 98);
+  return finishTemplate(rollingGeometry(bus, bus ? 1 : paint + 98));
+}
+
+function finishTemplate(g) {
   // Keep the existing street actor's single indexed mesh and palette.
   const c = g.attributes.color,
     gloss = new Uint8Array(c.count);
@@ -205,13 +286,28 @@ export function parkwayTraffic(scene, mobile, sun = new T.Vector3(0, 1, 0)) {
   shade.frustumCulled = false;
   group.add(shade);
   const alpha = new T.Color();
+  // Vehicles within earshot, including those behind the camera, for
+  // street-sound.mjs. Refilled by each update.
+  const audible = [];
+  let fireSlot = null,
+    fire = null;
   function update(cam, seconds, areas) {
+    audible.length = 0;
     const a = cam.position.x,
       b = -cam.position.z;
+    const slot = fireTruckSlot(seconds);
+    if (slot && slot.index !== fireSlot) {
+      fireSlot = slot.index;
+      fire = seconds - slot.start < 20 ? launchFireTruck(a, b, slot.start, areas) : null;
+    }
+    const poses = trafficAt(seconds, areas),
+      truck = fire && fireTruckAt(fire, seconds);
+    if (truck) poses.push(truck);
+    else fire = null;
     cam.updateMatrixWorld();
     frustum.setFromProjectionMatrix(view.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const near = [];
-    for (const p of trafficAt(seconds, areas)) {
+    for (const p of poses) {
       const dx = p.x - a,
         dy = p.y - b,
         distance = Math.hypot(dx, dy);
@@ -221,25 +317,30 @@ export function parkwayTraffic(scene, mobile, sun = new T.Vector3(0, 1, 0)) {
         const [east, north] = areas.terrain.slopeAt(p.x, p.y);
         p.grade += Math.atan(east * Math.sin(p.yaw) + north * Math.cos(p.yaw));
       }
-      sphere.center.set(p.x, p.h + 3, -p.y);
-      sphere.radius = p.bus ? 22 : 9;
-      if (!frustum.intersectsSphere(sphere)) continue;
       // The user can roam anywhere on foot. Keep a clear personal space
       // even for a camera deliberately placed in the path of a vehicle.
       const along = Math.abs(dx * Math.sin(p.yaw) + dy * Math.cos(p.yaw));
       const side = Math.abs(dx * Math.cos(p.yaw) - dy * Math.sin(p.yaw));
-      const clearance = Math.max(along - (p.bus ? 20 : 8), side - (p.bus ? 5 : 3.45));
+      const big = p.bus || p.fire;
+      const clearance = Math.max(along - (big ? 20 : 8), side - (big ? 5 : 3.45));
       p.fade *=
         T.MathUtils.smoothstep(clearance, 0.42, 1.95) *
         (1 - T.MathUtils.smoothstep(distance, range * 0.76, range));
-      if (p.fade > 0) near.push({ p, distance });
+      if (!(p.fade > 0)) continue;
+      if (distance < 400)
+        audible.push({ id: p.id, x: p.x, y: p.y, yaw: p.yaw,
+          speed: p.speed, bus: p.bus, siren: !!p.siren, fade: p.fade });
+      sphere.center.set(p.x, p.h + 3, -p.y);
+      sphere.radius = big ? 22 : 9;
+      if (!frustum.intersectsSphere(sphere)) continue;
+      near.push({ p, distance });
     }
     near.sort((a, b) => a.distance - b.distance);
     shade.count = Math.min(near.length, limit);
     for (let i = 0; i < shade.count; i++) {
       const { p } = near[i],
-        key = p.bus ? -1 : p.paint;
-      if (!models.has(key)) models.set(key, template(p.bus, p.paint));
+        key = p.fire ? -2 : p.bus ? -1 : p.paint;
+      if (!models.has(key)) models.set(key, p.fire ? fireTemplate() : template(p.bus, p.paint));
       const geo = models.get(key);
       if (!pool[i]) {
         const mesh = new T.Mesh(geo, finish());
@@ -256,10 +357,10 @@ export function parkwayTraffic(scene, mobile, sun = new T.Vector3(0, 1, 0)) {
       m.rotation.set(p.grade, -p.yaw, 0, "YXZ");
       pose.position.set(p.x, p.h + 0.061, -p.y);
       pose.rotation.copy(m.rotation);
-      pose.scale.set(p.bus ? 12.6 : 9.3, 1, p.bus ? 48 : 19.7);
+      pose.scale.set(p.bus || p.fire ? 12.6 : 9.3, 1, p.bus || p.fire ? 48 : 19.7);
       pose.updateMatrix();
       shade.setMatrixAt(i, pose.matrix);
-      shade.setColorAt(i, alpha.setRGB(p.fade, Number(p.bus), 0));
+      shade.setColorAt(i, alpha.setRGB(p.fade, Number(p.bus || !!p.fire), 0));
     }
     for (let i = shade.count; i < pool.length; i++) pool[i].visible = false;
     if (shade.count) {
@@ -267,5 +368,5 @@ export function parkwayTraffic(scene, mobile, sun = new T.Vector3(0, 1, 0)) {
     }
     group.visible = !!shade.count;
   }
-  return { group, update };
+  return { group, update, audible };
 }
