@@ -83,7 +83,7 @@ Nodes come back only when they are inside, so for node counts the two scopes agr
 
 Notes on the shares:
 
-- OSM has no internal denominator for trees, parks, playgrounds, pitches or signals. A "mapped share" there needs an outside count. For trees the only one at hand is the 10,151 points in the City tree inventory layer named in `openspec/changes/port-to-medford/design.md`. This lane did not recheck that number. The 0.3% figure is 35 divided by it and stands or falls with it.
+- OSM has no internal denominator for trees, parks, playgrounds, pitches or signals. A "mapped share" there needs an outside count. For trees the only one at hand is the 10,151 points in the City tree inventory layer named in `openspec/changes/archive/2026-12-27-port-to-medford/design.md`. This lane did not recheck that number. The 0.3% figure is 35 divided by it and stands or falls with it.
 - For parks, task 4.6 will compare OSM names with the City's Parks and Playgrounds list. No share against that list is claimed here.
 - For signals, the only cross-check inside OSM is that 123 of 125 signal nodes are matched by a crossing tagged `crossing=traffic_signals`. This does not say how many signalised intersections Medford has.
 
