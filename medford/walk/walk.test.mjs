@@ -7,7 +7,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {gunzipSync} from "node:zlib";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
-import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, step, terrain, tileKey, tileOf,
+import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, readTarget, step, terrain, tileKey, tileOf,
   tilesNear, treeRecords, writeState} from "./src/geo.mjs";
 import {aprons, crossingPaint, rampPanels} from "./src/streets.mjs"; // [ground r2]
 import {cutConvex, lanePaint, offRoad, ringArea, strip} from "./src/streets.mjs"; // [ground r3]
@@ -67,6 +67,13 @@ test("the address keeps position, heading, mode and the City switch", () => {
   assert.equal(writeState(d), "#-1398.3,-325.6," + manifest.start.heading_deg);
   assert.equal(readState("?mode=nonsense", "#west-medford", manifest.places).place, "west-medford");
   assert.equal(readState("?mode=nonsense", "", manifest.places).mode, "illustrated");
+});
+
+test("#to=x,y from the parcel map and atlas loads around the spot and nothing else", () => {
+  assert.deepEqual(readTarget("#to=-1200.5,340"), {x: -1200.5, y: 340});
+  for (const h of ["", "#to=", "#to=a,b", "#-1398.3,-325.6,250", "#medford-square", "#to=1,2,3"]) assert.equal(readTarget(h), null);
+  const s = readState("", "#to=-1200.5,340", manifest.places, manifest.start);
+  assert.deepEqual([s.x, s.y, s.place], [-1200.5, 340, null]);
 });
 
 test("eight Medford places, Medford Square first by default", () => {

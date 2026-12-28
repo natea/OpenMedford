@@ -27,7 +27,7 @@ import {generateTreeSteps, greenery} from "../../../viewer/green.js";
 import {tilesNear} from "./geo.mjs";
 import {canopyLight} from "../../../viewer/avenue-verge.mjs";
 import {finishNow} from "../../../viewer/slices.mjs";
-import {BUDGET, FAR, STRIDE, canopyRows, chooseShrubs, foundationShrubs, streetDistance, treeCard, dropReason, chooseTrees, farTrees, fit, gridOf, joinCanopy, mergeBatches, polygonGrid, polygonTest, seat, segmentGrid, roadPits, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
+import {BUDGET, FAR, STRIDE, canopyRows, chooseShrubs, clearOf, foundationShrubs, streetDistance, treeCard, dropReason, chooseTrees, farTrees, fit, gridOf, joinCanopy, mergeBatches, polygonGrid, polygonTest, seat, segmentGrid, roadPits, treePits, treeTable, youngScale, UNRECORDED_DBH} from "./green-plan.mjs";
 
 const CANOPY = "../../data/medford/walk/green/canopy.json.gz";
 
@@ -68,6 +68,7 @@ export function createGreen(ctx) {
     roadAt = polygonTest((data.streets && data.streets.roads) || []);
     walkAt = null;
     driveAt = null;
+    pathAt = null;
   }
   // The carriageway the ground draws around (x, y), fitted to the kerbs (streets.mjs fitRoads), as a lookup.
   let roadAt = () => false;
@@ -77,7 +78,9 @@ export function createGreen(ctx) {
     // The ground lays the sidewalks over the road, so a point on a mapped walk is on the walk.
     return (px, py) => fitted(px, py) && !onWalk(px, py);
   }
-  let walkAt = null, driveAt = null;
+  let walkAt = null, driveAt = null, pathAt = null;
+  // Paths, courts, infields and pools: no LiDAR-only tree or shrub stands on them.
+  const hardGround = st => (st ? [...(st.footpaths || []), ...(st.courts || []), ...(st.sand || []), ...(st.pools || [])] : []);
   function onWalk(x, y) {
     walkAt ??= polygonTest((data.streets && data.streets.walks) || []);
     return walkAt(x, y);
@@ -183,10 +186,12 @@ export function createGreen(ctx) {
     // A City tree is a record of where the trunk stands, so it stays even where the drawn carriageway
     // (an illustration) runs over it; stats count those for the ground.
     let offRoad = 0, cityOnRoad = 0;
+    pathAt ??= polygonTest(hardGround(data.streets));
+    const onFoot = (px, py) => onWalk(px, py) || pathAt(px, py);
     const keep = p => {
-      const t = table[p[5]], why = dropReason(t, road);
+      const t = table[p[5]], why = dropReason(t, road, onFoot);
       if (why === "city on carriageway") cityOnRoad++;
-      if (why !== "carriageway") return true;
+      if (why !== "carriageway" && why !== "path") return true;
       offRoad++;
       return false;
     };
@@ -209,6 +214,8 @@ export function createGreen(ctx) {
       return !road(px, py) && !onWalk(px, py) && !driveAt(px, py);
     };
     const shrubs = [...chooseShrubs(lawns, x, y, b, boxes), ...foundationShrubs(rings, x, y, b, front)]
+      // No shrub on a carriageway, a sidewalk, a mapped path or a driveway, nor overhanging one.
+      .filter(s => clearOf([road, onWalk, pathAt, driveAt], s[1], -s[2], s[3] / 2))
       .sort((p, q) => (p[1] - x) ** 2 + (p[2] + y) ** 2 - ((q[1] - x) ** 2 + (q[2] + y) ** 2)).slice(0, b.shrubs);
     const parts = {wood: [], leaves: [], shadows: []}, bush = {leaves: [], shadows: []};
     const add = (into, out) => {
@@ -427,7 +434,11 @@ export function createGreen(ctx) {
   function* farMesh(x, y, drawn) {
     const f = ctx.phone() ? FAR.phone : FAR.desktop;
     // A lidar crown on the carriageway is left undrawn here too (class widths; the fitted roads are wider).
-    const list = farTrees(grid, x, y, f.to, f.max, drawn).filter(t => dropReason(t, (px, py) => roadAt(px, py) && !onWalk(px, py)) !== "carriageway");
+    const list = farTrees(grid, x, y, f.to, f.max, drawn).filter(t => {
+      pathAt ??= polygonTest(hardGround(data.streets));
+      const why = dropReason(t, (px, py) => roadAt(px, py) && !onWalk(px, py), (px, py) => onWalk(px, py) || pathAt(px, py));
+      return why !== "carriageway" && why !== "path";
+    });
     yield;
     if (!list.length) return [];
     const kit = farTemplates(), groups = kit.map(() => []);

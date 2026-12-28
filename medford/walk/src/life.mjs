@@ -634,7 +634,8 @@ export function createLife(ctx) {
     const p = {};
     // OpenStreetMap widths run wide, so on many streets the City's sidewalk lies inside the nominal
     // carriageway: there the City outline alone decides (negative: inside the nominal kerb).
-    const tries = plan.walks ? [3.6, 2.6, 5, 6.5, 8.5, -2, -4.5, -7, -9.5, -12] : [3.6];
+    // A sidewalk set back behind a wide grass strip (beside a park, along a parkway) lies further out.
+    const tries = plan.walks ? [3.6, 2.6, 5, 6.5, 8.5, -2, -4.5, -7, -9.5, -12, 11, 14, 17.5, 21, 25] : [3.6];
     for (const extra of tries) {
       if (e.width / 2 + extra < 9) continue;
       let good = 0;
@@ -652,6 +653,40 @@ export function createLife(ctx) {
     }
     plan.sidewalk.set(key, best);
     return best;
+  }
+  // The sidewalk line along one 15 ft stretch of an edge, in feet beyond the nominal kerb, or null where
+  // the City maps none there. sidewalkOn picks one line for the whole street; a City sidewalk that swings
+  // back behind a grass strip partway along the block (beside a park) needs the line stretch by stretch,
+  // or people carry on along the kerb, on the grass. Nearest the kerb first. Cached per stretch.
+  const STRETCH = 15, HERE = [3.6, 2.6, 5, 1.5, 6.5, 8.5, -2, -4.5, -7, -9.5, -12, 11, 14, 17.5, 21, 25, 30];
+  function sidewalkHere(e, side, param) {
+    if (!plan.walks) return null;
+    const k = Math.floor(param / STRETCH);
+    const key = e.id * 2 + (side > 0 ? 1 : 0) + "|" + k;
+    if (plan.sidewalk.has(key)) return plan.sidewalk.get(key);
+    const p = {}, mid = Math.min(e.len, (k + 0.5) * STRETCH);
+    let found = null;
+    for (const extra of HERE) {
+      if (e.width / 2 + extra < 9) continue;
+      let good = 0;
+      for (const d of [-5, 0, 5]) {
+        along(e, Math.max(0, Math.min(e.len, mid + d)), p);
+        const off = side * (e.width / 2 + extra), x = p.x + p.dy * off, y = p.y - p.dx * off;
+        if (plan.walks.hit(x, y, 0.6) && (extra < 0 || !onRoad(plan.g, x, y, -0.8))) good++;
+      }
+      if (good >= 2) {
+        found = extra;
+        break;
+      }
+    }
+    plan.sidewalk.set(key, found);
+    return found;
+  }
+  // Where a person should walk across the sidewalk now: the lane of the stretch they are on.
+  function laneHere(a) {
+    const e = a.e, param = a.dir > 0 ? a.s : e.len - a.s;
+    const extra = sidewalkHere(e, a.side * a.dir, param);
+    return extra === null ? null : a.side * Math.max(8, e.width / 2 + extra + a.j);
   }
   // How far into an edge a person keeps from a junction end: past the kerb of the widest cross street.
   function cornerTrim(e, n) {
@@ -801,7 +836,7 @@ export function createLife(ctx) {
     a.j = (Math.random() - 0.5) * 2.6;
     a.lane = o => a.side * Math.max(8, o.width / 2 + (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j);
     a.accept = (o, n) => walkable(o) && sidewalkOn(o, a.side * (o.a === n ? 1 : -1)) !== 0;
-    a.off = a.lane(e);
+    a.off = laneHere(a) ?? a.lane(e);
     const p = place(a, {});
     // Not on top of someone else: people spread along the block rather than in a clump.
     for (const o of people) if (o.at && Math.hypot(o.at.x - p.x, o.at.y - p.y) < 16) return;
@@ -938,6 +973,12 @@ export function createLife(ctx) {
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i];
       advance(a, a.v * dt, a.accept);
+      // Follow the City sidewalk where it swings toward or away from the kerb, at an easy walking angle.
+      const lane = laneHere(a);
+      if (lane !== null && lane !== a.off) {
+        const most = a.v * 0.7 * dt;
+        a.off += Math.max(-most, Math.min(most, lane - a.off));
+      }
       const p = place(a, {});
       if (a.blend) {
         // Close the gap to the new sidewalk at walking pace: across a crosswalk, round a corner.

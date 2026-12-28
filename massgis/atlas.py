@@ -107,6 +107,9 @@ def assemble(city, town):
         heights=heights,
         counts=dict(parcels=len(p), structures=len(b), heights=sum(x[2] is not None for x in b)),
     )
+    # A Walk beside the page gets an "Open in the Walk" link on each selection.
+    if (ROOT / town.page).parent.joinpath("walk", "index.html").is_file():
+        meta["walk"] = "walk/"
     return dict(meta=meta, p=p, b=b, line=line, a=extra)
 
 

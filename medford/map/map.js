@@ -190,7 +190,8 @@
   function share(sel) {
     return (
       `<div class="share"><button type="button" id="copy">Copy link</button>` +
-      `<a href="../atlas.html${L.atlasHash(sel, P, B)}">Open in the 3D atlas</a></div><p class="note" id="copied" role="status"></p>`
+      `<a href="../atlas.html${L.atlasHash(sel, P, B)}">Open in the 3D atlas</a>` +
+      `<a href="../walk/${L.walkHash(sel, P, B)}">Open in the Walk</a></div><p class="note" id="copied" role="status"></p>`
     );
   }
 

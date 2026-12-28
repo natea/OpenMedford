@@ -265,8 +265,19 @@ const tags = (flags, warn = []) =>
 
 // A link to the same selection in the town's flat parcel map (map/ beside this page), and a copy button.
 const mapHash = ([kind, i]) => (kind === "p" ? "#lot=" + encodeURIComponent(P[i][0]) : "#struct=" + encodeURIComponent(B[i][1]));
+// Where the town has a Walk beside this page (M.walk), a link that stands on the street nearest the
+// selection, facing it: #to=x,y in local feet, the mean of the outline's first ring.
+const walkHash = ([kind, i]) => {
+  const ring = (kind === "p" ? P[i][10] : B[i][5])[0][0];
+  let sx = 0, sy = 0;
+  for (let j = 0; j < ring.length; j += 2) (sx += ring[j]), (sy += ring[j + 1]);
+  const n = ring.length / 2;
+  return "#to=" + (sx / n / 10).toFixed(1) + "," + (sy / n / 10).toFixed(1);
+};
 const share = (sel) =>
-  `<p class="share"><button type="button" id="copy">Copy link</button> <a href="map/${mapHash(sel)}">Open in the parcel map</a></p><p class="note" id="copied" role="status"></p>`;
+  `<p class="share"><button type="button" id="copy">Copy link</button> <a href="map/${mapHash(sel)}">Open in the parcel map</a>` +
+  (M.walk ? ` <a href="${esc(M.walk)}${walkHash(sel)}">Open in the Walk</a>` : "") +
+  `</p><p class="note" id="copied" role="status"></p>`;
 function copyLink() {
   const btn = $("copy");
   if (!btn) return;

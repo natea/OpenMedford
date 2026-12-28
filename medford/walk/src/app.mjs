@@ -8,7 +8,7 @@
 //   mode()                         the drawing mode changed; tiles are rebuilt by the shell
 //   streets()                      the layer set changed (City switch); data.streets is new
 import * as THREE from "three";
-import {frameStats, readState, tileKey, writeState} from "./geo.mjs";
+import {frameStats, readState, readTarget, tileKey, writeState} from "./geo.mjs";
 import {STYLES} from "./style.mjs";
 import {illustrationsIn} from "./meshes.mjs";
 import {createData} from "./data.mjs";
@@ -276,7 +276,16 @@ async function start() {
   // --- end light builder ---
   modules.light = createLight(ctx);
   modules.ui.wire();
+  // "Open in the Walk" from the parcel map or the atlas: stand on the nearest street, facing the spot, as
+  // an address search does. The streets come with the layers, so a link that arrives first waits for them.
+  let layersIn = false, target = readTarget(location.hash);
+  const faceTarget = () => {
+    if (!target || !layersIn) return;
+    modules.movement.goAddress(target.x, target.y);
+    target = null;
+  };
   addEventListener("hashchange", () => {
+    if ((target = readTarget(location.hash))) return faceTarget();
     const s = readState(location.search, location.hash, m.places, m.start);
     if (Math.hypot(s.x - ctx.state.x, s.y - ctx.state.y) > 1 || Math.abs(s.heading - ctx.state.heading) > 1) modules.movement.goTo(s.x, s.y, s.heading);
   });
@@ -286,6 +295,8 @@ async function start() {
   requestAnimationFrame(frame);
   await data.loadLayers(ctx.state.city);
   ctx.emit("layers");
+  layersIn = true;
+  faceTarget();
   if (here) here.then(fix => {
     const area = new Set(m.tiles.map(t => tileKey(...t.tile)));
     const at = fix.error ? null : hereTarget(fix.lon, fix.lat, area);

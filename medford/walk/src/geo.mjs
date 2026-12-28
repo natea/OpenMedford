@@ -56,6 +56,15 @@ export function tilesNear(x, y, r) {
 const MODES = ["illustrated", "geometry"];
 
 /** View state from location.search and location.hash. Hash: #east,north,heading in local feet and degrees. */
+/** A spot to face from the nearest street, from the parcel map's and atlas's "Open in the Walk" links:
+ * #to=x,y in local feet. Returns {x, y} or null. */
+export function readTarget(hash) {
+  const m = /^#?to=(-?[\d.]+),(-?[\d.]+)$/.exec(String(hash || ""));
+  if (!m) return null;
+  const x = Number(m[1]), y = Number(m[2]);
+  return Number.isFinite(x) && Number.isFinite(y) ? {x, y} : null;
+}
+
 export function readState(search, hash, places, start = {place: "medford-square", heading_deg: 0}) {
   const q = new URLSearchParams(String(search || "").replace(/^\?/, ""));
   const mode = MODES.includes(q.get("mode")) ? q.get("mode") : "illustrated";
@@ -64,7 +73,10 @@ export function readState(search, hash, places, start = {place: "medford-square"
   const first = places.find(p => p.key === start.place) || places[0];
   let view = {x: first.point[0] / 10, y: first.point[1] / 10, heading: start.heading_deg || 0, place: first.key};
   const named = places.find(p => "#" + p.key === hash);
+  const target = readTarget(hash);
   if (named) view = {x: named.point[0] / 10, y: named.point[1] / 10, heading: 0, place: named.key};
+  // Load around the spot; the start moves to the nearest street once the streets are in.
+  else if (target) view = {x: target.x, y: target.y, heading: 0, place: null};
   else if (parts.length >= 2 && parts.slice(0, 2).every(Number.isFinite)) {
     view = {x: parts[0], y: parts[1], heading: Number.isFinite(parts[2]) ? ((parts[2] % 360) + 360) % 360 : 0, place: null};
   }

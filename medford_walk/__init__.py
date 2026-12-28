@@ -22,7 +22,7 @@ CITY_NOTICE = "City of Medford GIS: reuse terms unconfirmed"
 OSM_ATTRIBUTION = "(c) OpenStreetMap contributors"
 
 # Layers the view reads from other folders. Each is (key, path, source, what it draws).
-OSM_LAYERS = ("streets", "sidewalks", "paths", "crossings", "signals", "parks", "water", "boundary")
+OSM_LAYERS = ("streets", "sidewalks", "paths", "crossings", "signals", "parks", "water", "pools", "sand", "boundary")
 CITY_LAYERS = ("sidewalks", "driveways", "asphalt-paint", "parks-rec", "open-space", "recreation",
                "cemeteries", "ponds", "mystic-river", "streams", "bridges", "trails")
 LAYERS = ("terrain.json", "service-shapes.json", "bus-routes.json")

@@ -560,11 +560,17 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
           if (hash(e.id, s, side) > busy) continue;
           along(e, s, p);
           const nx = p.dy * side, ny = -p.dx * side;
-          const off = e.width / 2 - 3.9;
+          // Against the kerb the lamps and poles use: where the City maps a sidewalk, its edge, else the
+          // street's illustrated half width. A street narrower than its class width keeps its cars off the
+          // sidewalk, and the poles standing just past that kerb.
+          const kerb = kerbOffset(walks, e, p.x, p.y, nx, ny);
+          const off = kerb - 3.9;
+          if (off < 7) continue;
           const x = p.x + nx * off, y = p.y + ny * off;
           if (clear(x, y) || signalAt(x, y)) continue;
+          if (walks && walks.hit(x, y, 3.2)) continue;
           // Keep the kerb in front of a City driveway clear.
-          const kx = p.x + nx * (e.width / 2 + 1.5), ky = p.y + ny * (e.width / 2 + 1.5);
+          const kx = p.x + nx * (kerb + 1.5), ky = p.y + ny * (kerb + 1.5);
           if (drives && (drives.hit(kx, ky, 6) || drives.hit(x, y, 4))) continue;
           // The kerb must not be another carriageway (a median of a divided street).
           if (onRoad(g, kx + nx * 2, ky + ny * 2, -0.5)) continue;

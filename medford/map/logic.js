@@ -119,6 +119,17 @@
     return sel[0] === "p" ? "#lot=" + encodeURIComponent(P[sel[1]][0]) : "#row=" + B[sel[1]][0];
   }
 
+  /** A link into the Walk that stands on the street nearest the selection, facing it: #to=x,y in local
+   * feet, the mean of the outline's first ring (parcel rings in P[i][9], structure rings in B[i][7]). */
+  function walkHash(sel, P, B) {
+    if (!sel) return "";
+    const ring = (sel[0] === "p" ? P[sel[1]][9] : B[sel[1]][7])[0][0];
+    let sx = 0, sy = 0;
+    for (let j = 0; j < ring.length; j += 2) (sx += ring[j]), (sy += ring[j + 1]);
+    const n = ring.length / 2;
+    return "#to=" + (sx / n).toFixed(1) + "," + (sy / n).toFixed(1);
+  }
+
   /** Rings stored as a first vertex and steps, expanded to absolute local feet. */
   function decode(polys) {
     return polys.map((poly) =>
@@ -164,7 +175,7 @@
     return [x0, y0, x1, y1];
   }
 
-  const api = { normAddress, normId, entries, search, toHash, fromHash, atlasHash, decode, inside, bounds };
+  const api = { normAddress, normId, entries, search, toHash, fromHash, atlasHash, walkHash, decode, inside, bounds };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MedfordMapLogic = api;
 })(typeof globalThis === "object" ? globalThis : this);
