@@ -64,7 +64,9 @@ export async function loadCars(THREE) {
     model.traverse(o => { if (o.material?.name === "paint") o.material.envMapIntensity = PAINT_REFLECTION; });
     return {model, shadow: roadLight(THREE, type === 1), radiusFt: TIRE_M[type] * FT_PER_M};
   }));
-  const contact = new THREE.PlaneGeometry(3.4, 6.2).rotateX(-Math.PI / 2).translate(0, 0.016, 0);
+  // The contact shade lies on the road, just above it: the body stands LIFT_FT above the road, and a shade
+  // at the body's foot would sit across the bottom of the tyres and read as a car floating over its shadow.
+  const contact = new THREE.PlaneGeometry(3.4, 6.2).rotateX(-Math.PI / 2).translate(0, (0.02 - LIFT_FT) / FT_PER_M, 0);
   const paints = new Map(), plates = new Map();
   const paintFor = (type, color) => {
     const key = type + ":" + color;
