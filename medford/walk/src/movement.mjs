@@ -27,6 +27,7 @@ import {bearing, createWalls, rejoin} from "../../../viewer/roam.mjs";
 import {faster, followTurn, walkRate} from "../../../viewer/walking.mjs";
 import {BIKE_EYE_HEIGHT, CRUISE_SPEED} from "../../../viewer/bike.mjs";
 import {viewFor} from "./views.mjs";
+import {bodyGap} from "./life-streets.mjs";
 
 const RAD = Math.PI / 180;
 const TILT = 5 * RAD;            // Cambridge looks 5 degrees up along a street
@@ -35,6 +36,7 @@ const STEP = 28;                 // ft for the − and + buttons, as in Cambridg
 const SNAP = 260;                // ft: a place or start further than this from a street is not moved to it
 const TRAIL = 9;                 // ft: the walked point trails the centreline, rounding kinks and corners
 const AHEAD = 38;                // ft: Walk looks at the route this far on
+const CAR_GAP = 2;               // ft: held keys walk round a parked car's body this far off it (life.mjs parkedAround)
 const GAP = 11;                  // ft: held keys stop this far from a wall (clear of a stoop's steps and railings; nearer, a window fills the view)
 const SIDE = 2.5;                // ft: the walked point keeps within this of the centreline, side to side (round a corner it no longer cuts to the kerb)
 const KEEP = 8;                  // ft: walking a main street on a phone, the eye keeps this far right of the centreline
@@ -399,6 +401,9 @@ export function createMovement(ctx) {
     ctx.emit("moved");
   }
 
+  // Bends tried in turn for a free move near a wall: straight on, then each side, up to 80 degrees off.
+  const ROAM_BENDS = [0];
+  for (let t = 0.1; t < 1.41; t += 0.1) ROAM_BENDS.push(t, -t);
   // How crowded a point is: of 12 points GAP feet round it, how many fall inside a structure.
   function crowd(walls, x, y) {
     let c = 0;
@@ -411,11 +416,23 @@ export function createMovement(ctx) {
   function roam(dir, feet) {
     const from = foot || [at().x, at().y];
     const w = wallsAt(...from), c0 = crowd(w, ...from);
+    // Parked cars are solid too: a move may not bring the walker nearer than CAR_GAP to one's body
+    // (one already that near may still step away from it).
+    const life = ctx.get("life"), cars = life && life.parkedAround ? life.parkedAround(...from) : [];
+    const gap = p => cars.reduce((g, car) => Math.min(g, bodyGap(car, p[0], p[1])), Infinity);
+    const g0 = gap(from);
     let next = null;
-    for (const t of [0, 0.5, -0.5, 1, -1, 1.4, -1.4]) {
+    // The smallest bend that works, in steps of about 6 degrees, at the full pace: coarse bends taken at
+    // a reduced pace made a walker held against a slanting façade swing 29 degrees and slow down every
+    // few frames, which reads as jitter with the wall a few feet away.
+    for (const t of ROAM_BENDS) {
       const c = Math.cos(t), s = Math.sin(t);
-      const p = w.move(...from, (dir[0] * c + dir[1] * s) * feet * c, (dir[1] * c - dir[0] * s) * feet * c);
+      const p = w.move(...from, (dir[0] * c + dir[1] * s) * feet, (dir[1] * c - dir[0] * s) * feet);
       if (Math.hypot(p[0] - from[0], p[1] - from[1]) < 1e-4) continue;
+      if (cars.length) {
+        const g = gap(p);
+        if (g < CAR_GAP && g < g0) continue;
+      }
       if (crowd(w, ...p) <= c0) {
         next = p;
         break;

@@ -31,6 +31,16 @@ const NO_TRAFFIC = /^(proposed|construction|raceway|track|busway)$/;
 const SERVICE_SKIP = /^(parking_aisle|driveway|drive-through|emergency_access)$/;
 const RANK = {motorway: 6, trunk: 5, primary: 4, secondary: 3, tertiary: 2, unclassified: 1, residential: 1, living_street: 0, service: -1};
 
+// A parked car's body seen from above: half its length and half its width, in feet (illustration; the
+// largest of the car and truck shapes), and how close the walker comes before the car is left out.
+export const BODY_HALF = [8.5, 3.6], BODY_CLEAR = 1.5;
+/** Feet from (x, y) to the body of car c (centre c.x, c.y, heading c.h in radians, half length and width `half`); 0 inside. */
+export function bodyGap(c, x, y, half = BODY_HALF) {
+  const s = Math.sin(c.h), k = Math.cos(c.h), dx = x - c.x, dy = y - c.y;
+  const along = Math.abs(dx * s + dy * k) - half[0], across = Math.abs(dx * k - dy * s) - half[1];
+  return Math.hypot(Math.max(0, along), Math.max(0, across));
+}
+
 /** A small deterministic hash in [0, 1). */
 export function hash(...v) {
   let n = 2166136261;

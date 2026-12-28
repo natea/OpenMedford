@@ -198,7 +198,7 @@ export function createBuildings(ctx) {
       rest = [];
       for (const b of t.data.b) {
         const box = boxOf(b, data.heights, ground);
-        const p = plan(b, box, fronts.get(b[0]), ground);
+        const p = plan(b, box, fronts.get(b[0]), ground, index);
         if (!p) {
           rest.push(b);
           continue;

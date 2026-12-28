@@ -298,10 +298,15 @@ export function createGround(ctx) {
       }
     // Parcel and park outlines that overrun the fitted carriageway are cut back to it, so no lawn
     // sits on a travel lane (the outlines are records; the cut follows the illustrated road edge).
-    const toTriangles = ring => {
-      const pts = [];
-      for (let k = 0; k < ring.length; k += 2) pts.push({x: ring[k], y: ring[k + 1]});
-      return triangulate(pts, []).map(([i, j, k]) => [pts[i].x, pts[i].y, pts[j].x, pts[j].y, pts[k].x, pts[k].y]);
+    // With its holes, so a park with a hole in it (the Fells) is cut back from the roads it crosses too.
+    const toTriangles = (ring, holes = []) => {
+      const flat = r => {
+        const q = [];
+        for (let k = 0; k < r.length; k += 2) q.push({x: r[k], y: r[k + 1]});
+        return q;
+      };
+      const pts = flat(ring), hs = holes.map(flat), all = [...pts, ...hs.flat()];
+      return triangulate(pts, hs).map(([i, j, k]) => [all[i].x, all[i].y, all[j].x, all[j].y, all[k].x, all[k].y]);
     };
     const trim = function* (items) {
       const src = nearOf(items);

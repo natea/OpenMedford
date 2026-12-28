@@ -1061,8 +1061,8 @@ export function cutConvex(r, c) {
  * Polygons trimmed off the carriageway: each polygon of `polys` with the convex pieces of `cutters`
  * (fitted road quads and joins) taken out. Parcel and park outlines are drawn a few inches above the
  * road, so where a mapped outline overruns the road it would sit on the travel lane as a patch of
- * lawn. Returns [{poly, from}] where `from` is the index of the source polygon. Polygons with holes,
- * and cutters that are not convex, are passed through untouched.
+ * lawn. Returns [{poly, from}] where `from` is the index of the source polygon. Cutters that are not
+ * convex are ignored; polygons with holes pass through untouched unless offRoadSteps is given `split`.
  */
 export function offRoad(polys, cutters, cell = 500) {
   const steps = offRoadSteps(polys, cutters, cell);
@@ -1105,7 +1105,8 @@ export function* offRoadSteps(polys, cutters, cell = 500, cap = 400, split = nul
   let work = 0;
   for (let from = 0; from < polys.length; from++) {
     const poly = polys[from];
-    if (poly.length !== 1) {
+    // An outline with holes is cut as its triangles when `split` can triangulate it; else it is kept whole.
+    if (poly.length !== 1 && !split) {
       out.push({poly, from});
       continue;
     }
@@ -1118,7 +1119,12 @@ export function* offRoadSteps(polys, cutters, cell = 500, cap = 400, split = nul
         }
     // Clipping a concave outline leaves zero-width bridges that are slow to triangulate; given
     // `split` (ring -> convex rings), a concave outline a cutter reaches is cut as its triangles.
-    let pieces = split && seen.size && !convex(poly[0]) ? split(poly[0]).map(r => [r, bounds(r)]) : [[poly[0], b]];
+    if (poly.length !== 1 && !seen.size) {
+      out.push({poly, from});
+      continue;
+    }
+    let pieces = split && seen.size && (poly.length !== 1 || !convex(poly[0]))
+      ? split(poly[0], poly.slice(1)).map(r => [r, bounds(r)]) : [[poly[0], b]];
     for (const i of seen) {
       const c = cutters[i][0], cb = boxes[i], next = [];
       for (const piece of pieces) {

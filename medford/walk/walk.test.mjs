@@ -1376,3 +1376,46 @@ test("live vehicles: the inverse projection, the phone cap and the status words"
   assert.equal(words({failure: "delayed", checked: at}).line,
     "Live positions delayed: the MBTA is limiting requests. Waiting before asking again. Last checked 9:14a ET.");
 });
+
+test("detailed cars: the three CC0 models are in the repository, credited, and every seed picks one",
+  {skip: !THREE && "three is not installed"}, async () => {
+    const {SOURCES, PAINT, pick} = await import("./src/cars.mjs");
+    const page = resolve(root, "medford/walk/index.html");
+    for (const url of SOURCES) assert.ok(existsSync(fileURLToPath(new URL(url, pathToFileURL(page)))), url);
+    assert.match(readFileSync(resolve(root, "tour/traffic/README.md"), "utf8"), /CC0 1\.0/);
+    const types = new Set();
+    for (let seed = 0; seed < 300; seed++) {
+      const p = pick(seed);
+      types.add(p.type);
+      assert.ok(PAINT.includes(p.paint));
+      assert.deepEqual(pick(seed), p, "a seed always draws the same car");
+    }
+    assert.deepEqual([...types].sort(), [0, 1, 2]);
+  });
+
+test("car detail auto: three slow windows in a row switch the detailed cars off, a fast one resets the count",
+  {skip: !THREE && "three is not installed"}, async () => {
+    const {SLOW_FRAMES, median, slowStep} = await import("./src/life.mjs");
+    assert.equal(median([5, 1, 3]), 3);
+    assert.equal(median([4, 1, 3, 2]), 2.5);
+    let s = {strikes: 0, slow: false};
+    for (const ms of [40, 40]) s = slowStep(s.strikes, ms);
+    assert.deepEqual(s, {strikes: 2, slow: false});
+    s = slowStep(s.strikes, 10);
+    assert.deepEqual(s, {strikes: 0, slow: false}, "a fast window starts the count again");
+    for (let i = 0; i < SLOW_FRAMES.strikes; i++) s = slowStep(s.strikes, SLOW_FRAMES.ms + 1);
+    assert.equal(s.slow, true);
+    assert.equal(slowStep(0, SLOW_FRAMES.ms).strikes, 0, "exactly at the threshold is not slow");
+  });
+
+test("parked car body gap", async () => {
+  const {bodyGap} = await import("./src/life-streets.mjs");
+  const car = {x: 0, y: 0, h: 0}; // facing north: 17 ft long along y, 7.2 ft wide along x
+  assert.equal(bodyGap(car, 0, 0), 0);
+  assert.equal(bodyGap(car, 3, 8), 0);
+  assert.ok(Math.abs(bodyGap(car, 10, 0) - 6.4) < 1e-9); // on the sidewalk beside it
+  assert.ok(Math.abs(bodyGap(car, 0, 12) - 3.5) < 1e-9); // behind it
+  const east = {x: 0, y: 0, h: Math.PI / 2};
+  assert.ok(Math.abs(bodyGap(east, 12, 0) - 3.5) < 1e-9);
+  assert.ok(Math.abs(bodyGap(east, 0, 10) - 6.4) < 1e-9);
+});

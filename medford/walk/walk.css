@@ -283,6 +283,26 @@ body:has(.board:not([hidden])) #info{left:362px}
   .board-filters{padding:5px 12px}
 }
 /* --- end departures board --- */
+/* --- SeeClickFix reports (src/reports.mjs): same frame as the board --- */
+body:has(.reports:not([hidden])) #info{left:362px}
+.reports .board-head{background:#5a3d12}
+.reports-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid var(--edge);font-size:12px}
+.reports-tools label{display:flex;align-items:center;gap:5px}
+.reports-new{display:inline;padding:6px 10px;font-weight:600;color:#fff;background:var(--pine);border-radius:8px;text-decoration:none}
+.reports .board-list li{position:relative;border-bottom:1px solid var(--edge)}
+.reports .board-list{overflow-x:hidden}
+.reports .board-list .reports-row{border-bottom:0}
+.reports-row{grid-template-columns:44px minmax(0,1fr)}
+.reports-dir{display:flex;flex-direction:column;align-items:center;font-variant-numeric:tabular-nums}
+.reports-dir small{margin-top:0}
+.reports-arrow{display:inline-block;font:700 20px/22px system-ui,sans-serif;color:var(--pine)}
+.reports-meta[data-status=Open]{--dot:#c8362d}
+.reports-meta[data-status=Acknowledged]{--dot:#d9922e}
+.reports-meta[data-status=Closed]{--dot:#8a948f}
+.reports-link{display:block;width:max-content;margin:-8px 0 11px 68px;padding:0;font-size:12px;color:var(--pine);text-decoration:underline;border-radius:0}
+@media (max-width:1050px){body:has(.reports:not([hidden])) #info{left:350px}}
+@media (max-width:790px){body:has(.reports:not([hidden])) #info{left:10px}}
+/* --- end SeeClickFix reports --- */
 /* --- live vehicles (src/live.mjs): the Display switch's status line and the chip over the map --- */
 #live-label[title]{cursor:default}
 #live:disabled+*,#live-label:has(#live:disabled){color:var(--quiet)}

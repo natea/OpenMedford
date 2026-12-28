@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=351f9cd033b3"></script>
+<script defer src="app.js?v=7ca1d3712074"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -38,11 +38,21 @@
         <h3>Show</h3>
         <label id="city-label"><input id="city" type="checkbox" checked> City of Medford layers</label>
         <div id="displaySwitches"></div>
+        <label id="cars-label" title="Detailed cars are about a hundred times the drawing work of simple ones. Auto starts detailed and switches to simple if frames run slow.">Cars
+          <select id="carDetail">
+            <option value="auto">Auto</option>
+            <option value="detailed">Detailed</option>
+            <option value="simple">Simple</option>
+          </select></label>
+        <p id="cars-note" class="small" role="status" hidden></p>
         <h3>Transit</h3>
         <button id="departures" type="button" class="pine" disabled aria-expanded="false" aria-controls="board" title="Live MBTA departures near where you stand. Opening it asks api-v3.mbta.com from your browser.">Departures →</button>
         <label id="live-label"><input id="live" type="checkbox" disabled> Live MBTA vehicles</label>
         <p id="live-note" class="small">Asks the MBTA every 10 seconds while on. A live bus or train is drawn where the MBTA reports it, not as a record; the illustrated ones are hidden meanwhile.</p>
         <p id="live-status" class="small live-status" role="status" hidden></p>
+        <h3>Civic reports</h3>
+        <button id="reportsButton" type="button" class="pine" disabled aria-expanded="false" aria-controls="reports" title="SeeClickFix reports near where you stand. Opening it asks seeclickfix.com from your browser.">SeeClickFix reports →</button>
+        <p class="small">Things people reported to the City nearby. Third-party and unverified.</p>
         <h3>Walking</h3>
         <label><input id="stroll" type="checkbox"> Stroll at walking pace</label>
         <label><input id="capture" type="checkbox"> Capture mouse on click (Esc to exit)</label>
@@ -75,6 +85,25 @@
     <p id="board-state" class="board-state" role="status"></p>
     <ol id="board-list" class="board-list"></ol>
     <p class="board-foot">Live predictions from the <a href="https://api-v3.mbta.com/" target="_blank" rel="noopener">MBTA V3 API ↗</a>, asked by your browser only while this board is open. A prediction is an estimate, not a record. <span id="board-clock"></span></p>
+  </div>
+</section>
+<section id="reports" class="board reports" hidden aria-label="SeeClickFix reports near you">
+  <div class="board-head">
+    <div class="board-tools">
+      <strong>SeeClickFix · Reported nearby</strong>
+      <button id="reports-fold" type="button" aria-expanded="true" aria-label="Collapse reports">−</button>
+      <button id="reports-close" type="button" aria-label="Close reports">×</button>
+    </div>
+    <p id="reports-caption" class="board-caption"></p>
+  </div>
+  <div id="reports-body" class="board-body">
+    <div class="reports-tools">
+      <label><input id="reports-closed" type="checkbox"> Include closed</label>
+      <a id="reports-new" class="reports-new" target="_blank" rel="noopener noreferrer">Report something here ↗</a>
+    </div>
+    <p id="reports-state" class="board-state" role="status"></p>
+    <ol id="reports-list" class="board-list"></ol>
+    <p class="board-foot">Reports from <a id="reports-source" target="_blank" rel="noopener">SeeClickFix ↗</a>, asked by your browser only while this panel is open. Third-party and unverified, not records of this project. Names, photos and descriptions are not shown; positions are rounded to about 10 m. Data <a id="reports-license" target="_blank" rel="noopener">CC BY-NC-SA 3.0 US</a>, attribution seeclickfix.com. <span id="reports-clock"></span></p>
   </div>
 </section>
 <div id="liveChip" class="card" role="status" hidden></div>

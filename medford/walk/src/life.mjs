@@ -14,12 +14,13 @@
 // The plan (where things go) is pure, in life-streets.mjs; the furniture meshes are in life-props.mjs;
 // the actors are viewer/vehicles.js and viewer/fleet-detail.mjs.
 //
-// Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setLive(on),
+// Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(), setLive(on),
 // liveUpdate(vehicles), liveHold()
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
+import {loadCars, pick} from "./cars.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
-import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
+import {BODY_CLEAR, LIFE_ILLUSTRATIONS, along, bodyGap, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
   lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
 import {MAX_AGE_MS, retarget, stepVehicle} from "./vehicles.mjs";
 import {TRACK, createHider, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
@@ -59,6 +60,26 @@ function kerbAt(g, x, y) {
 // `spawn` ft away on a main street; [desktop, phone].
 const NEAR_TRAFFIC = {within: 220, min: 140, spawn: 320, cars: [6, 4]};
 // People kept within `within` ft of the walker, arriving at least `min` ft away; [desktop, phone].
+// Detailed car models (cars.mjs) are 75,000 to 110,000 triangles each, about a hundred times a simple car:
+// they are drawn only within `ft` of the walker, at most `moving` driving and `parked` per model type at
+// once; farther cars stay simple. [desktop, phone].
+const DETAIL = {ft: [170, 100], moving: [8, 3], parked: [24, 8]};
+// Car detail "auto": while detailed cars are drawn, frames are timed in windows of `windowMs`; after
+// `strikes` windows in a row whose median frame is over `ms` (under about 35 fps), the detailed cars are
+// switched off for the rest of the visit. A gap over `ignore` ms (a hidden tab, a stall) is not counted.
+// Switching them back on would only make the frames fast again and flip back and forth.
+export const SLOW_FRAMES = {ms: 28, windowMs: 4000, strikes: 3, ignore: 1000};
+/** Median of a list of numbers (pure, for tests). */
+export function median(list) {
+  if (!list.length) return 0;
+  const a = [...list].sort((x, y) => x - y), h = a.length >> 1;
+  return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
+}
+/** One window's verdict for the auto rule: {strikes, slow} after a window with median `ms`. */
+export function slowStep(strikes, ms, rule = SLOW_FRAMES) {
+  const next = ms > rule.ms ? strikes + 1 : 0;
+  return {strikes: next, slow: next >= rule.strikes};
+}
 const NEAR_PEOPLE = {within: 200, min: 70, people: [14, 7]};
 // Light menu looks (light.mjs look()) at dusk or night, when lamps and vehicle lights are lit.
 const DUSK_LOOKS = new Set(["blueHourEmber"]);
@@ -67,6 +88,19 @@ let lit = false, fgTries = 0, fgMade = 0, hiddenNow = 0;
 export function createLife(ctx) {
   const {THREE, data} = ctx;
   const ground = (x, y) => data.terrain.surface(x, y);
+  // A car's turn and lean on the road: heading h (radians from north) with its nose and side tipped to
+  // the ground under its ends and sides, so a car on a hill sits on all four wheels. Writes into q.
+  const slopeF = new THREE.Vector3(), slopeR = new THREE.Vector3(), slopeU = new THREE.Vector3(), slopeB = new THREE.Matrix4();
+  const onSlope = (q, x, y, h, half = 5, side = 2.6) => {
+    const s = Math.sin(h), c = Math.cos(h);
+    const rise = ground(x + s * half, y + c * half) - ground(x - s * half, y - c * half);
+    const lean = ground(x + c * side, y - s * side) - ground(x - c * side, y + s * side);
+    slopeF.set(s, rise / (2 * half), -c).normalize();
+    slopeR.set(c, lean / (2 * side), s);
+    slopeU.crossVectors(slopeR, slopeF).normalize();
+    slopeR.crossVectors(slopeF, slopeU).normalize();
+    return q.setFromRotationMatrix(slopeB.makeBasis(slopeR, slopeU, slopeF.negate()));
+  };
   let stations = null, plan = null;
   const signalSets = new Map(); // tile key -> [signal {set, s}]
   const near = new THREE.Group();
@@ -75,6 +109,64 @@ export function createLife(ctx) {
   let parkedAt = null, parkedMeshes = null;
   const cars = [], people = [], buses = [], trains = [];
   let clock = 0, blobs = null;
+  // Detailed car models (cars.mjs). Until they load, or if they fail, the simple vehicles.js cars stay.
+  // carDetail: "auto" (detailed until frames run slow), "detailed" or "simple" (setCarDetail).
+  // Nothing is fetched until the page calls setCarDetail, so tests and Geometry-only use load no models.
+  let fleet = null, loading = false, carDetail = "auto", autoOff = false, slowStrikes = 0, started = false;
+  const timed = [];
+  let timedMs = 0, lastNow = 0;
+  const fineOn = () => !!fleet && (carDetail === "detailed" || (carDetail === "auto" && !autoOff));
+  function resetParked() {
+    if (parkedMeshes) for (const s of parkedMeshes) for (const m of s.meshes) near.remove(m);
+    parkedMeshes = null;
+    parkedAt = null;
+  }
+  function wantCars() {
+    // Only in a browser page, and only when they will be drawn: the models are fetched beside the page.
+    if (fleet || loading || typeof document === "undefined" || carDetail === "simple" || (carDetail === "auto" && autoOff)) return;
+    loading = true;
+    loadCars(THREE).then(f => {
+      fleet = f;
+      resetParked();
+    }, e => console.warn("Medford Walk: detailed cars did not load; using the simple ones.", e));
+  }
+  function applyCarDetail() {
+    if (!fineOn()) for (const c of cars) unDetail(c);
+    resetParked();
+    wantCars();
+  }
+  function setCarDetail(mode) {
+    if (!["auto", "detailed", "simple"].includes(mode) || (started && mode === carDetail)) return carState();
+    started = true;
+    carDetail = mode;
+    autoOff = false;
+    slowStrikes = 0;
+    timed.length = 0;
+    timedMs = 0;
+    applyCarDetail();
+    return carState();
+  }
+  function carState() {
+    return {mode: carDetail, drawing: fineOn() ? "detailed" : "simple", autoOff, loaded: !!fleet};
+  }
+  // Auto: time frames only while detailed cars are on screen.
+  // `now` is the frame's own timestamp: the shell caps dt at 0.1 s, which would hide a slow machine.
+  function timeFrame(now) {
+    const ms = now - lastNow;
+    lastNow = now;
+    if (carDetail !== "auto" || autoOff || !fineOn() || !(ms > 0) || ms > SLOW_FRAMES.ignore) return;
+    timed.push(ms);
+    timedMs += ms;
+    if (timedMs < SLOW_FRAMES.windowMs) return;
+    const verdict = slowStep(slowStrikes, median(timed));
+    timed.length = 0;
+    timedMs = 0;
+    slowStrikes = verdict.strikes;
+    if (!verdict.slow) return;
+    autoOff = true;
+    applyCarDetail();
+    ctx.emit("cars", carState());
+  }
 
   // ---------- the plan ----------
 
@@ -242,7 +334,23 @@ export function createLife(ctx) {
     return runs;
   }
   function lampsIn(i, j) {
-    return plan.lamper.box(i * 1000, j * 1000, (i + 1) * 1000, (j + 1) * 1000);
+    return plan.lamper.box(i * 1000, j * 1000, (i + 1) * 1000, (j + 1) * 1000).filter(standing);
+  }
+  // A lamp or utility pole whose post would stand inside a mapped structure (a building built out to the
+  // back of a narrow sidewalk) is left out, and wires never run to it: otherwise the post is hidden in the
+  // wall, the lamp arm comes out of the facade and the wires end in mid-air. Buildings build before street
+  // life in each tile, so the records there are loaded; a lamp with no records near is kept.
+  function standing(l) {
+    if (l.inside === undefined) {
+      const b = ctx.get("buildings"), recs = b && b.near ? b.near(l.x, l.y, 12) : [];
+      if (!recs.length) return true;
+      l.inside = [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].some(([dx, dy]) => {
+        const x = l.x + dx, y = l.y + dy;
+        return recs.some(r => r.rings && r.bbox && x >= r.bbox[0] - 1 && x <= r.bbox[2] + 1 && y >= r.bbox[1] - 1 && y <= r.bbox[3] + 1 &&
+          r.rings.some(poly => inRings(x * 10, y * 10, poly)));
+      });
+    }
+    return !l.inside;
   }
   function tileGroup(t) {
     const group = new THREE.Group();
@@ -257,7 +365,7 @@ export function createLife(ctx) {
     if (sets.length) signalSets.set(t.key, sets);
     const lampList = lampsIn(t.i, t.j);
     plan.counts.lamps += lampList.length;
-    const lamps = lampMeshes(THREE, lampList, ground, phone, (x0, y0, x1, y1) => plan.lamper.box(x0, y0, x1, y1));
+    const lamps = lampMeshes(THREE, lampList, ground, phone, (x0, y0, x1, y1) => plan.lamper.box(x0, y0, x1, y1).filter(standing));
     if (lamps) group.add(lamps);
     const names = nameMeshes(THREE, plan.namesByTile.get(t.key) || [], ground);
     if (names) group.add(names);
@@ -351,21 +459,32 @@ export function createLife(ctx) {
     return carShapes[k];
   }
 
+  // A parked set: {truck, cap, meshes, set(i, matrix, paint), count(n)}. With the detailed models, one set per
+  // model type plus one box truck; otherwise one per simple vehicles.js variant.
+  function simpleSet(k, cap) {
+    const mesh = new THREE.InstancedMesh(carShape(k).geometry, parkedMaterial(), cap);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {};
+    return {truck: carShape(k).kind === "truck", cap, meshes: [mesh], set: (i, matrix) => mesh.setMatrixAt(i, matrix),
+      count(n) {
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+      }};
+  }
   function buildParked(x, y) {
     const r = ctx.phone() ? 330 : 560, variants = ctx.phone() ? 6 : 12;
     if (!parkedMeshes) {
-      parkedMeshes = [];
-      for (let k = 0; k < variants; k++) {
-        const mesh = new THREE.InstancedMesh(carShape(k).geometry, parkedMaterial(), 160);
-        mesh.name = "parked cars";
-        mesh.castShadow = mesh.receiveShadow = true;
-        mesh.frustumCulled = false;
+      parkedMeshes = Array.from({length: variants}, (_, k) => simpleSet(k, 160));
+      if (fineOn()) parkedMeshes.push(...fleet.parked(DETAIL.parked[ctx.phone() ? 1 : 0]).map(s => ({...s, truck: false, fine: true, cap: DETAIL.parked[ctx.phone() ? 1 : 0]})));
+      for (const s of parkedMeshes) for (const mesh of s.meshes) {
+        mesh.name ||= "parked cars";
         mesh.userData.illustration = LIFE_ILLUSTRATIONS.vehicles;
-        mesh.raycast = () => {};
         near.add(mesh);
-        parkedMeshes.push(mesh);
       }
     }
+    const trucks = parkedMeshes.filter(s => s.truck), autos = parkedMeshes.filter(s => !s.truck && !s.fine), fine = parkedMeshes.filter(s => s.fine);
+    const reach = DETAIL.ft[ctx.phone() ? 1 : 0];
     const counts = parkedMeshes.map(() => 0);
     parkedClose.length = 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
@@ -374,37 +493,44 @@ export function createLife(ctx) {
         for (const c of plan.parkedCells.get(i + "," + j) || []) {
           const d = Math.hypot(c.x - x, c.y - y);
           // Never park on the walker.
-          if (d > r || d < 24) continue;
+          if (d > r || bodyGap(c, x, y) < BODY_CLEAR) continue;
           // Only a hit is kept: a miss may mean the records there are not loaded yet.
           if (!c.blocked && blockedByStructure(c)) c.blocked = true;
           if (c.blocked) continue;
-          if (d < 90) parkedClose.push(c);
-          let k = c.seed % parkedMeshes.length;
-          // A box truck is longer than a car: both its ends must be on the carriageway, off the sidewalk.
-          if (carShape(k).kind === "truck") {
+          // One in seven is a box truck. A box truck is longer than a car: both its ends must be on the
+          // carriageway, off the sidewalk.
+          let set = c.seed % 7 === 6 && trucks.length ? trucks[0] : autos[c.seed % autos.length];
+          if (set.truck) {
             if (c.truck === undefined) {
               const ends = [-13, 13].map(d => [c.x + Math.sin(c.h) * d, c.y + Math.cos(c.h) * d]);
               c.truck = ends.every(([ex, ey]) => onRoad(plan.g, ex, ey, 0) && !(plan.walks && plan.walks.hit(ex, ey, 0)));
             }
-            if (!c.truck) k = (k + 1) % parkedMeshes.length;
+            if (!c.truck) set = autos[c.seed % autos.length];
           }
-          const mesh = parkedMeshes[k];
-          if (counts[k] >= mesh.instanceMatrix.count) continue;
-          q.setFromAxisAngle(up, -c.h);
-          mesh.setMatrixAt(counts[k]++, m.compose(p.set(c.x, ground(c.x, c.y) + ROAD_Z, -c.y), q, one));
+          // Near the walker a car is one of the detailed models, while there is room in its set.
+          if (!set.truck && fine.length && d < reach) {
+            const f = fine[pick(c.seed).type];
+            if (counts[parkedMeshes.indexOf(f)] < f.cap) set = f;
+          }
+          const k = parkedMeshes.indexOf(set);
+          if (counts[k] >= set.cap) continue;
+          if (d < 90) parkedClose.push(c);
+          onSlope(q, c.x, c.y, c.h);
+          const lift = set.fine ? fleet.liftFt : 0; // fine sets exist only while fineOn()
+          set.set(counts[k]++, m.compose(p.set(c.x, ground(c.x, c.y) + ROAD_Z + lift, -c.y), q, one), pick(c.seed).paint);
         }
-    parkedMeshes.forEach((mesh, k) => {
-      mesh.count = counts[k];
-      mesh.instanceMatrix.needsUpdate = true;
-    });
+    parkedMeshes.forEach((set, k) => set.count(counts[k]));
     parkedAt = [x, y];
     parkedTime = clock;
   }
   let parkedTime = 0;
-  // Parked cars within 90 ft of where the set was built: when the walker comes within 24 ft of one, the
-  // set is rebuilt without it (a car seen from inside or right beside the camera breaks up on screen).
+  // Parked cars within 90 ft of where the set was built: when the walker comes within BODY_CLEAR ft of
+  // one's body, the set is rebuilt without it (a car seen from inside breaks up on screen). Walking past
+  // on the sidewalk, or along the street beside it, keeps it in view.
   const parkedClose = [];
-  const parkedTooClose = (x, y) => parkedClose.some(c => Math.hypot(c.x - x, c.y - y) < 24);
+  const parkedTooClose = (x, y) => parkedClose.some(c => bodyGap(c, x, y) < BODY_CLEAR);
+  // The parked cars drawn within r ft of (x, y), for movement.mjs to walk round: [{x, y, h}].
+  const parkedAround = (x, y, r = 30) => parkedClose.filter(c => Math.hypot(c.x - x, c.y - y) < r);
 
   // A parked car whose body would stand inside a mapped structure is left out. Undefined until the
   // buildings piece has the records there.
@@ -607,18 +733,39 @@ export function createLife(ctx) {
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
     const kind = bike ? "bike" : Math.random() < 0.08 ? "truck" : "car";
-    const actor = createActor(kind, id);
-    if (!bike) actor.add(vehicleLights(THREE, kind === "truck" ? 25 : 15.5, kind === "truck" ? 8 : 6.4, kind === "truck" ? 3 : 2.4));
+    const actor = dress(createActor(kind, id), kind);
+    const vmax = bike ? 14 + Math.random() * 5 : (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3);
+    const lane = bike ? bikeLane : laneFor;
+    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
+      len: kind === "truck" ? 25 : bike ? 6 : 15.5, bike, id, model: null, travelled: 0});
+  }
+  function dress(actor, kind) {
+    if (kind !== "bike") actor.add(vehicleLights(THREE, kind === "truck" ? 25 : 15.5, kind === "truck" ? 8 : 6.4, kind === "truck" ? 3 : 2.4));
     actor.traverse(o => {
       o.castShadow = false;
       o.userData.illustration = LIFE_ILLUSTRATIONS.vehicles;
       o.raycast = () => {};
     });
     near.add(actor);
-    const vmax = bike ? 14 + Math.random() * 5 : (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3);
-    const lane = bike ? bikeLane : laneFor;
-    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
-      len: kind === "truck" ? 25 : bike ? 6 : 15.5, bike});
+    return actor;
+  }
+  // A car near the walker swaps its simple body for a detailed model, and back when it drives off.
+  let detailed = 0;
+  function detail(c, d) {
+    if (c.kind !== "car" || !fineOn()) return;
+    const reach = DETAIL.ft[ctx.phone() ? 1 : 0];
+    if (!c.model && d < reach && detailed < DETAIL.moving[ctx.phone() ? 1 : 0]) {
+      c.model = fleet.moving(c.id);
+      dress(c.model.object, "car");
+      detailed++;
+    } else if (c.model && d > reach + 40) unDetail(c);
+  }
+  function unDetail(c) {
+    if (!c.model) return;
+    near.remove(c.model.object);
+    c.model.object.traverse(o => o.geometry && !o.userData.keep && o.geometry.dispose());
+    c.model = null;
+    detailed--;
   }
 
   // Most people are where the shops are: a share of arrivals goes to the frontage the buildings piece
@@ -673,6 +820,7 @@ export function createLife(ctx) {
 
   function drop(list, i) {
     const a = list[i];
+    if (a.model) unDetail(a);
     if (a.actor) {
       near.remove(a.actor);
       a.actor.traverse(o => o.geometry && !o.userData.keep && o.geometry.dispose());
@@ -764,10 +912,21 @@ export function createLife(ctx) {
       }
       c.shown = c.shown === undefined ? p.heading : c.shown + wrap(p.heading - c.shown) * Math.min(1, dt * 5);
       c.wheel = (c.wheel || 0) + (c.v * dt) / (c.bike ? 16 : 7);
-      poseActor(c.actor, {x: p.x, y: p.y, heading: c.shown, elevation: ground(p.x, p.y) + ROAD_Z}, c.wheel);
-      // The walker walks the street line: a car the walker walks into is not drawn through the camera.
       const dc = Math.hypot(p.x - x, p.y - y);
-      c.actor.visible = c.actor.visible ? dc > c.len / 2 + 6 : dc > c.len / 2 + 9;
+      detail(c, dc);
+      c.travelled += c.v * dt;
+      if (c.model) c.model.pose(p.x, p.y, c.shown, ground(p.x, p.y) + ROAD_Z, c.travelled, onSlope(c.model.tilt, p.x, p.y, c.shown));
+      // viewer/vehicles.js turns a bicycle's wheels, cranks and the rider's legs backwards as its phase
+      // grows (the foot at the bottom of the stroke moves toward the front wheel), so a bike counts down.
+      else poseActor(c.actor, {x: p.x, y: p.y, heading: c.shown, elevation: ground(p.x, p.y) + ROAD_Z}, c.bike ? -c.wheel : c.wheel);
+      // A car the walker is about to stand inside (the walker walks the street line) is not drawn through
+      // the camera: hidden within BODY_CLEAR ft of its body, shown again a foot further off. Beside it, or
+      // in front of or behind it in a queue, it stays in view.
+      const body = c.model ? c.model.object : c.actor;
+      const reach = bodyGap({x: p.x, y: p.y, h: c.shown}, x, y, [c.len / 2, c.bike ? 1.2 : c.len > 20 ? 4.2 : 3.6]);
+      c.shownNear = c.shownNear ? reach > BODY_CLEAR : reach > BODY_CLEAR + 1;
+      body.visible = c.shownNear;
+      if (c.model) c.actor.visible = false;
       c.at = p;
     }
     for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].at.x - x, cars[i].at.y - y) > (ctx.phone() ? 560 : 780)) drop(cars, i);
@@ -1261,7 +1420,8 @@ export function createLife(ctx) {
 
   let spawnTimer = 0, liners = 0, frontsTimer = 0;
   const riders = () => cars.reduce((n, c) => n + (c.bike ? 1 : 0), 0);
-  function frame(dt) {
+  function frame(dt, now = performance.now()) {
+    timeFrame(now);
     const start = performance.now();
     try {
       step(dt);
@@ -1349,7 +1509,7 @@ export function createLife(ctx) {
     while (people.length) drop(people, 0);
     while (buses.length) drop(buses, 0);
     while (trains.length) drop(trains, 0);
-    if (parkedMeshes) for (const m of parkedMeshes) m.count = 0;
+    if (parkedMeshes) for (const set of parkedMeshes) set.count(0);
     parkedAt = null;
     if (blobs) blobs.count = 0;
   }
@@ -1370,6 +1530,9 @@ export function createLife(ctx) {
   return {
     tile,
     frame,
+    setCarDetail,
+    carState,
+    parkedAround,
     mode() {
       signalSets.clear();
       clearDynamic();
@@ -1385,7 +1548,7 @@ export function createLife(ctx) {
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
-      parked: parkedMeshes ? parkedMeshes.reduce((a, m) => a + m.count, 0) : 0, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
+      parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).
     near: (x, y, r) => plan ? {
       lamps: plan.lamper.box(x - r, y - r, x + r, y + r),

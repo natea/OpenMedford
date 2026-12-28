@@ -195,11 +195,13 @@ export function roofOf(cls, info, box, seed) {
  *   box    {base, top, height} from meshes.boxOf (height null when none is recorded)
  *   info   fronts table entry or null
  *   ground (x, y) -> z
+ *   index  the street index (streetIndex), when known: a masonry block's ground storey is set to the
+ *          street it fronts
  * Returns {row, cls, look, roof, base, floor, eave, top, levels, storey, rings, walls, drawnFrom, ...}.
  * walls: [{x0, y0, x1, y1, len, nx, ny, z0, z1, body}] where z0/z1 are the tops at each end (a gable end
  * rises to its peak), and body is true for a wall that carries storeys of windows.
  */
-export function plan(b, box, info, ground) {
+export function plan(b, box, info, ground, index = null) {
   const shapes = outlines(b);
   if (!shapes.length) return null;
   const main = shapes[0];
@@ -228,7 +230,12 @@ export function plan(b, box, info, ground) {
   // A wood house sits on a foundation above its highest ground; a masonry or commercial block steps
   // down to its street, so its ground storey starts near the low side (the uphill side is set into the
   // slope). Where a wall still stands well above its ground, shell.mjs draws a lower storey of windows.
-  const sill = look.kind === "wood" ? hiGround : Math.min(hiGround, loGround + 2.5);
+  // Where the street index is known, "its street" is the street its front wall faces: on a lot that falls
+  // away behind the street (High Street in Medford Square drops 9 ft to the back), a floor set from the
+  // lowest corner buried the shop doors and display windows under the sidewalk.
+  const street = look.kind === "wood" ? null : frontGround(main.pts, index, ground);
+  const sill = look.kind === "wood" ? hiGround
+    : street !== null ? Math.min(hiGround, Math.max(loGround, street)) : Math.min(hiGround, loGround + 2.5);
   const floor = Math.max(box.base + 0.3, sill + low);
   let roof = roofOf(cls, info, obb, look.seed);
   if (shed) {
@@ -406,6 +413,27 @@ export function facing(index, w, max = 75) {
     const along = Math.abs(w.nx * ex + w.ny * ey) / el; // 0 when the street runs along the wall
     if (along > 0.55) continue;
     if (!best || t < best.d) best = {d: t, name: s.name, major: s.major, square: 1 - along};
+  }
+  return best;
+}
+
+/**
+ * The ground at the foot of the wall of an outline `pts` that a front door would go on (frontWall's
+ * choice, made on the bare outline before a plan exists): the lower of its two ends. Null when no wall
+ * looks at a street within 70 ft, or without a street index.
+ */
+export function frontGround(pts, index, ground) {
+  if (!index || !pts || pts.length < 3) return null;
+  let best = null, score = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length];
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 7.5) continue;
+    const w = {x0, y0, x1, y1, len, nx: (y1 - y0) / len, ny: -(x1 - x0) / len};
+    const f = facing(index, w);
+    if (!f || f.d > 70) continue;
+    const sc = Math.min(len, 40) * 0.6 - f.d * 0.5 + (f.name ? 6 : 0) + f.major * 4 + f.square * 8;
+    if (sc > score) [score, best] = [sc, Math.min(ground(x0, y0), ground(x1, y1))];
   }
   return best;
 }

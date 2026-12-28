@@ -28,6 +28,8 @@ import {createBoard} from "./board.mjs";
 import {createBudget} from "./budget.mjs";
 import {routeShapes} from "./vehicles.mjs";
 import {createLive} from "./live.mjs";
+import {createReports} from "./reports.mjs";
+import {medfordLocal} from "../../../seeclickfix/scf.mjs";
 
 const $ = s => document.querySelector(s);
 const phone = () => Math.min(innerWidth, innerHeight) < 640 || matchMedia("(pointer: coarse)").matches;
@@ -282,12 +284,36 @@ async function start() {
   // requested here. The two share one request budget.
   W.budget = createBudget();
   W.board = createBoard({catalog: catalog(data.transit.rail, data.transit.bus), position: () => [ctx.state.x, ctx.state.y],
-    goTo: (x, y) => modules.movement.goTo(x, y, ctx.state.heading), budget: W.budget});
+    // A stop's point can fall under a building or in a yard: stand on the nearest street, facing the stop.
+    goTo: (x, y) => modules.movement.goAddress(x, y), budget: W.budget});
   const {rail, bus} = data.transit;
   W.live = createLive({routes: [...rail.routes, ...bus.routes].map(r => r.id), shapes: routeShapes(rail, bus),
     area: new Set(m.tiles.map(t => tileKey(...t.tile))), budget: W.budget, life: modules.life,
     position: () => [ctx.state.x, ctx.state.y], phone});
   modules.ui.liveSwitch();
+  // Opt-in SeeClickFix reports near the walker; asks seeclickfix.com only while its panel is open.
+  W.reports = createReports({position: () => [ctx.state.x, ctx.state.y], heading: () => ctx.state.heading,
+    goTo: (lat, lng) => modules.movement.goAddress(...medfordLocal(lng, lat)), onOpen: () => W.board.close()});
+  $("#departures").addEventListener("click", () => W.reports.close());
+  // Car detail: Auto, Detailed or Simple (life.mjs setCarDetail). The choice is kept in this browser only.
+  const carSelect = $("#carDetail"), carNote = $("#cars-note");
+  const showCars = st => {
+    carNote.hidden = !(st.mode === "auto" && st.autoOff);
+    carNote.textContent = "Simple cars: frames were running slow with detailed ones. Choose Detailed to keep them anyway.";
+  };
+  let carPref = "auto";
+  try {
+    carPref = localStorage.getItem("medfordWalk.cars") || "auto";
+  } catch {}
+  carSelect.value = ["auto", "detailed", "simple"].includes(carPref) ? carPref : "auto";
+  showCars(modules.life.setCarDetail(carSelect.value));
+  carSelect.addEventListener("change", () => {
+    try {
+      localStorage.setItem("medfordWalk.cars", carSelect.value);
+    } catch {}
+    showCars(modules.life.setCarDetail(carSelect.value));
+  });
+  ctx.on("cars", showCars);
   W.ready = true;
   modules.ui.credits();
   modules.ui.legend();
