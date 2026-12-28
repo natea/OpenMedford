@@ -444,6 +444,18 @@
       #nav #walk.on {
         background: #b4d3c8;
       }
+      /* Sound effects switch, matched to the music note beside it. */
+      #sfx {
+        display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;padding:0;
+        border:0;border-radius:20px;background:#fff9ed;color:#184d51;cursor:pointer;touch-action:manipulation;
+        box-shadow:0 2px 9px #0a29352b,inset 0 0 0 1px #12344920;vertical-align:middle;pointer-events:auto
+      }
+      #sfx:hover {filter:brightness(.94)}
+      #sfx:focus-visible {outline:3px solid #da8439;outline-offset:2px}
+      #sfx svg {width:19px;height:19px}
+      #sfx.on {background:#176e70;color:#fff9ed}
+      #sfx.on .slash, #sfx:not(.on) .waves {display:none}
+      @media print {#sfx {display:none}}
       #nav #bike {
         border-radius: 11px;
         min-width: 82px;
@@ -1373,6 +1385,13 @@
           <button id="art" class="on">Illustrated</button><button id="raw" title="Plain geometry without fog, trees or decorative building details">Geometry</button>
         </div>
         <oc-music id="music" mix="walk"></oc-music>
+        <button id="sfx" type="button" aria-pressed="true" aria-label="Sound effects" title="Sound effects on">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9.2h4.2L12.5 5v14l-5.3-4.2H3Z" fill="currentColor"/>
+            <path class="waves" d="M15.6 8.6a4.6 4.6 0 0 1 0 6.8M18.3 6a8.4 8.4 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <path class="slash" d="M15.5 9l6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
         <details id="placeSettings">
           <summary>Display</summary>
           <div id="placeOptions" class="card">

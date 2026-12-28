@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Color, Group } from "three";
 import fleet from "../data/train-fleet.json" with { type: "json" };
 import { runningSurface } from "./rail-finish.mjs";
-import { walkTrains, carsAt, carGeometry, seriesAt, inWater, yawFor, CONSISTS } from "./walk-trains.js";
+import { walkTrains, audibleTrains, carsAt, carGeometry, seriesAt, inWater, yawFor, CONSISTS } from "./walk-trains.js";
 import { local, measure } from "./rail.js";
 
 test("cars trail the head along the line and stop at its start", () => {
@@ -156,4 +156,16 @@ test("X-ray ride follows the lead car and ends on stale data or a different trip
   await poll();
   trains.update(x, y, { ...target, tripId: "next" });
   assert.equal(trains.pose, null);
+});
+
+test("audible trains keep the underground flag and sort by distance", () => {
+  const heard = [
+    { id: "red", x: 0, y: 30, heading: 0, speed: 40, underground: true },
+    { id: "green", x: 300, y: 0, heading: Math.PI, speed: 20, underground: false },
+    { id: "far", x: 900, y: 0, heading: 0, speed: 40, underground: false },
+  ];
+  const near = audibleTrains(heard, 0, 0, 400);
+  assert.deepEqual(near.map((t) => [t.id, t.underground]), [["red", true], ["green", false]]);
+  assert.equal(near[1].d, 300);
+  assert.equal(heard[0].d, undefined, "the source list is not changed");
 });
