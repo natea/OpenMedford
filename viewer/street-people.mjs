@@ -29,9 +29,10 @@ const frac = x => x - Math.floor(x);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
-export const NPC_KINDS = ["walk", "run", "bike", "stand", "wheelchair"];
+// "stroller": a parent pushing a stroller with a baby in it; "dog": someone walking a dog on a lead.
+export const NPC_KINDS = ["walk", "run", "bike", "stand", "wheelchair", "stroller", "dog"];
 // Typical speeds in ft/s, for callers that spawn people: [min, max]. npcSpeed() adjusts for age.
-export const NPC_SPEED = {walk: [3.6, 5.0], run: [8, 11], bike: [12, 19], stand: [0, 0], wheelchair: [3, 4.2]};
+export const NPC_SPEED = {walk: [3.6, 5.0], run: [8, 11], bike: [12, 19], stand: [0, 0], wheelchair: [3, 4.2], stroller: [3.2, 4.4], dog: [3.0, 4.4]};
 const AGE_SPEED = {
   walk: {child: [3.6, 4.6], teen: [4, 5.2], adult: [3.8, 5], older: [2.8, 3.8]},
   run: {teen: [9, 12], adult: [8, 11], older: [6.5, 8.5]},
@@ -87,6 +88,8 @@ function who(random, kind, P) {
     const r = random();
     age = kind === "run" ? (r < 0.08 ? "teen" : r < 0.9 ? "adult" : "older")
       : kind === "bike" ? (r < 0.1 ? "teen" : r < 0.93 ? "adult" : "older")
+      : kind === "stroller" ? (r < 0.88 ? "adult" : "older")
+      : kind === "dog" ? (r < 0.1 ? "teen" : r < 0.8 ? "adult" : "older")
       : r < 0.08 && kind !== "wheelchair" ? "child" : r < 0.16 ? "teen" : r < 0.84 ? "adult" : "older";
   }
   return {age, body};
@@ -579,6 +582,129 @@ function buildChair(m, random, o) {
   box(m, V(0, 0.36, 1.38), 1.05, 0.05, 0.42, frame, F);
 }
 
+// A stroller pushed in front: rear wheels under the handle, front wheels ahead, a bassinet seat
+// with a hood, and a baby. Its wheels turn on the wheelR and wheelF bones.
+const STROLLER = {rearR: 0.42, frontR: 0.3, rearZ: 1.75, frontZ: 3.55, track: 0.72};
+function strollerFit(me) {
+  const handleY = clamp(0.57 * me.H, 2.6, 3.55);
+  return {
+    handleY, handleZ: 1.35, gripX: 0.42,
+    bones: {wheelR: V(0, STROLLER.rearR, STROLLER.rearZ), fork: V(0, STROLLER.frontR, STROLLER.frontZ - 0.1), wheelF: V(0, STROLLER.frontR, STROLLER.frontZ)},
+  };
+}
+function buildStroller(m, random, fit, o) {
+  const frame = pick(random, [0x2b2b30, 0x8a8f94, 0x3a3f4a]), fabric = o.strollerColor ?? pick(random, [0x2d3b4e, 0x6b8f3f, 0x8b2d4f, 0x5d6b78, 0xc4ad82, 0x2b2b30]);
+  const {rearR, frontR, rearZ, frontZ, track} = STROLLER, F = B.base, rot = new THREE.Euler(0, Math.PI / 2, 0);
+  for (const x of [-1, 1]) {
+    for (const [bone, r, z, tx] of [[B.wheelR, rearR, rearZ, track], [B.wheelF, frontR, frontZ, track * 0.8]]) {
+      const c = V(x * tx, r, z);
+      ring(m, c, r - 0.04, 0.045, tyre, bone, rot, TAU, 5, 18);
+      for (let i = 0; i < 3; i++) box(m, c, 0.02, 2 * (r - 0.06), 0.03, 0x9aa0a3, bone, new THREE.Euler((i * Math.PI) / 3, 0, 0));
+    }
+    seg(m, V(x * 0.42, fit.handleY, fit.handleZ), V(x * track, rearR + 0.05, rearZ), 0.04, 0.04, frame, F, 6);
+    seg(m, V(x * 0.5, 1.55, 2.0), V(x * track * 0.8, frontR + 0.05, frontZ), 0.035, 0.035, frame, F, 6);
+    seg(m, V(x * track, rearR, rearZ), V(x * track * 0.8, frontR, frontZ), 0.03, 0.03, frame, F, 5);
+  }
+  seg(m, V(-0.46, fit.handleY, fit.handleZ), V(0.46, fit.handleY, fit.handleZ), 0.05, 0.05, dark, F, 8);
+  // Bassinet, hood, basket.
+  box(m, V(0, 1.75, 2.6), 1.05, 0.7, 1.45, fabric, F);
+  box(m, V(0, 2.1, 2.6), 0.95, 0.05, 1.35, darker(fabric, 0.85), F);
+  ball(m, V(0, 2.12, 2.05), 0.55, 0.6, 0.55, fabric, F, {w: 12, h: 6, theta: Math.PI * 0.5, tilt: -0.55});
+  box(m, V(0, 0.75, 2.6), 0.9, 0.3, 1.1, 0x2b2b30, F);
+  // The baby: a head and a blanket.
+  const skin = o.babySkin ?? o.skin;
+  ball(m, V(0, 2.25, 2.25), 0.17, 0.17, 0.17, skin, F, {w: 8, h: 6});
+  ball(m, V(0, 2.32, 2.2), 0.18, 0.12, 0.18, o.hairStyle === "bald" ? skin : darker(o.hair, 1), F, {w: 8, h: 5, theta: Math.PI * 0.4, tilt: -0.6});
+  box(m, V(0, 2.18, 2.75), 0.7, 0.14, 0.75, pick(random, [0xe9e2f4, 0xdbeef0, 0xf6e6c9, 0xf2d6d6]), F);
+}
+
+// A dog on its own small skeleton: body, neck and head, four two-part legs and a tail. It trots with
+// diagonal pairs of legs, wags, and now and then puts its nose down. Sizes from a terrier to a retriever.
+const DOG_COATS = [[0x1d1b1a, 0x2a2725], [0xc98d45, 0xe8c07e], [0x6b4127, 0x8a5a38], [0xe9e4da, 0xd8d0c2], [0x7d7a76, 0xb4b0aa],
+  [0x2a2523, 0xe9e4da], [0xa8753e, 0x3a2a22]];
+function makeDog(random, look) {
+  const size = look.size ?? pick(random, [0.55, 0.75, 0.75, 1, 1, 1.15]);
+  const [coat, belly] = look.coat ?? pick(random, DOG_COATS), k = size;
+  const leg = 0.95 * k, sh = 1.35 * k, len = 1.9 * k;
+  const D = {root: 0, body: 1, head: 2, tail: 3, fl: 4, fl2: 5, fr: 6, fr2: 7, bl: 8, bl2: 9, br: 10, br2: 11};
+  const spec = [["root", null, V()], ["body", 0, V(0, sh, 0)], ["head", 1, V(0, sh + 0.35 * k, len * 0.5)], ["tail", 1, V(0, sh + 0.05 * k, -len * 0.5)]];
+  const legs = [["fl", 0.22, len * 0.38], ["fr", -0.22, len * 0.38], ["bl", 0.22, -len * 0.38], ["br", -0.22, -len * 0.38]];
+  for (const [n, x, z] of legs) spec.push([n, 1, V(x * k, sh - 0.05 * k, z)], [n + "2", D[n], V(x * k, sh - 0.05 * k - leg * 0.5, z)]);
+  const bones = [], rest = [];
+  for (const [name, parent, at] of spec) {
+    const b = new THREE.Bone();
+    b.name = "dog " + name;
+    b.position.copy(parent === null ? at : at.clone().sub(rest[parent]));
+    if (parent !== null) bones[parent].add(b);
+    bones.push(b);
+    rest.push(at);
+  }
+  const m = new Mesher();
+  ball(m, V(0, sh, 0), 0.38 * k, 0.4 * k, len * 0.58, coat, D.body, {w: 12, h: 8});
+  ball(m, V(0, sh - 0.12 * k, 0.1 * k), 0.3 * k, 0.28 * k, len * 0.45, belly, D.body, {w: 10, h: 6});
+  seg(m, V(0, sh + 0.1 * k, len * 0.38), V(0, sh + 0.42 * k, len * 0.5), 0.2 * k, 0.17 * k, coat, D.head, 8);
+  const hc = V(0, sh + 0.52 * k, len * 0.55);
+  ball(m, hc, 0.22 * k, 0.22 * k, 0.26 * k, coat, D.head, {w: 10, h: 7});
+  ball(m, hc.clone().add(V(0, -0.07 * k, 0.26 * k)), 0.12 * k, 0.11 * k, 0.17 * k, belly, D.head, {w: 8, h: 6});
+  ball(m, hc.clone().add(V(0, -0.02 * k, 0.43 * k)), 0.05 * k, 0.045 * k, 0.04 * k, 0x111111, D.head, {w: 6, h: 4});
+  const floppy = look.ears ?? random() < 0.6;
+  for (const x of [-1, 1]) {
+    ball(m, hc.clone().add(V(x * 0.1 * k, 0.07 * k, 0.19 * k)), 0.03 * k, 0.035 * k, 0.025 * k, 0x111111, D.head, {w: 6, h: 4});
+    if (floppy) ball(m, hc.clone().add(V(x * 0.2 * k, -0.04 * k, -0.02 * k)), 0.05 * k, 0.17 * k, 0.11 * k, darker(coat, 0.85), D.head, {w: 6, h: 5});
+    else seg(m, hc.clone().add(V(x * 0.13 * k, 0.15 * k, -0.02 * k)), hc.clone().add(V(x * 0.17 * k, 0.36 * k, -0.04 * k)), 0.08 * k, 0.015 * k, coat, D.head, 5);
+  }
+  ring(m, V(0, sh + 0.33 * k, len * 0.44), 0.19 * k, 0.03 * k, look.collar ?? pick(random, [0xc8302a, 0x2e6f8e, 0xe2b33c, 0x3c553d]), D.head,
+    new THREE.Euler(Math.PI / 2 - 0.5, 0, 0), TAU, 4, 14);
+  seg(m, V(0, sh + 0.05 * k, -len * 0.5), V(0, sh + 0.35 * k, -len * 0.85), 0.08 * k, 0.03 * k, coat, D.tail, 6);
+  for (const [n, x, z] of legs) {
+    const top = V(x * k, sh - 0.05 * k, z), knee = top.clone().add(V(0, -leg * 0.5, 0)), paw = V(x * k, 0.06 * k, z);
+    seg(m, top, knee, 0.12 * k, 0.085 * k, coat, D[n], 6);
+    seg(m, knee, paw, 0.075 * k, 0.06 * k, coat, D[n + "2"], 6);
+    ball(m, paw.clone().add(V(0, 0, 0.05 * k)), 0.075 * k, 0.06 * k, 0.1 * k, belly, D[n + "2"], {w: 6, h: 4});
+  }
+  const geometry = m.finish();
+  const mesh = new THREE.SkinnedMesh(geometry, sharedMaterial());
+  mesh.name = "Dog";
+  mesh.add(bones[0]);
+  bones[0].updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones));
+  mesh.castShadow = true;
+  geometry.boundingSphere = new THREE.Sphere(V(0, sh, 0), 2.2 * k);
+  mesh.boundingSphere = geometry.boundingSphere.clone();
+  let phase = random(), sniff = 0, nose = 0;
+  const collarAt = V(0, sh + 0.33 * k, len * 0.44);
+  return {
+    mesh, lead: look.lead ?? pick(random, [0x1d1d20, 0xc8302a, 0x2e6f8e]),
+    update(dt, speed, t) {
+      phase = frac(phase + (speed * dt) / (1.9 * leg + 0.6 * k));
+      const a = speed > 0.3 ? smooth(0.3, 2, speed) : 0, ph = TAU * phase;
+      // Diagonal pairs: front left with back right, front right with back left.
+      const off = {fl: 0, br: 0, fr: Math.PI, bl: Math.PI};
+      for (const n of ["fl", "fr", "bl", "br"]) {
+        const p = ph + off[n], back = n[0] === "b";
+        bones[D[n]].rotation.x = -0.45 * a * Math.sin(p);
+        bones[D[n + "2"]].rotation.x = (back ? -1 : 1) * 0.55 * a * Math.max(0, Math.cos(p));
+      }
+      bones[D.body].position.y = sh + 0.04 * k * a * Math.abs(Math.sin(ph));
+      bones[D.tail].rotation.y = 0.5 * Math.sin(t * (a > 0 ? 9 : 6));
+      sniff -= dt;
+      if (sniff < -4) sniff = 1 + random() * 1.5;
+      nose += ((sniff > 0 ? 1 : 0) - nose) * damp(4, dt);
+      bones[D.head].rotation.x = 0.7 * nose + 0.05 * a * Math.sin(2 * ph);
+      bones[D.head].rotation.y = 0.3 * Math.sin(t * 0.8);
+    },
+    collar() {
+      mesh.updateMatrix();
+      return collarAt.clone().applyMatrix4(mesh.matrix); // in the walker's pivot space
+    },
+    dispose() {
+      mesh.skeleton.dispose();
+      geometry.dispose();
+      users--;
+    },
+  };
+}
+
 // Rest positions (authoring space, standing) of every bone; locals are differences from the parent.
 function skeleton(me, bike) {
   const spec = [
@@ -680,10 +806,13 @@ class StreetPerson {
     this.style = opts.style || P.style || (random() < 0.7 ? "city" : "road");
     if (kind === "bike") this.fit = bikeFit(this.me, this.style);
     if (kind === "wheelchair") this.fit = chairFit(this.me);
+    if (kind === "stroller") this.fit = strollerFit(this.me);
+    if (kind === "dog") this.o.dog = true;
     const m = new Mesher();
     buildPerson(m, this.me, this.o, kind);
     if (kind === "bike") buildBike(m, this.me, this.o, random, this.fit, this.style);
     if (kind === "wheelchair") buildChair(m, random, this.o);
+    if (kind === "stroller") buildStroller(m, random, this.fit, this.o);
     const geometry = m.finish();
     const bones = skeleton(this.me, this.fit);
     this.bones = bones;
@@ -695,7 +824,7 @@ class StreetPerson {
     mesh.castShadow = true;
     mesh.receiveShadow = false;
     mesh.frustumCulled = true;
-    geometry.boundingSphere = new THREE.Sphere(V(0, 3, 0), kind === "bike" ? 4.2 : 4);
+    geometry.boundingSphere = new THREE.Sphere(V(0, 3, kind === "stroller" ? 1.5 : 0), kind === "bike" || kind === "stroller" ? 4.6 : 4);
     mesh.boundingSphere = geometry.boundingSphere.clone();
     this.mesh = mesh;
     // The pivot turns the +Z-facing model to face three.js -Z, the forward of viewer/vehicles.js.
@@ -721,6 +850,15 @@ class StreetPerson {
     this.pitch = 0;
     this.glance = {t: 1 + random() * 4, yaw: 0, pitch: 0};
     this.curious = random() < 0.65; // looks at the camera when it comes close
+    if (kind === "dog") {
+      this.dog = makeDog(rng("dog/" + id), P.dogLook || {});
+      pivot.add(this.dog.mesh);
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+      this.leash = new THREE.Line(lg, new THREE.LineBasicMaterial({color: this.dog.lead}));
+      this.leash.frustumCulled = false;
+      pivot.add(this.leash);
+    }
     this.lookRadius = opts.lookRadius ?? 24;
     this.update(0, {speed: 0});
   }
@@ -741,7 +879,9 @@ class StreetPerson {
     if (this.kind === "bike") this.ride(dt, speed, opts);
     else if (this.kind === "wheelchair") this.roll(dt, speed);
     else this.walk(dt, speed);
+    if (this.kind === "stroller") this.push(dt, speed);
     this.head(dt, opts.look ?? null);
+    if (this.dog) this.walkDog(dt, speed);
     return this;
   }
 
@@ -831,6 +971,12 @@ class StreetPerson {
         bn[L.fore].quaternion.setFromEuler(T.e.set(-1.75, side * -0.35, 0, "YXZ"));
         continue;
       }
+      if (o.dog && side > 0) {
+        // The lead hand, a little forward and steady.
+        bn[L.arm].quaternion.setFromEuler(T.e.set(-(0.22 + 0.08 * m * fwd(-side) + chestPitch * 0.85), 0, side * 0.16, "XYZ"));
+        bn[L.fore].quaternion.setFromEuler(T.e.set(-0.55, -side * 0.15, 0, "YXZ"));
+        continue;
+      }
       const caneArm = o.cane && side > 0;
       const swing = lerp(0.3, 0.5, r) * m * fwd(-side) * (caneArm ? 0.55 : g.arm) + lerp(0.04, -0.05, r) * m + (caneArm ? 0.08 : 0);
       const abd = side * (lerp(0.1, 0.05, r) + 0.04 * (me.w - 1) + 0.03 * (1 - m));
@@ -911,8 +1057,8 @@ class StreetPerson {
     bn[B.wheelF].rotation.x = this.dist / 0.25;
     this.stop += ((speed < 0.25 ? 1 : 0) - this.stop) * damp(2.5, dt);
     const stop = this.stop;
-    this.push = (this.push || 0) + dt * (0.5 + 0.12 * speed) * (1 - stop);
-    const u = frac(this.push), contact = u < 0.42, k = contact ? u / 0.42 : (u - 0.42) / 0.58;
+    this.stroke = (this.stroke || 0) + dt * (0.5 + 0.12 * speed) * (1 - stop);
+    const u = frac(this.stroke), contact = u < 0.42, k = contact ? u / 0.42 : (u - 0.42) / 0.58;
     const a0 = -0.75, a1 = 0.85;
     let phi = contact ? lerp(a0, a1, smooth(0, 1, k)) : lerp(a1, a0, smooth(0, 1, k));
     let out = contact ? 0 : 0.1 * Math.sin(Math.PI * k), rr = rim + (contact ? 0 : 0.12 * Math.sin(Math.PI * k));
@@ -980,7 +1126,49 @@ class StreetPerson {
     bn[B.head].quaternion.setFromEuler(T.e.set(-this.pitch * 0.65 + lvl * 0.5, rel * 0.65, 0, "YXZ"));
   }
 
+  // Stroller: the hands stay on the handlebar (the legs walk as usual); the wheels roll.
+  push(dt, speed) {
+    const me = this.me, bn = this.bones, fit = this.fit;
+    this.dist = (this.dist || 0) + speed * dt;
+    bn[B.wheelR].rotation.x = this.dist / STROLLER.rearR;
+    bn[B.wheelF].rotation.x = this.dist / STROLLER.frontR;
+    const qH = bn[B.hips].quaternion, qS = qH.clone().multiply(bn[B.spine].quaternion), qC = qS.clone().multiply(bn[B.chest].quaternion);
+    const spineAt = V().copy(bn[B.spine].position).applyQuaternion(qH).add(bn[B.hips].position);
+    const chestAt = V().copy(bn[B.chest].position).applyQuaternion(qS).add(spineAt);
+    for (const side of SIDES) {
+      const L = LIMB[side];
+      const sh = V().copy(bn[L.arm].position).applyQuaternion(qC).add(chestAt);
+      twoBone(bn[L.arm], bn[L.fore], qC, sh, V(side * fit.gripX, fit.handleY, fit.handleZ), me.ua, me.reach, V(side * 0.6, -0.5, -0.6), T.qB);
+    }
+  }
+
+  // The dog trots beside the walker on the left, wandering a little and sniffing; the lead runs
+  // from the walker's left hand to its collar.
+  walkDog(dt, speed) {
+    const d = this.dog, t = performanceTime() + this.n;
+    d.wander = d.wander || {x: 1.5, z: 1.4};
+    const x = 1.5 + 0.35 * Math.sin(t * 0.6), z = 1.4 + 0.7 * Math.sin(t * 0.37 + 1);
+    d.mesh.position.set(x, 0, z);
+    d.mesh.rotation.y = 0.25 * Math.cos(t * 0.6) * (speed > 0.3 ? 1 : 2.5);
+    d.update(dt, speed, t);
+    // Lead: hand to collar, in the pivot's space (the mesh's space is the same).
+    const fore = this.bones[B.foreL];
+    this.mesh.updateMatrixWorld(true);
+    const hand = fore.localToWorld(V(0, -(this.me.fa + 0.16 * this.me.s), 0));
+    this.mesh.worldToLocal(hand);
+    const collar = d.collar();
+    const a = this.leash.geometry.attributes.position;
+    a.setXYZ(0, hand.x, hand.y, hand.z);
+    a.setXYZ(1, collar.x, collar.y, collar.z);
+    a.needsUpdate = true;
+  }
+
   dispose() {
+    if (this.dog) {
+      this.dog.dispose();
+      this.leash.geometry.dispose();
+      this.leash.material.dispose();
+    }
     this.object.removeFromParent();
     this.mesh.skeleton.dispose();
     this.mesh.geometry.dispose();
@@ -1005,7 +1193,7 @@ export function createNPC(kind, id = 0, opts = {}) {
 }
 export {StreetPerson};
 
-// A fixed cast of 30 to stand for the range of people out on Medford's streets: ages from school age
+// A fixed cast of 34 to stand for the range of people out on Medford's streets: ages from school age
 // to retirement, women and men, a range of skin tones and hair, and different errands and styles (a
 // nurse on the way to a shift, a site worker, students, a parent with a child, someone in a hijab or a
 // headwrap, a cane, a wheelchair). Invented people; no one is drawn from life. The mix of ages leans
@@ -1042,6 +1230,10 @@ export const MEDFORD_CAST = [
   {label: "Delivery rider", kind: "bike", age: "adult", body: "m", style: "city", look: {skin: sk(5), hair: 0x17120f, top: 0x2b2b30, helmet: 0x2b2b30, hat: "helmet", pack: "backpack"}},
   {label: "Teen on a bike", kind: "bike", age: "teen", body: "m", style: "city", look: {skin: sk(3), hair: 0x4a2f1d, top: 0xc94f3d, hat: "beanie", accent: 0x2f3a4a, pack: "backpack"}},
   {label: "Waiting for the bus", kind: "stand", age: "adult", body: "f", look: {skin: sk(2), hair: 0x17120f, hairStyle: "long", coat: true, top: 0x8a8f94, phone: true, pack: "backpack"}},
+  {label: "Dad pushing a stroller", kind: "stroller", age: "adult", body: "m", look: {skin: sk(2), hair: 0x2b1d14, hairStyle: "short", beard: true, coat: false, top: 0x3c553d, bottom: 0x3b4c69, hat: "beanie", accent: 0x2f3a4a, strollerColor: 0x2d3b4e}},
+  {label: "Mum pushing a stroller", kind: "stroller", age: "adult", body: "f", look: {skin: sk(6), hair: 0x17120f, hairStyle: "curly", coat: true, top: 0x93412e, strollerColor: 0x6b8f3f}},
+  {label: "Walking the retriever", kind: "dog", age: "older", body: "f", look: {skin: sk(0), hair: 0xc9c5bf, hairStyle: "short", coat: true, top: 0x2a4d5e, glasses: true}, dogLook: {size: 1.1, coat: [0xc98d45, 0xe8c07e], ears: true}},
+  {label: "Teen walking a terrier", kind: "dog", age: "teen", body: "m", look: {skin: sk(4), hair: 0x17120f, hairStyle: "crop", top: 0x5d6b78, hood: true, coat: false, bottom: 0x202024}, dogLook: {size: 0.58, coat: [0x2a2523, 0xe9e4da], ears: false}},
   {label: "Older man stopped for a chat", kind: "stand", age: "older", body: "m", look: {skin: sk(4), hair: 0xa9a49e, hairStyle: "short", beard: true, coat: true, top: 0x2d3b4e, hat: "cap", accent: 0x6f5a3c, phone: false}},
 ];
 

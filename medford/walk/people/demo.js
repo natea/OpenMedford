@@ -298,7 +298,7 @@ const _p = new THREE.Vector3();
 
 // ---- UI and loop. ----
 const state = {mode: "street", gait: "walk", speed: 4.5, look: true, slow: 1, soloSeed: 0};
-const defaults = {stand: 0, walk: 4.5, run: 9.5, bike: 15, wheelchair: 3.6};
+const defaults = {stand: 0, walk: 4.5, run: 9.5, bike: 15, wheelchair: 3.6, stroller: 3.8, dog: 3.6};
 function setMode(mode) {
   state.mode = mode;
   document.body.dataset.mode = mode;
@@ -324,7 +324,7 @@ function setGait(g) {
   state.gait = g;
   state.soloSeed = 0;
   state.speed = defaults[g];
-  $("speed").max = g === "bike" ? 25 : g === "wheelchair" ? 6 : 14;
+  $("speed").max = g === "bike" ? 25 : g === "wheelchair" || g === "stroller" || g === "dog" ? 7 : 14;
   $("speed").value = state.speed;
   for (const b of document.querySelectorAll("[data-gait]")) b.classList.toggle("on", b.dataset.gait === g);
   newSolo();

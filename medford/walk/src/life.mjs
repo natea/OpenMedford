@@ -905,7 +905,8 @@ export function createLife(ctx) {
     const e = at.e;
     // About one in ten is out for a jog and one in fifty uses a wheelchair; ages are drawn in
     // viewer/street-people.mjs, and each keeps a pace that suits them (slower for older people).
-    const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 ? "wheelchair" : "walk";
+    // Also a few pushing strollers (3%) and walking dogs (6%).
+    const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 ? "wheelchair" : roll < 0.15 ? "stroller" : roll < 0.21 ? "dog" : "walk";
     const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: kind === "run" ? 9 : 4, phase: Math.random(), blend: null, trim: true, kind};
     // Each person keeps a line of their own across the sidewalk, so a block does not walk in single file.
     a.j = (Math.random() - 0.5) * 2.6;
@@ -928,6 +929,20 @@ export function createLife(ctx) {
     });
     near.add(a.actor);
     people.push(a);
+    // About one adult walker in ten has a child alongside, on the side away from the kerb.
+    if (kind === "walk" && a.npc.me.age === "adult" && Math.random() < 0.1) {
+      a.v = Math.min(a.v, 3.9);
+      const c = {follow: a, kind: "walk", v: a.v};
+      c.npc = createNPC("walk", Math.floor(Math.random() * 1e6), {preset: {age: "child"}});
+      c.actor = c.npc.object;
+      c.actor.traverse(o => {
+        o.castShadow = !ctx.phone();
+        o.userData.illustration = LIFE_ILLUSTRATIONS.people;
+        o.raycast = () => {};
+      });
+      near.add(c.actor);
+      people.push(c);
+    }
   }
 
   function drop(list, i) {
@@ -1104,6 +1119,20 @@ export function createLife(ctx) {
     const movement = ctx.get("movement");
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i];
+      if (a.follow) {
+        // A child walks beside its parent, 2.3 ft to the building side (away from the kerb), at the
+        // parent's pace, and stops when the parent waits; it goes when the parent goes.
+        const pa = a.follow;
+        if (!people.includes(pa)) {
+          drop(people, i);
+          continue;
+        }
+        if (!pa.at) continue;
+        const h = pa.shown ?? pa.at.heading, side = (Math.sign(pa.off) || 1) * 2.3;
+        const cx = pa.at.x + Math.cos(h) * side, cy = pa.at.y - Math.sin(h) * side;
+        a.npc.place(cx, cy, h, ground(cx, cy) + WALK_Z).update(dt, {speed: pa.holding ? 0 : pa.v, look: ctx.camera.position});
+        continue;
+      }
       // About to step off the kerb with a car coming or in the way: wait on the sidewalk.
       let hold = false;
       // Already crossing: stop rather than step into a car.
@@ -1192,12 +1221,13 @@ export function createLife(ctx) {
       a.inRoad = !!a.blend && onRoad(plan.g, p.x, p.y, 0.5);
       a.at = p;
       a.shown = a.shown === undefined ? p.heading : a.shown + wrap(p.heading - a.shown) * Math.min(1, dt * 4);
+      a.holding = hold;
       if (!hold) a.phase += (a.v * dt) / 5.3;
       const d = Math.hypot(p.x - x, p.y - y);
       // The skeleton poses on the GPU; far people on a phone update at a lower rate.
       a.lag = (a.lag || 0) + dt;
       if (d < 160 || !ctx.phone() || a.lag > 0.12) {
-        a.npc.place(p.x, p.y, a.shown, ground(p.x, p.y) + WALK_Z).update(a.lag, {speed: a.v, look: ctx.camera.position});
+        a.npc.place(p.x, p.y, a.shown, ground(p.x, p.y) + WALK_Z).update(a.lag, {speed: hold ? 0 : a.v, look: ctx.camera.position});
         a.lag = 0;
       }
       if (d > (ctx.phone() ? 330 : 440)) drop(people, i);
