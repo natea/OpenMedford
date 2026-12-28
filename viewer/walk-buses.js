@@ -85,6 +85,22 @@ export function glide(shown, target, heading, dt, rate = GLIDE_FT_S) {
   return { at: [shown.at[0] + dx * step, shown.at[1] + dy * step], heading: h };
 }
 
+// Shown buses within range of (x, y), nearest first, for street-sound.mjs.
+// Read only: nothing here changes a bus, a report or the feed.
+// tick, when given, keeps only buses placed by that update.
+export function audibleBuses(buses, x, y, range, tick) {
+  const out = [];
+  for (const bus of buses) {
+    const at = bus.shown?.at;
+    if (!at || (tick !== undefined && bus.tick !== tick)) continue;
+    const d = Math.hypot(at[0] - x, at[1] - y);
+    if (d > range) continue;
+    out.push({ id: bus.info?.vehicle?.id, x: at[0], y: at[1], heading: bus.shown.heading ?? 0,
+      yaw: bus.shown.heading ?? 0, speed: bus.speed ?? 0, bus: true, underground: false, d });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+
 function samePose(a, b) {
   return a && Math.abs(a.at[0] - b.at[0]) < 1e-6 && Math.abs(a.at[1] - b.at[1]) < 1e-6 &&
     Math.abs(a.heading - b.heading) < 1e-6;
@@ -209,10 +225,11 @@ export async function walkBuses(scene, nav, terrain, environment) {
   }, signal => fetchLive(signal, url));
 
   const m = new T.Matrix4(), q = new T.Quaternion(), turn = new T.Euler(), v = new T.Vector3(), one = new T.Vector3(1, 1, 1);
-  let last = performance.now(), pose = null;
+  let last = performance.now(), pose = null, tick = 0;
   // Place every reported bus near (x, y). Returns how many are in range.
   function update(x, y, targetRide, colorFor) {
     pose = null;
+    tick++;
     const now = performance.now(), dt = Math.min(1, (now - last) / 1000);
     last = now;
     let n = 0, close = 0, distant = 0;
@@ -240,11 +257,14 @@ export async function walkBuses(scene, nav, terrain, environment) {
         const next = glide(shown, target.at, target.heading, dt);
         // Keep the glide on a street even when the reports straddle a corner.
         bus.shown = (nav && onStreet(nav, next.at, next.heading)) || next;
+        // Glide speed, for sound. A jump to a far report is not motion.
+        const step = shown ? Math.hypot(bus.shown.at[0] - shown.at[0], bus.shown.at[1] - shown.at[1]) : 0;
+        bus.speed = dt > 0 && step < GLIDE_FT_S * dt * 1.5 ? step / dt : 0;
         // Without a bearing the target is on the centerline but the bus stays in its lane.
         bus.settled = samePose(bus.shown, target) ||
           (vehicle.bearing == null && samePose(shown, bus.shown));
-      }
-
+      } else bus.speed = 0;
+      bus.tick = tick;
       const detailed = Math.hypot(bus.shown.at[0] - x, bus.shown.at[1] - y) < 420;
       const mesh = detailed ? near : far, slot = detailed ? close++ : distant++;
       const previous = mesh.userData.buses[slot];
@@ -331,6 +351,7 @@ export async function walkBuses(scene, nav, terrain, environment) {
 
   return {
     group, update, pick, data, routes, stops, nearestReport,
+    audible: (x, y, range) => (group.visible && !error ? audibleBuses(buses.values(), x, y, range, tick) : []),
     get pose() { return pose; },
     get changed() { return changed; },
     get retrieved() { return retrieved; },

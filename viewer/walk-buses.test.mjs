@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Color, Group, Raycaster, Vector3 } from "three";
 import { local } from "./rail.js";
-import { BUS, badgeText, glide, headingFor, onStreet, stopStatus, walkBuses } from "./walk-buses.js";
+import { BUS, audibleBuses, badgeText, glide, headingFor, onStreet, stopStatus, walkBuses } from "./walk-buses.js";
 import { carGeometry } from "./walk-trains.js";
 
 test("bearings become headings clockwise from north", () => {
@@ -317,4 +317,21 @@ test("a bus status uses only the next stop actually identified in the report", (
   assert.equal(stopStatus("STOPPED_AT","Central Square"), "Stopped at Central Square");
   assert.equal(stopStatus("IN_TRANSIT_TO"), "In transit");
   assert.equal(stopStatus(undefined, "Central Square"), "");
+});
+
+test("audible buses are the shown ones in range, nearest first, with speed", () => {
+  const bus = (id, at, extra = {}) => ({ info: { vehicle: { id } }, shown: { at, heading: Math.PI / 2 }, ...extra });
+  const buses = [
+    bus("far", [1000, 0], { speed: 40, tick: 3 }),
+    bus("near", [30, 0], { speed: 12, tick: 3 }),
+    bus("mid", [0, 200], { tick: 3 }),
+    bus("stale", [10, 0], { speed: 40, tick: 2 }),
+    { info: { vehicle: { id: "unplaced" } }, shown: null, tick: 3 },
+  ];
+  const heard = audibleBuses(buses, 0, 0, 400, 3);
+  assert.deepEqual(heard.map((b) => b.id), ["near", "mid"]);
+  assert.deepEqual([heard[0].x, heard[0].y, heard[0].heading, heard[0].speed, heard[0].bus], [30, 0, Math.PI / 2, 12, true]);
+  assert.equal(heard[1].speed, 0, "a settled bus is still");
+  assert.equal(audibleBuses(buses, 0, 0, 400).length, 3, "without a tick, every placed bus counts");
+  assert.equal(buses[1].speed, 12, "reading changes nothing");
 });
