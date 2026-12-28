@@ -17,7 +17,7 @@
 // Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(),
 // parkedAround(x, y, r), setLive(on), liveUpdate(vehicles), liveHold(), livePose(id), liveDrawn(), audible(x, y, range)
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
-import {createNPC, NPC_SPEED} from "../../../viewer/street-people.mjs";
+import {createNPC, npcSpeed} from "../../../viewer/street-people.mjs";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
@@ -903,10 +903,10 @@ export function createLife(ctx) {
     }
     if (!at) return;
     const e = at.e;
-    // About one in ten is out for a jog.
-    const run = Math.random() < 0.1;
-    const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: run ? NPC_SPEED.run[0] + Math.random() * 2.5 : 3.9 + Math.random() * 1.3,
-      phase: Math.random(), blend: null, trim: true, run};
+    // About one in ten is out for a jog and one in fifty uses a wheelchair; ages are drawn in
+    // viewer/street-people.mjs, and each keeps a pace that suits them (slower for older people).
+    const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 ? "wheelchair" : "walk";
+    const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: kind === "run" ? 9 : 4, phase: Math.random(), blend: null, trim: true, kind};
     // Each person keeps a line of their own across the sidewalk, so a block does not walk in single file.
     a.j = (Math.random() - 0.5) * 2.6;
     a.lane = o => a.side * Math.max(8, o.width / 2 + (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j);
@@ -918,7 +918,8 @@ export function createLife(ctx) {
     if (onRoad(plan.g, p.x, p.y, 0.5) && !(plan.walks && plan.walks.hit(p.x, p.y, 0.5))) return;
     const movement = ctx.get("movement");
     if (movement && movement.inside && movement.inside(p.x, p.y)) return;
-    a.npc = createNPC(a.run ? "run" : "walk", Math.floor(Math.random() * 1e6));
+    a.npc = createNPC(a.kind, Math.floor(Math.random() * 1e6));
+    a.v = npcSpeed(a.npc);
     a.actor = a.npc.object;
     a.actor.traverse(o => {
       o.castShadow = !ctx.phone();

@@ -22,6 +22,10 @@
   body[data-mode=model] .solo, body[data-mode=street] .crowd { display: block; }
   #stats { margin-top: 10px; color: var(--mute); font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
   small { color: var(--mute); }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; display: none; }
+  .tag { position: absolute; left: 0; top: 0; font-size: 11px; white-space: nowrap; background: rgba(251, 250, 246, .88);
+    border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; color: var(--ink); }
+  body[data-mode=lineup] .solo, body[data-mode=lineup] .crowd { display: none; }
 </style>
 <script type="importmap">
 {"imports": {"three": "../../../viewer/node_modules/three/build/three.module.js",
@@ -30,21 +34,22 @@
 </head>
 <body data-mode="street">
 <div id="view"></div>
+<div id="labels"></div>
 <div id="panel">
   <h1>Street people</h1>
   <p class="sub">Walkers, joggers, cyclists and people waiting. Illustration: invented figures, not counts of anyone.</p>
-  <div class="row"><button data-mode-btn="street">Street</button><button data-mode-btn="model">Close up</button></div>
+  <div class="row"><button data-mode-btn="street">Street</button><button data-mode-btn="lineup">The 30</button><button data-mode-btn="model">Close up</button></div>
   <div class="crowd">
-    <label>People <input id="crowd" type="range" min="6" max="80" value="36"></label>
+    <label>People <input id="crowd" type="range" min="6" max="80" value="40"></label>
     <small>Drag to orbit, scroll to zoom. People nearby turn to look at the camera.</small>
   </div>
   <div class="solo">
     <div class="row">
-      <button data-gait="stand">Stand</button><button data-gait="walk">Walk</button><button data-gait="run">Run</button><button data-gait="bike">Bike</button>
+      <button data-gait="stand">Stand</button><button data-gait="walk">Walk</button><button data-gait="run">Run</button><button data-gait="bike">Bike</button><button data-gait="wheelchair">Wheelchair</button>
     </div>
     <label>Speed <input id="speed" type="range" min="0" max="14" step="0.1" value="4.5"></label>
     <small id="speedOut"></small>
-    <div class="row"><button id="next">Next person</button></div>
+    <div class="row"><button id="next">Next person</button> <small id="who"></small></div>
   </div>
   <div class="row">
     <label><input id="look" type="checkbox" checked> Look at camera</label>

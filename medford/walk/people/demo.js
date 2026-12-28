@@ -2,7 +2,7 @@
 // stage for looking at one person close up. Units feet. Uses viewer/street-people.mjs.
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
-import {createNPC, NPC_SPEED} from "../../../viewer/street-people.mjs";
+import {createNPC, createCastMember, MEDFORD_CAST, NPC_SPEED, npcSpeed} from "../../../viewer/street-people.mjs";
 
 const $ = id => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({antialias: true});
@@ -154,20 +154,51 @@ function street() {
 const streetScene = street();
 const people = [];
 let seed = 1;
-function spawn(kind, lane, dir, speed, extra = {}) {
-  const npc = createNPC(kind, seed++);
+function spawn(kind, lane, dir, speed, extra = {}, made = null) {
+  const npc = made || createNPC(kind, seed++);
   streetScene.add(npc.object);
   const L = loop(lane);
-  people.push({npc, L, lane, dir, speed, vmax: speed, s: Math.random() * L.len, pause: 0, next: 8 + Math.random() * 20, ...extra});
+  const rec = {npc, L, lane, dir, speed, vmax: speed, s: Math.random() * L.len, pause: 0, next: 8 + Math.random() * 20, ...extra};
+  people.push(rec);
+  return rec;
+}
+// The cast of 30 first (a child walks beside its parent), then anyone at random.
+function populateCast(n) {
+  const made = [];
+  for (let i = 0; i < Math.min(n, MEDFORD_CAST.length); i++) {
+    const c = MEDFORD_CAST[i], npc = createCastMember(i);
+    let rec;
+    if (c.with !== undefined && made[c.with]) {
+      const parent = made[c.with];
+      parent.vmax = parent.speed = Math.min(parent.vmax, 3.9);
+      parent.stopsOk = false;
+      rec = spawn(c.kind, parent.lane + (parent.lane > 20 ? -2.4 : 2.4), parent.dir, parent.vmax, {follow: parent}, npc);
+    } else if (c.kind === "stand") {
+      streetScene.add(npc.object);
+      const L = loop(WALK_IN[0] + 2.2);
+      rec = {npc, L, lane: WALK_IN[0] + 2.2, dir: 0, speed: 0, vmax: 0, s: (i * 97) % L.len, stand: true};
+      people.push(rec);
+    } else {
+      const dir = i % 2 ? 1 : -1, out = i % 3 === 0;
+      const lane = c.kind === "bike" ? (dir > 0 ? ROAD[1] - 4 : ROAD[0] + 4)
+        : c.kind === "run" ? R(WALK_OUT[0] + 3, WALK_OUT[1] - 2)
+        : out ? R(WALK_OUT[0] + 3, WALK_OUT[1] - 2.5) : R(WALK_IN[0] + 3, WALK_IN[1] - 3);
+      rec = spawn(c.kind, lane, dir, npcSpeed(npc), {stops: c.kind === "bike" && i === 26}, npc);
+    }
+    made[i] = rec;
+  }
+  return Math.max(0, n - MEDFORD_CAST.length);
 }
 const R = (a, b) => a + Math.random() * (b - a);
 function populate(n) {
   for (const p of people) p.npc.dispose();
   people.length = 0;
+  n = populateCast(n);
   const walkers = Math.round(n * 0.55), runners = Math.round(n * 0.15), riders = Math.round(n * 0.2), standers = n - walkers - runners - riders;
   for (let i = 0; i < walkers; i++) {
     const out = Math.random() < 0.5;
-    spawn("walk", out ? R(WALK_OUT[0] + 2.5, WALK_OUT[1] - 1.5) : R(WALK_IN[0] + 2, WALK_IN[1] - 3), Math.random() < 0.5 ? 1 : -1, R(...NPC_SPEED.walk));
+    const rec = spawn("walk", out ? R(WALK_OUT[0] + 2.5, WALK_OUT[1] - 1.5) : R(WALK_IN[0] + 2, WALK_IN[1] - 3), Math.random() < 0.5 ? 1 : -1, 4);
+    rec.vmax = rec.speed = npcSpeed(rec.npc);
   }
   for (let i = 0; i < runners; i++) spawn("run", R(WALK_OUT[0] + 3, WALK_OUT[1] - 2), Math.random() < 0.5 ? 1 : -1, R(...NPC_SPEED.run));
   for (let i = 0; i < riders; i++) {
@@ -186,10 +217,13 @@ function populate(n) {
 function stepStreet(dt) {
   for (const p of people) {
     let speed = p.vmax;
-    if (!p.stand) {
+    if (p.follow) {
+      p.s = p.follow.s - p.follow.dir * 1.2;
+      p.speed = p.follow.speed;
+    } else if (!p.stand) {
       // Now and then a walker stops to look about, and one rider waits at a stop line.
       p.next -= dt;
-      if (p.next <= 0 && p.pause <= 0 && (p.npc.kind === "walk" || p.stops)) {
+      if (p.next <= 0 && p.pause <= 0 && ((p.npc.kind === "walk" && p.stopsOk !== false) || p.stops)) {
         p.pause = p.npc.kind === "walk" ? R(2, 5) : 4;
         p.next = R(15, 40);
       }
@@ -209,6 +243,7 @@ function stepStreet(dt) {
       opts.steer = p.dir * Math.atan(3.6 * k) * 0.8;
       opts.lean = -p.dir * Math.atan((p.speed * p.speed * k) / 32.2);
     }
+    if (p.follow) heading = Math.atan2(dx * p.dir, dy * p.dir);
     p.npc.place(x, y, heading, p.lane < ROAD[0] || p.lane > ROAD[1] ? KERB : 0).update(dt * state.slow, opts);
   }
 }
@@ -237,18 +272,43 @@ const stageSet = stage();
 let solo = null;
 function newSolo() {
   if (solo) solo.dispose();
-  solo = createNPC(state.gait === "bike" ? "bike" : state.gait === "run" ? "run" : state.gait === "stand" ? "stand" : "walk", 1000 + state.soloSeed);
+  const kind = state.gait;
+  // Next person steps through the cast members of this kind, then strangers.
+  const ofKind = MEDFORD_CAST.map((c, i) => [c, i]).filter(([c]) => c.kind === kind);
+  solo = state.soloSeed < ofKind.length ? createCastMember(ofKind[state.soloSeed][1]) : createNPC(kind, 1000 + state.soloSeed);
+  $("who").textContent = solo.label || "Someone at random (" + solo.me.age + ")";
   stageSet.scene.add(solo.object);
 }
 
+// ---- The lineup: all 30 of the cast, each moving in place at their own pace. ----
+const lineup = (() => {
+  const {scene} = stage(), cast = [], labels = $("labels");
+  MEDFORD_CAST.forEach((c, i) => {
+    const npc = createCastMember(i), col = i % 6, row = Math.floor(i / 6);
+    scene.add(npc.object);
+    const el = document.createElement("div");
+    el.className = "tag";
+    el.textContent = c.label;
+    labels.appendChild(el);
+    cast.push({npc, x: (col - 2.5) * 7.5, z: (row - 2) * 9, speed: npcSpeed(npc, () => 0.5), el});
+  });
+  return {scene, cast};
+})();
+const _p = new THREE.Vector3();
+
 // ---- UI and loop. ----
 const state = {mode: "street", gait: "walk", speed: 4.5, look: true, slow: 1, soloSeed: 0};
-const defaults = {stand: 0, walk: 4.5, run: 9.5, bike: 15};
+const defaults = {stand: 0, walk: 4.5, run: 9.5, bike: 15, wheelchair: 3.6};
 function setMode(mode) {
   state.mode = mode;
   document.body.dataset.mode = mode;
   for (const b of document.querySelectorAll("[data-mode-btn]")) b.classList.toggle("on", b.dataset.modeBtn === mode);
-  if (mode === "street") {
+  $("labels").style.display = mode === "lineup" ? "block" : "none";
+  if (mode === "lineup") {
+    camera.position.set(0, 26, 52);
+    controls.target.set(0, 2, 2);
+    controls.maxDistance = 150;
+  } else if (mode === "street") {
     camera.position.set(-BLOCK.hw - 80, 34, BLOCK.hh + 70);
     controls.target.set(-BLOCK.hw + 10, 3, BLOCK.hh - 10);
     controls.maxDistance = 600;
@@ -262,8 +322,9 @@ function setMode(mode) {
 }
 function setGait(g) {
   state.gait = g;
+  state.soloSeed = 0;
   state.speed = defaults[g];
-  $("speed").max = g === "bike" ? 25 : 14;
+  $("speed").max = g === "bike" ? 25 : g === "wheelchair" ? 6 : 14;
   $("speed").value = state.speed;
   for (const b of document.querySelectorAll("[data-gait]")) b.classList.toggle("on", b.dataset.gait === g);
   newSolo();
@@ -292,7 +353,16 @@ let fpsT = 0, frames = 0;
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   controls.update();
-  if (state.mode === "street") {
+  if (state.mode === "lineup") {
+    const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+    for (const c of lineup.cast) {
+      c.npc.place(c.x, -c.z, Math.PI, 0).update(dt * state.slow, {speed: c.speed, look: state.look ? camera.position : null});
+      _p.set(c.x, c.npc.kind === "wheelchair" ? 5.6 : c.npc.me.H + 0.9, c.z).project(camera);
+      c.el.style.visibility = _p.z < 1 ? "visible" : "hidden";
+      c.el.style.transform = `translate(-50%, -100%) translate(${(_p.x * 0.5 + 0.5) * w}px, ${(-_p.y * 0.5 + 0.5) * h}px)`;
+    }
+    renderer.render(lineup.scene, camera);
+  } else if (state.mode === "street") {
     stepStreet(dt);
     renderer.render(streetScene, camera);
   } else {

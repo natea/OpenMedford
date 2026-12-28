@@ -29,9 +29,20 @@ const frac = x => x - Math.floor(x);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
-export const NPC_KINDS = ["walk", "run", "bike", "stand"];
-// Typical speeds in ft/s, for callers that spawn people: [min, max].
-export const NPC_SPEED = {walk: [3.6, 5.0], run: [8, 11], bike: [12, 19], stand: [0, 0]};
+export const NPC_KINDS = ["walk", "run", "bike", "stand", "wheelchair"];
+// Typical speeds in ft/s, for callers that spawn people: [min, max]. npcSpeed() adjusts for age.
+export const NPC_SPEED = {walk: [3.6, 5.0], run: [8, 11], bike: [12, 19], stand: [0, 0], wheelchair: [3, 4.2]};
+const AGE_SPEED = {
+  walk: {child: [3.6, 4.6], teen: [4, 5.2], adult: [3.8, 5], older: [2.8, 3.8]},
+  run: {teen: [9, 12], adult: [8, 11], older: [6.5, 8.5]},
+  bike: {teen: [12, 17], adult: [12, 19], older: [10, 14]},
+};
+/** A cruising speed in ft/s that suits this person (age, a cane). */
+export function npcSpeed(npc, random = Math.random) {
+  if (npc.kind === "stand") return 0;
+  const r = npc.o.cane ? [2.4, 3.2] : (AGE_SPEED[npc.kind] || {})[npc.me.age] || NPC_SPEED[npc.kind];
+  return r[0] + random() * (r[1] - r[0]);
+}
 
 function rng(seed) {
   let n = 2027;
@@ -66,28 +77,59 @@ const ACCENT = [0xc8402e, 0xe2b33c, 0x2e6f8e, 0x6a8f3a, 0xe8e2d4, 0x7a3d8a, 0xd7
 const FRAMES = [0xc24432, 0x2e6768, 0xe19d36, 0x697d89, 0x456991, 0x2b2b30, 0xe8e6df, 0x6b8f3f, 0x8b2d4f];
 const steel = 0x8a9092, dark = 0x202327, tyre = 0x1c1d21, eye = 0x15161a;
 
-function measure(random, kind) {
-  const H = 5.0 + ((random() + random() + random()) / 3) * 1.45; // 5'0" to 6'5"
-  const s = H / 5.75, w = 0.86 + random() * 0.34, legs = 0.97 + random() * 0.06;
-  const me = {H, s, w, l1: 1.42 * s * legs, l2: 1.38 * s * legs, ankle: 0.26 * s, ua: 1.02 * s, fa: 0.9 * s};
-  me.hipX = 0.27 * s * Math.sqrt(w);
-  me.shX = 0.6 * s * (0.9 + 0.1 * w);
+// Who a person is: age ("child" | "teen" | "adult" | "older") and body ("f" | "m"). Drawn at random
+// unless a preset gives them. The shares are a rough Medford mix: about 1 in 6 under 18 and 1 in 7
+// 65 or over (US Census ACS), half women. Children are drawn only walking or standing.
+function who(random, kind, P) {
+  const body = P.body || (random() < 0.5 ? "f" : "m");
+  let age = P.age;
+  if (!age) {
+    const r = random();
+    age = kind === "run" ? (r < 0.08 ? "teen" : r < 0.9 ? "adult" : "older")
+      : kind === "bike" ? (r < 0.1 ? "teen" : r < 0.93 ? "adult" : "older")
+      : r < 0.08 && kind !== "wheelchair" ? "child" : r < 0.16 ? "teen" : r < 0.84 ? "adult" : "older";
+  }
+  return {age, body};
+}
+
+function measure(random, kind, id) {
+  const {age, body} = id, f = body === "f";
+  const mean = (random() + random() + random()) / 3;
+  let H = f ? 4.95 + mean * 1.15 : 5.3 + mean * 1.2; // about 5'0"-6'1" and 5'4"-6'6"
+  if (age === "child") H = 3.5 + random() * 1.1;
+  else if (age === "teen") H = (f ? 4.9 : 5.0) + mean * 1.1;
+  else if (age === "older") H *= 0.97;
+  if (id.height) H = id.height;
+  const child = age === "child", s = H / 5.75;
+  const w = id.build ?? (child ? 0.9 + random() * 0.15 : 0.86 + random() * 0.34);
+  const legs = (child ? 0.9 : 1) * (0.97 + random() * 0.06);
+  const me = {H, s, w, age, body, l1: 1.42 * s * legs, l2: 1.38 * s * legs, ankle: 0.26 * s, ua: 1.02 * s, fa: 0.9 * s};
+  // A child's head is large for its height.
+  me.hs = s * (child ? 1.32 - 0.25 * (H - 3.5) : age === "teen" ? 1.04 : 1);
+  me.hipX = 0.27 * s * Math.sqrt(w) * (f ? 1.06 : 0.97);
+  me.shX = 0.6 * s * (0.9 + 0.1 * w) * (f ? 0.92 : 1.04);
   me.hipY = me.ankle + me.l1 + me.l2;
-  me.spineY = me.hipY + 0.35 * s;
-  me.chestY = me.hipY + 0.9 * s;
-  me.shY = me.chestY + 0.72 * s;
-  me.neckY = me.chestY + 0.8 * s;
-  me.headY = me.neckY + 0.2 * s;
+  const trunk = child ? (H - me.hipY - 0.85 * me.hs) / (1.82 * s) : 1;
+  me.spineY = me.hipY + 0.35 * s * trunk;
+  me.chestY = me.hipY + 0.9 * s * trunk;
+  me.shY = me.chestY + 0.72 * s * trunk;
+  me.neckY = me.chestY + 0.8 * s * trunk;
+  me.headY = me.neckY + 0.2 * me.hs;
   me.leg = me.l1 + me.l2;
   me.reach = me.fa + 0.15 * s; // elbow to the middle of the hand
   if (kind === "run") me.w = Math.min(me.w, 1.02);
   return me;
 }
 
-function outfit(random, kind) {
-  const o = {skin: pick(random, SKIN), hair: pick(random, HAIR), accent: pick(random, ACCENT)};
-  o.hairStyle = pick(random, ["short", "short", "crop", "long", "long", "bun", "pony", "curly", "bald"]);
-  o.beard = o.hairStyle !== "long" && random() < 0.18;
+const GREY = [0x8c8782, 0xa9a49e, 0xc9c5bf, 0xe3e0da];
+function outfit(random, kind, id, look = {}) {
+  const f = id.body === "f", age = id.age;
+  const o = {skin: pick(random, SKIN), hair: age === "older" && random() < 0.75 ? pick(random, GREY) : pick(random, HAIR), accent: pick(random, ACCENT)};
+  o.hairStyle = f ? pick(random, ["long", "long", "bun", "pony", "curly", "short", "crop"]) : pick(random, ["short", "short", "crop", "crop", "curly", "bald", "long"]);
+  if (age === "older" && !f && random() < 0.35) o.hairStyle = "bald";
+  if (age === "child" && o.hairStyle === "bald") o.hairStyle = "short";
+  o.beard = !f && (age === "adult" || age === "older") && random() < 0.3;
+  o.glasses = age === "older" ? random() < 0.6 : age !== "child" && random() < 0.2;
   o.shoe = pick(random, SHOES);
   o.sole = random() < 0.6 ? 0xe9e7e0 : 0x3a3532;
   if (kind === "run") {
@@ -102,19 +144,24 @@ function outfit(random, kind) {
     o.coat = false;
     o.dress = false;
   } else {
-    o.coat = random() < (kind === "bike" ? 0.15 : 0.45);
+    o.coat = random() < (kind === "bike" ? 0.15 : age === "older" ? 0.65 : 0.45);
     o.top = o.coat ? pick(random, COATS) : pick(random, random() < 0.6 ? COATS : TOPS);
-    o.dress = !o.coat && kind !== "bike" && random() < 0.12;
+    o.dress = f && !o.coat && kind === "walk" || kind === "stand" ? f && !o.coat && random() < 0.25 : false;
     o.sleeves = random() < 0.88 ? "long" : "short";
     o.legs = o.dress ? "tights" : random() < 0.06 ? "shorts" : "trousers";
     o.bottom = o.dress ? pick(random, [0x1d1d22, 0x3a2e2a, o.skin]) : pick(random, TROUSERS);
     if (o.dress) o.dressColor = pick(random, [...TOPS, ...COATS]);
     o.hat = kind === "bike" ? (random() < 0.78 ? "helmet" : "beanie") : pick(random, ["none", "none", "none", "beanie", "cap"]);
-    o.pack = kind === "bike" ? (random() < 0.45 ? "backpack" : "none") : pick(random, ["none", "none", "backpack", "bag"]);
+    o.pack = kind === "bike" ? (random() < 0.45 ? "backpack" : "none") : pick(random, age === "child" || age === "teen" ? ["backpack", "backpack", "none"] : ["none", "none", "backpack", "bag"]);
     o.scarf = kind !== "bike" && random() < 0.25;
-    o.phone = (kind === "stand" && random() < 0.55) || (kind === "walk" && random() < 0.1);
+    o.hood = !o.coat && !o.dress && (age === "teen" || age === "adult") && random() < 0.15;
+    o.phone = age !== "child" && ((kind === "stand" && random() < 0.5) || (kind === "walk" && random() < 0.08));
+    o.cane = kind === "walk" && age === "older" && random() < 0.35;
   }
   o.helmet = pick(random, [0xe8e6df, 0x2b2b30, 0xc24432, 0x2fa6d9, 0xf2c14e, 0x6b8f3f]);
+  Object.assign(o, look);
+  if (o.headwear === "hijab" || o.headwear === "wrap") o.hat = look.hat || "none";
+  if (o.cane) o.phone = false;
   return o;
 }
 
@@ -230,22 +277,30 @@ function buildPerson(m, me, o, kind) {
     box(m, V(0.07 * s, shY - 0.22 * s, 0.33 * s), 0.13 * s, 0.42 * s, 0.05 * s, o.accent, B.chest, new THREE.Euler(-0.12, 0, 0.05));
   }
 
-  // Neck and head.
-  seg(m, V(0, shY + 0.02 * s, 0), V(0, me.headY + 0.12 * s, 0.01), 0.15 * s, 0.135 * s, o.skin, B.neck, 8);
-  const hc = V(0, me.headY + 0.31 * s, 0.02 * s), H = B.head;
-  ball(m, hc, 0.265 * s, 0.33 * s, 0.3 * s, o.skin, H, {w: 12, h: 9});
-  ball(m, hc.clone().add(V(0, -0.15 * s, 0.06 * s)), 0.2 * s, 0.17 * s, 0.21 * s, o.skin, H);
-  ball(m, hc.clone().add(V(0, -0.02 * s, 0.3 * s)), 0.045 * s, 0.08 * s, 0.07 * s, darker(o.skin, 0.93), H, {w: 6, h: 5});
+  // Neck and head (hs: the head's own scale, larger for a child).
+  const hs = me.hs;
+  seg(m, V(0, shY + 0.02 * s, 0), V(0, me.headY + 0.12 * hs, 0.01), 0.15 * s, 0.135 * s, o.skin, B.neck, 8);
+  const hc = V(0, me.headY + 0.31 * hs, 0.02 * hs), H = B.head;
+  ball(m, hc, 0.265 * hs, 0.33 * hs, 0.3 * hs, o.skin, H, {w: 12, h: 9});
+  ball(m, hc.clone().add(V(0, -0.15 * hs, 0.06 * hs)), 0.2 * hs, 0.17 * hs, 0.21 * hs, o.skin, H);
+  ball(m, hc.clone().add(V(0, -0.02 * hs, 0.3 * hs)), 0.045 * hs, 0.08 * hs, 0.07 * hs, darker(o.skin, 0.93), H, {w: 6, h: 5});
   for (const x of [-1, 1]) {
-    ball(m, hc.clone().add(V(x * 0.1 * s, 0.05 * s, 0.265 * s)), 0.04 * s, 0.045 * s, 0.03 * s, eye, H, {w: 6, h: 4});
-    box(m, hc.clone().add(V(x * 0.1 * s, 0.125 * s, 0.27 * s)), 0.11 * s, 0.025 * s, 0.03 * s, darker(o.hair, 0.9), H);
-    ball(m, hc.clone().add(V(x * 0.262 * s, 0, -0.01 * s)), 0.05 * s, 0.09 * s, 0.065 * s, o.skin, H, {w: 6, h: 5});
+    ball(m, hc.clone().add(V(x * 0.1 * hs, 0.05 * hs, 0.265 * hs)), 0.04 * hs, 0.045 * hs, 0.03 * hs, eye, H, {w: 6, h: 4});
+    box(m, hc.clone().add(V(x * 0.1 * hs, 0.125 * hs, 0.27 * hs)), 0.11 * hs, 0.025 * hs, 0.03 * hs, darker(o.hair, 0.9), H);
+    ball(m, hc.clone().add(V(x * 0.262 * hs, 0, -0.01 * hs)), 0.05 * hs, 0.09 * hs, 0.065 * hs, o.skin, H, {w: 6, h: 5});
   }
-  box(m, hc.clone().add(V(0, -0.18 * s, 0.275 * s)), 0.1 * s, 0.018 * s, 0.02 * s, mix(o.skin, 0x8a3e38, 0.45), H);
+  box(m, hc.clone().add(V(0, -0.18 * hs, 0.275 * hs)), 0.1 * hs, 0.018 * hs, 0.02 * hs, mix(o.skin, 0x8a3e38, 0.45), H);
   hair(m, me, o, hc);
-  if (o.beard) ball(m, hc.clone().add(V(0, -0.15 * s, 0.07 * s)), 0.215 * s, 0.19 * s, 0.225 * s, o.hair, H,
+  if (o.beard) ball(m, hc.clone().add(V(0, -0.15 * hs, 0.07 * hs)), 0.215 * hs, 0.19 * hs, 0.225 * hs, o.hair, H,
     {w: 10, h: 6, theta: Math.PI * 0.55, tilt: Math.PI * 0.62});
+  if (o.glasses) {
+    const frame = o.glassesColor ?? pick(rng(o.hair + 7), [0x1d1d20, 0x6b4a33, 0x8a8f94, 0x7a2e3a]);
+    for (const x of [-1, 1]) ring(m, hc.clone().add(V(x * 0.1 * hs, 0.05 * hs, 0.31 * hs)), 0.07 * hs, 0.012 * hs, frame, H, null, TAU, 4, 14);
+    box(m, hc.clone().add(V(0, 0.06 * hs, 0.315 * hs)), 0.07 * hs, 0.015 * hs, 0.015 * hs, frame, H);
+    for (const x of [-1, 1]) box(m, hc.clone().add(V(x * 0.17 * hs, 0.06 * hs, 0.17 * hs)), 0.015 * hs, 0.015 * hs, 0.28 * hs, frame, H);
+  }
   hat(m, me, o, hc);
+  headwear(m, me, o, hc);
 
   // Arms: the sleeve to the wrist, or skin below the elbow.
   for (const side of SIDES) {
@@ -286,6 +341,21 @@ function buildPerson(m, me, o, kind) {
     box(m, V(side * me.hipX, 0.03 * s, 0.15 * s), 0.29 * s, 0.06 * s, 0.8 * s, o.sole, F);
   }
 
+  if (o.hood) ball(m, V(0, me.shY + 0.08 * s, -0.24 * s), 0.3 * s * w, 0.17 * s, 0.17 * s, top, B.chest, {w: 10, h: 6});
+  if (o.vest) {
+    const vz = sz * 1.05;
+    lathe(m, [[0.46, hipY + 0.12 * s], [0.43, hipY + 0.42 * s], [0.47, hipY + 0.8 * s], [0.52, hipY + 1.12 * s], [0.57, me.shY - 0.1 * s],
+      [0.5, me.shY + 0.03 * s]], o.vest, torso, sx * 1.05, vz, 14);
+    for (const y of [hipY + 0.35 * s, hipY + 0.75 * s])
+      ring(m, V(0, y, 0), 0.47, 0.025, 0xd5d9dc, torso, new THREE.Euler(Math.PI / 2, 0, 0), TAU, 3, 20, sx * 1.1, vz * 1.04);
+  }
+  if (o.cane) {
+    // In the hand on the person's left (+X); it swings with the arm.
+    const hand = V(me.shX, me.shY - me.ua - me.fa - 0.16 * s, 0.03 * s);
+    seg(m, hand.clone().add(V(0, 0.05 * s, 0)), V(me.shX + 0.04 * s, 0.02, 0.32 * s), 0.035 * s, 0.03 * s, o.caneColor ?? 0x4a3527, B.foreL, 6);
+    seg(m, hand.clone().add(V(0, 0.07 * s, -0.12 * s)), hand.clone().add(V(0, 0.07 * s, 0.14 * s)), 0.04 * s, 0.04 * s, o.caneColor ?? 0x4a3527, B.foreL, 6);
+  }
+
   // Bags.
   if (o.pack === "backpack") {
     const color = pick(rng(o.top), [dark, 0x3a4a5c, 0x5b4636, o.accent, 0x2f4f3f]);
@@ -304,10 +374,11 @@ function buildPerson(m, me, o, kind) {
 }
 
 function hair(m, me, o, hc) {
-  const s = me.s, H = B.head, c = o.hair;
-  if (o.hairStyle === "bald") return;
+  const s = me.hs, H = B.head, c = o.hair;
+  if (o.hairStyle === "bald" || o.headwear === "hijab") return;
   const cap = (scale, theta, tilt, lift = 0.02) =>
     ball(m, hc.clone().add(V(0, lift * s, -0.02 * s)), 0.282 * s * scale, 0.35 * s * scale, 0.32 * s * scale, c, H, {w: 12, h: 7, theta, tilt});
+  if (o.headwear === "wrap") return cap(1.03, Math.PI * 0.48, -0.42);
   if (o.hairStyle === "crop") cap(1.03, Math.PI * 0.48, -0.42);
   else cap(1.07, Math.PI * 0.52, -0.5);
   if (o.hairStyle === "long") {
@@ -323,7 +394,7 @@ function hair(m, me, o, hc) {
 }
 
 function hat(m, me, o, hc) {
-  const s = me.s, H = B.head;
+  const s = me.hs, H = B.head;
   if (o.hat === "beanie") {
     ball(m, hc.clone().add(V(0, 0.06 * s, -0.02 * s)), 0.305 * s, 0.37 * s, 0.335 * s, o.accent, H, {w: 12, h: 6, theta: Math.PI * 0.44, tilt: -0.28});
     ball(m, hc.clone().add(V(0, 0.42 * s, -0.08 * s)), 0.08 * s, 0.08 * s, 0.08 * s, mix(o.accent, 0xffffff, 0.4), H, {w: 6, h: 5});
@@ -339,6 +410,20 @@ function hat(m, me, o, hc) {
     for (const x of [-0.12, 0, 0.12]) box(m, hc.clone().add(V(x * s, 0.4 * s, -0.04 * s)), 0.05 * s, 0.05 * s, 0.42 * s, dark, H);
     box(m, hc.clone().add(V(0, 0.2 * s, -0.42 * s)), 0.18 * s, 0.05 * s, 0.03 * s, 0xc8302a, H);
     for (const x of [-1, 1]) seg(m, hc.clone().add(V(x * 0.26 * s, 0.05 * s, 0)), hc.clone().add(V(x * 0.15 * s, -0.25 * s, 0.07 * s)), 0.015 * s, 0.015 * s, dark, H, 4);
+  }
+}
+
+// A hijab covers the hair, ears and neck and leaves the face open; a headwrap is a tall wrapped cloth.
+function headwear(m, me, o, hc) {
+  const s = me.hs, H = B.head, c = o.headwearColor ?? o.accent;
+  if (o.headwear === "hijab") {
+    ball(m, hc.clone().add(V(0, 0.0, -0.02 * s)), 0.31 * s, 0.38 * s, 0.35 * s, c, H, {w: 16, h: 10, theta: Math.PI * 0.7, tilt: -1.45});
+    lathe(m, [[0.62, me.shY - 0.12 * me.s], [0.52, me.shY + 0.02 * me.s], [0.3, me.shY + 0.14 * me.s], [0.2, me.headY + 0.05 * s]], c, B.chest,
+      me.s * me.w, me.s * 0.68, 14);
+  } else if (o.headwear === "wrap") {
+    ball(m, hc.clone().add(V(0, 0.1 * s, -0.05 * s)), 0.31 * s, 0.38 * s, 0.35 * s, c, H, {w: 12, h: 7, theta: Math.PI * 0.5, tilt: -0.45});
+    ball(m, hc.clone().add(V(0, 0.38 * s, -0.1 * s)), 0.27 * s, 0.28 * s, 0.3 * s, c, H, {w: 10, h: 7, tilt: -0.35});
+    ball(m, hc.clone().add(V(0, 0.36 * s, 0.17 * s)), 0.11 * s, 0.09 * s, 0.09 * s, darker(c, 0.85), H, {w: 8, h: 5});
   }
 }
 
@@ -444,6 +529,56 @@ function buildBike(m, me, o, random, fit, style) {
   box(m, bb.clone().add(V(-pedalX - 0.06, crank, 0)), 0.3, 0.06, 0.24, dark, B.pedalL);
 }
 
+// How a person moves, by age and body: stride, step height, heel-to-toe roll, stance width, knee
+// bend, stoop, arm swing and hip motion, as multipliers or offsets on the adult gait.
+function gaitStyle(me, o) {
+  const g = {stride: 1, lift: 1, heel: 1, width: 1, bend: 0, stoop: 0, arm: 1, sway: 1, hip: 1};
+  if (me.age === "older") Object.assign(g, {stride: 0.78, lift: 0.62, heel: 0.55, width: 1.22, bend: 0.045, stoop: 0.13, arm: 0.5});
+  if (me.age === "child") Object.assign(g, {stride: 0.97, lift: 1.3, arm: 1.25, sway: 1.2});
+  if (me.age === "teen") Object.assign(g, {arm: 1.1});
+  if (me.body === "f") Object.assign(g, {sway: g.sway * 1.15, hip: 1.4});
+  if (o.cane) Object.assign(g, {stride: g.stride * 0.9, stoop: g.stoop + 0.04});
+  if (o.walkStyle) Object.assign(g, o.walkStyle);
+  return g;
+}
+
+// A manual wheelchair: two large push wheels on one bone, two front casters on another.
+const CHAIR = {R: 1.0, axle: V(0, 1.0, -0.15), track: 0.95, seat: 1.6, caster: V(0, 0.25, 1.2), rim: 0.9};
+function chairFit(me) {
+  const s = me.s;
+  return {
+    hips: V(0, CHAIR.seat + 0.27 * s, -0.08),
+    foot: V(0, 0.33 + me.ankle, 1.28),
+    bones: {wheelR: CHAIR.axle.clone(), fork: V(0, 0.62, 1.12), wheelF: CHAIR.caster.clone()},
+  };
+}
+function buildChair(m, random, o) {
+  const frame = o.chairColor ?? pick(random, [0x2b2f36, 0x2e5f9a, 0xa8322a, 0x6b6f75, 0x3d6b4a]);
+  const {R, axle, track, seat, caster, rim} = CHAIR, F = B.base, W = B.wheelR, C = B.wheelF;
+  for (const x of [-1, 1]) {
+    const c = axle.clone().add(V(x * track, 0, 0)), rot = new THREE.Euler(0, Math.PI / 2, 0);
+    ring(m, c, R - 0.06, 0.06, tyre, W, rot, TAU, 6, 28);
+    ring(m, c, R - 0.13, 0.03, steel, W, rot, TAU, 4, 28);
+    ring(m, c.clone().add(V(x * 0.09, 0, 0)), rim, 0.025, 0xc9cdd0, W, rot, TAU, 4, 28);
+    for (let i = 0; i < 9; i++) box(m, c, 0.015, 2 * (R - 0.14), 0.015, 0xb9bec0, W, new THREE.Euler((i * Math.PI) / 9, 0, 0));
+    seg(m, c.clone().add(V(-x * 0.1, 0, 0)), c.clone().add(V(x * 0.12, 0, 0)), 0.06, 0.06, steel, W, 8);
+    const cc = caster.clone().add(V(x * 0.62, 0, 0));
+    ring(m, cc, 0.2, 0.05, tyre, C, rot, TAU, 5, 16);
+    seg(m, cc.clone().add(V(-0.05, 0, 0)), cc.clone().add(V(0.05, 0, 0)), 0.05, 0.05, steel, C, 6);
+    // Frame: side rail, caster post, back post with handle, footrest hanger.
+    seg(m, V(x * 0.66, seat - 0.08, -0.62), V(x * 0.66, seat - 0.08, 0.75), 0.04, 0.04, frame, F, 6);
+    seg(m, V(x * 0.66, seat - 0.08, 0.7), V(x * 0.62, 0.55, 1.12), 0.04, 0.04, frame, F, 6);
+    seg(m, V(x * 0.62, 0.55, 1.12), cc.clone().add(V(0, 0.05, -0.02)), 0.03, 0.03, steel, F, 5);
+    seg(m, V(x * 0.66, axle.y, -0.2), V(x * 0.66, seat + 1.25, -0.75), 0.04, 0.04, frame, F, 6);
+    seg(m, V(x * 0.66, seat + 1.25, -0.75), V(x * 0.66, seat + 1.27, -1.0), 0.05, 0.05, dark, F, 6);
+    seg(m, V(x * 0.66, seat - 0.1, 0.72), V(x * 0.45, 0.4, 1.3), 0.035, 0.035, frame, F, 6);
+    box(m, V(x * 0.7, seat + 0.35, -0.05), 0.04, 0.55, 1.0, darker(frame, 0.8), F);
+  }
+  box(m, V(0, seat - 0.04, 0.02), 1.3, 0.09, 1.35, 0x26282c, F);
+  box(m, V(0, seat + 0.62, -0.73), 1.28, 1.05, 0.08, 0x26282c, F, new THREE.Euler(-0.12, 0, 0));
+  box(m, V(0, 0.36, 1.38), 1.05, 0.05, 0.42, frame, F);
+}
+
 // Rest positions (authoring space, standing) of every bone; locals are differences from the parent.
 function skeleton(me, bike) {
   const spec = [
@@ -464,7 +599,11 @@ function skeleton(me, bike) {
     ["shinR", B.thighR, V(-me.hipX, me.hipY - me.l1, 0)],
     ["footR", B.shinR, V(-me.hipX, me.ankle, 0)],
   ];
-  if (bike) {
+  if (bike && bike.bones) {
+    const b = bike.bones;
+    spec.push(["wheelR", B.base, b.wheelR], ["fork", B.base, b.fork], ["wheelF", B.fork, b.wheelF], ["crank", B.base, b.fork.clone()],
+      ["pedalL", B.crank, b.fork.clone()], ["pedalR", B.crank, b.fork.clone()]);
+  } else if (bike) {
     const {R, hub, bb, crank, pedalX} = BIKE;
     spec.push(["wheelR", B.base, V(0, R, -hub)], ["fork", B.base, bike.fork.clone()], ["wheelF", B.fork, V(0, R, hub)],
       ["crank", B.base, bb.clone()], ["pedalL", B.crank, bb.clone().add(V(-pedalX - 0.06, crank, 0))],
@@ -530,13 +669,21 @@ class StreetPerson {
     this.kind = kind;
     this.id = id;
     this.random = random;
-    this.me = measure(random, kind);
-    this.o = outfit(random, kind);
-    this.style = opts.style || (random() < 0.7 ? "city" : "road");
+    this.n = random() * 100; // a number of its own, for idle motions
+    const P = opts.preset || {};
+    this.preset = P;
+    this.label = P.label || null;
+    const id0 = who(random, kind, P);
+    this.me = measure(random, kind, {...id0, height: P.height, build: P.build});
+    this.o = outfit(random, kind, id0, P.look);
+    this.g = gaitStyle(this.me, this.o);
+    this.style = opts.style || P.style || (random() < 0.7 ? "city" : "road");
     if (kind === "bike") this.fit = bikeFit(this.me, this.style);
+    if (kind === "wheelchair") this.fit = chairFit(this.me);
     const m = new Mesher();
     buildPerson(m, this.me, this.o, kind);
     if (kind === "bike") buildBike(m, this.me, this.o, random, this.fit, this.style);
+    if (kind === "wheelchair") buildChair(m, random, this.o);
     const geometry = m.finish();
     const bones = skeleton(this.me, this.fit);
     this.bones = bones;
@@ -592,6 +739,7 @@ class StreetPerson {
     const speed = Math.max(0, opts.speed ?? 0);
     dt = clamp(dt, 0, 0.1);
     if (this.kind === "bike") this.ride(dt, speed, opts);
+    else if (this.kind === "wheelchair") this.roll(dt, speed);
     else this.walk(dt, speed);
     this.head(dt, opts.look ?? null);
     return this;
@@ -603,10 +751,11 @@ class StreetPerson {
     this.r += (want - this.r) * damp(3, dt);
     this.m += (smooth(0.05, 1.3, speed) - this.m) * damp(6, dt);
     const r = this.r, m = this.m, v = Math.max(speed, 0.8);
-    const cycle = me.leg * lerp(clamp(1.25 + 0.13 * v, 1.55, 2.2), clamp(1.15 + 0.15 * v, 1.9, 3.3), r);
+    const g = this.g;
+    const cycle = me.leg * g.stride * lerp(clamp(1.25 + 0.13 * v, 1.55, 2.2), clamp(1.15 + 0.15 * v, 1.9, 3.3), r);
     this.phase = frac(this.phase + (speed * dt) / cycle);
     const beta = lerp(0.6, 0.37, r), S = beta * cycle * m, ph = this.phase;
-    const lift = lerp(0.3, 1.05, r) * s;
+    const lift = lerp(0.3, 1.05, r) * s * g.lift;
     const fwd = side => Math.cos(TAU * (ph + LIMB[side].off)); // 1 when that leg is fully forward
 
     // Feet first: where each ankle is, how it is pitched, and whether it bears weight.
@@ -614,29 +763,29 @@ class StreetPerson {
     for (const side of SIDES) {
       const t = frac(ph + LIMB[side].off);
       let z, y, pitch, c;
-      const heelEnd = 0.13 * s * (1 - 0.5 * r) * m;
+      const heelEnd = 0.13 * s * (1 - 0.5 * r) * m * g.heel;
       if (t < beta) {
         const u = t / beta, hr = smooth(0.72, 1, u);
         z = S / 2 - S * u;
         y = heelEnd * hr;
-        pitch = m * (-0.45 * hr * (1 - 0.3 * r) + 0.22 * (1 - r) * (1 - smooth(0, 0.16, u)));
+        pitch = m * g.heel * (-0.45 * hr * (1 - 0.3 * r) + 0.22 * (1 - r) * (1 - smooth(0, 0.16, u)));
         c = Math.min(1, u / 0.12, (1 - u) / 0.12);
       } else {
         const u = (t - beta) / (1 - beta);
         y = lift * m * Math.sin(Math.PI * Math.pow(u, 1 / (1 + 0.8 * r))) + heelEnd * (1 - smooth(0, 0.3, u));
         const e = Math.pow(u, 1 + 0.6 * r), ez = e * e * (3 - 2 * e);
         z = -S / 2 + S * ez;
-        pitch = m * lerp(-0.45 * (1 - 0.3 * r), 0.22 * (1 - r), smooth(0.1, 1, u));
+        pitch = m * g.heel * lerp(-0.45 * (1 - 0.3 * r), 0.22 * (1 - r), smooth(0.1, 1, u));
         c = 0;
       }
       const idle = 1 - m;
       z += (side < 0 ? 0.1 : -0.07) * s * idle;
-      const x = side * lerp(me.hipX * 1.08, me.hipX * lerp(0.82, 0.5, r), m);
+      const x = side * lerp(me.hipX * 1.08, me.hipX * lerp(0.82, 0.5, r), m) * g.width;
       feet[side] = {x, y: me.ankle + y, z, pitch, c, u: t < beta ? t / beta : 0};
     }
 
     // Hips: as high as the planted feet allow (the bob of a walk), lower and bouncing on a run.
-    const top = me.hipY - s * (0.015 + 0.06 * r) * m + r * m * 0.1 * s;
+    const top = me.hipY - s * (0.015 + 0.06 * r + g.bend) * m - g.bend * 0.5 * s * (1 - m) + r * m * 0.1 * s;
     let hy = top;
     for (const side of SIDES) {
       const f = feet[side];
@@ -645,17 +794,17 @@ class StreetPerson {
       const req = f.y + Math.sqrt(Math.max(0, reach * reach - f.z * f.z - dx * dx)) - r * 0.09 * s * Math.sin(Math.PI * f.u);
       hy = Math.min(hy, lerp(top, Math.min(top, req), f.c));
     }
-    const breath = Math.sin(performanceTime() * 1.6 + this.id) * 0.006 * s * (1 - m);
-    const sway = -0.035 * s * m * (1 - 0.6 * r) * Math.cos(TAU * (ph - beta / 2));
-    const shift = (1 - m) * 0.03 * s * Math.sin(performanceTime() * 0.35 + this.id * 1.7); // weight shift standing
+    const breath = Math.sin(performanceTime() * 1.6 + this.n) * 0.006 * s * (1 - m);
+    const sway = -0.035 * s * m * (1 - 0.6 * r) * g.sway * Math.cos(TAU * (ph - beta / 2));
+    const shift = (1 - m) * 0.03 * s * Math.sin(performanceTime() * 0.35 + this.n * 1.7); // weight shift standing
     bn[B.hips].position.set(sway + shift, hy + breath, 0);
-    const roll = -lerp(0.05, 0.035, r) * m * Math.cos(TAU * (ph - beta / 2)) - shift * 0.4;
+    const roll = -lerp(0.05, 0.035, r) * g.hip * m * Math.cos(TAU * (ph - beta / 2)) - shift * 0.4;
     const pelvisYaw = lerp(0.07, 0.11, r) * m * fwd(-1);
     T.qH.setFromEuler(T.e.set(0.05 * r * m, pelvisYaw, roll, "YXZ"));
     bn[B.hips].quaternion.copy(T.qH);
 
     // Torso: lean, counter-twist of the shoulders, a level gaze.
-    const lean = lerp(0.04, 0.2, r) * m + (o.phone ? 0.06 : 0) + 0.015;
+    const lean = lerp(0.04, 0.2, r) * m + (o.phone ? 0.06 : 0) + 0.015 + g.stoop;
     const chestYaw = -lerp(0.08, 0.17, r) * m * fwd(-1);
     bn[B.spine].quaternion.setFromEuler(T.e.set(lean * 0.55 - 0.05 * r * m, -pelvisYaw * 0.4, -roll * 0.5, "YXZ"));
     bn[B.chest].quaternion.setFromEuler(T.e.set(lean * 0.45 + 0.03 * r * m * Math.sin(2 * TAU * ph), chestYaw - pelvisYaw * 0.6, -roll * 0.3, "YXZ"));
@@ -682,7 +831,8 @@ class StreetPerson {
         bn[L.fore].quaternion.setFromEuler(T.e.set(-1.75, side * -0.35, 0, "YXZ"));
         continue;
       }
-      const swing = lerp(0.3, 0.5, r) * m * fwd(-side) + lerp(0.04, -0.05, r) * m;
+      const caneArm = o.cane && side > 0;
+      const swing = lerp(0.3, 0.5, r) * m * fwd(-side) * (caneArm ? 0.55 : g.arm) + lerp(0.04, -0.05, r) * m + (caneArm ? 0.08 : 0);
       const abd = side * (lerp(0.1, 0.05, r) + 0.04 * (me.w - 1) + 0.03 * (1 - m));
       bn[L.arm].quaternion.setFromEuler(T.e.set(-(swing + chestPitch * 0.85), side * 0.06 * r, abd, "XYZ"));
       const elbow = lerp(0.18, 1.35, r) * (0.5 + 0.5 * m) + lerp(0.22, 0.35, r) * m * Math.max(0, fwd(-side)) + 0.08;
@@ -753,6 +903,49 @@ class StreetPerson {
     }
   }
 
+  // Wheelchair: push strokes on the hand rims, the torso rocking into each stroke, then coasting.
+  roll(dt, speed) {
+    const me = this.me, s = me.s, bn = this.bones, fit = this.fit, {R, axle, track, rim} = CHAIR;
+    this.dist += speed * dt;
+    bn[B.wheelR].rotation.x = this.dist / R;
+    bn[B.wheelF].rotation.x = this.dist / 0.25;
+    this.stop += ((speed < 0.25 ? 1 : 0) - this.stop) * damp(2.5, dt);
+    const stop = this.stop;
+    this.push = (this.push || 0) + dt * (0.5 + 0.12 * speed) * (1 - stop);
+    const u = frac(this.push), contact = u < 0.42, k = contact ? u / 0.42 : (u - 0.42) / 0.58;
+    const a0 = -0.75, a1 = 0.85;
+    let phi = contact ? lerp(a0, a1, smooth(0, 1, k)) : lerp(a1, a0, smooth(0, 1, k));
+    let out = contact ? 0 : 0.1 * Math.sin(Math.PI * k), rr = rim + (contact ? 0 : 0.12 * Math.sin(Math.PI * k));
+    phi = lerp(phi, 0.15, stop);
+    out *= 1 - stop;
+    const effort = contact ? Math.sin(Math.PI * k) * (1 - stop) : 0;
+    bn[B.hips].position.copy(fit.hips);
+    T.qH.setFromEuler(T.e.set(-0.06, 0, 0, "YXZ"));
+    bn[B.hips].quaternion.copy(T.qH);
+    const lean = 0.08 + 0.22 * effort;
+    bn[B.spine].quaternion.setFromEuler(T.e.set(lean * 0.55, 0, 0, "YXZ"));
+    bn[B.chest].quaternion.setFromEuler(T.e.set(lean * 0.45, 0, 0, "YXZ"));
+    this.torsoPitch = lean - 0.06;
+    this.chestYaw = 0;
+    for (const side of SIDES) {
+      const L = LIMB[side];
+      const hip = T.hip.set(side * me.hipX, 0, 0).applyQuaternion(T.qH).add(bn[B.hips].position);
+      const target = V(side * me.hipX * 0.95, fit.foot.y, fit.foot.z);
+      twoBone(bn[L.thigh], bn[L.shin], T.qH, hip, target, me.l1, me.l2, V(0, 1, 0.4), T.qB);
+      bn[L.foot].quaternion.copy(T.qI.copy(T.qB).invert()).multiply(T.qC.setFromAxisAngle(XAXIS, -0.1));
+    }
+    T.qS.copy(T.qH).multiply(bn[B.spine].quaternion);
+    const qChest = T.qS.clone().multiply(bn[B.chest].quaternion);
+    const spineAt = V().copy(bn[B.spine].position).applyQuaternion(T.qH).add(bn[B.hips].position);
+    const chestAt = V().copy(bn[B.chest].position).applyQuaternion(T.qS).add(spineAt);
+    for (const side of SIDES) {
+      const L = LIMB[side];
+      const sh = V().copy(bn[L.arm].position).applyQuaternion(qChest).add(chestAt);
+      const hand = V(side * (track + 0.1 + out), axle.y + rr * Math.cos(phi), axle.z + rr * Math.sin(phi));
+      twoBone(bn[L.arm], bn[L.fore], qChest, sh, hand, me.ua, me.reach, V(side * 0.8, -0.2, -0.6), T.qB);
+    }
+  }
+
   // The head turns to a target in reach and in front, and glances about otherwise.
   head(dt, look) {
     const s = this.me.s, bn = this.bones;
@@ -811,3 +1004,52 @@ export function createNPC(kind, id = 0, opts = {}) {
   return new StreetPerson(kind, id, opts);
 }
 export {StreetPerson};
+
+// A fixed cast of 30 to stand for the range of people out on Medford's streets: ages from school age
+// to retirement, women and men, a range of skin tones and hair, and different errands and styles (a
+// nurse on the way to a shift, a site worker, students, a parent with a child, someone in a hijab or a
+// headwrap, a cane, a wheelchair). Invented people; no one is drawn from life. The mix of ages leans
+// on the US Census ACS profile of Medford (about 1 in 6 under 18, 1 in 7 aged 65 or over) only loosely.
+// `with` pairs a child with the adult it walks beside.
+const sk = i => SKIN[i];
+export const MEDFORD_CAST = [
+  {label: "Older woman with a cane", kind: "walk", age: "older", body: "f", look: {skin: sk(0), hair: 0xe3e0da, hairStyle: "bun", coat: true, top: 0x5b2b2b, cane: true, glasses: true, hat: "none", scarf: true, accent: 0x7a3d8a}},
+  {label: "Older man in a cap", kind: "walk", age: "older", body: "m", look: {skin: sk(1), hair: 0xa9a49e, hairStyle: "short", coat: true, top: 0x6f5a3c, hat: "cap", accent: 0x41364a, glasses: true, pack: "none"}},
+  {label: "Older woman in a headwrap", kind: "walk", age: "older", body: "f", look: {skin: sk(6), hair: 0x17120f, coat: true, top: 0x1f3d63, headwear: "wrap", headwearColor: 0xe2b33c, pack: "bag", dress: false}},
+  {label: "Older man in a wheelchair", kind: "wheelchair", age: "older", body: "m", look: {skin: sk(2), hair: 0xc9c5bf, hairStyle: "crop", coat: true, top: 0x2d3b4e, hat: "beanie", accent: 0x2e6f8e, glasses: true}},
+  {label: "Retired man with a scarf", kind: "walk", age: "older", body: "m", look: {skin: sk(3), hair: 0xe3e0da, hairStyle: "bald", beard: true, coat: true, top: 0x7a6a55, scarf: true, accent: 0xc8402e, glasses: true}},
+  {label: "Woman in a hijab", kind: "walk", age: "adult", body: "f", look: {skin: sk(3), headwear: "hijab", headwearColor: 0x2a4d5e, coat: true, top: 0xc4ad82, pack: "bag", bottom: 0x29344a}},
+  {label: "Dad walking his son to school", kind: "walk", age: "adult", body: "m", look: {skin: sk(5), hair: 0x17120f, hairStyle: "crop", beard: true, coat: false, top: 0x3c553d, bottom: 0x3b4c69, pack: "none"}},
+  {label: "Boy on the way to school", kind: "walk", age: "child", body: "m", with: 6, look: {skin: sk(5), hair: 0x17120f, hairStyle: "curly", top: 0xc94f3d, bottom: 0x29344a, pack: "backpack", hat: "none", coat: false}},
+  {label: "Mum with her daughter", kind: "walk", age: "adult", body: "f", look: {skin: sk(1), hair: 0x6e4526, hairStyle: "pony", coat: true, top: 0x93412e, pack: "bag"}},
+  {label: "Girl holding back to walk with mum", kind: "walk", age: "child", body: "f", with: 8, look: {skin: sk(1), hair: 0x6e4526, hairStyle: "pony", top: 0xe3b54a, legs: "tights", bottom: 0x8a5a8c, pack: "backpack", coat: false}},
+  {label: "Teen in a hoodie on his phone", kind: "walk", age: "teen", body: "m", look: {skin: sk(2), hair: 0x2b1d14, hairStyle: "short", top: 0x5d6b78, hood: true, coat: false, bottom: 0x202024, pack: "backpack", phone: true}},
+  {label: "High school student", kind: "walk", age: "teen", body: "f", look: {skin: sk(4), hair: 0x17120f, hairStyle: "curly", top: 0x5aa0a8, coat: false, bottom: 0x3b4c69, pack: "backpack"}},
+  {label: "College student", kind: "walk", age: "adult", body: "f", height: 5.5, look: {skin: sk(6), hair: 0x17120f, hairStyle: "bun", top: 0x8a5a8c, coat: false, bottom: 0x202024, pack: "backpack", glasses: false}},
+  {label: "Grad student with glasses", kind: "walk", age: "adult", body: "m", look: {skin: sk(1), hair: 0x17120f, hairStyle: "short", glasses: true, top: 0x2a4d5e, coat: true, bottom: 0x58504a, pack: "bag"}},
+  {label: "Nurse heading to a shift", kind: "walk", age: "adult", body: "f", look: {skin: sk(5), hair: 0x17120f, hairStyle: "bun", coat: false, top: 0x4f9a9a, bottom: 0x4f9a9a, sleeves: "short", shoe: 0xe8e6df, pack: "bag"}},
+  {label: "Site worker in a hi-vis vest", kind: "walk", age: "adult", body: "m", build: 1.15, look: {skin: sk(3), hair: 0x4a2f1d, hairStyle: "crop", beard: true, top: 0x3a3f4a, coat: false, vest: 0xd4ef3a, hat: "cap", accent: 0x2b2b30, bottom: 0x3b4c69, shoe: 0x6b4a33}},
+  {label: "Office worker in a long coat", kind: "walk", age: "adult", body: "f", look: {skin: sk(2), hair: 0x2b1d14, hairStyle: "long", coat: true, top: 0x1d262e, bottom: 0x202024, pack: "bag", scarf: true, accent: 0xd7d2c6}},
+  {label: "Man in an overcoat", kind: "walk", age: "adult", body: "m", look: {skin: sk(0), hair: 0x9a6a3a, hairStyle: "short", beard: true, coat: true, top: 0x41364a, bottom: 0x202024, pack: "none"}},
+  {label: "Neighbour in a beanie", kind: "walk", age: "adult", body: "m", look: {skin: sk(4), hair: 0x17120f, hairStyle: "short", coat: false, top: 0x93412e, hat: "beanie", accent: 0x2f3a4a, bottom: 0x43382e}},
+  {label: "Woman in a long dress", kind: "walk", age: "adult", body: "f", look: {skin: sk(7), hair: 0x17120f, hairStyle: "long", coat: false, dress: true, dressColor: 0xd98c6a, legs: "tights", bottom: 0x1d1d22, pack: "bag"}},
+  {label: "Jogger in tights", kind: "run", age: "adult", body: "f", look: {skin: sk(0), hair: 0xc7a064, hairStyle: "pony", top: 0x2fa6d9, legs: "tights", hat: "band", accent: 0xf3f3ef}},
+  {label: "Jogger in shorts", kind: "run", age: "adult", body: "m", look: {skin: sk(6), hair: 0x17120f, hairStyle: "crop", top: 0xff5a3c, legs: "shorts", hat: "none"}},
+  {label: "Older jogger", kind: "run", age: "older", body: "m", look: {skin: sk(1), hair: 0xc9c5bf, hairStyle: "short", top: 0x7ac74f, legs: "tights", hat: "cap", accent: 0x2d3b4e}},
+  {label: "Cross-country runner", kind: "run", age: "teen", body: "f", look: {skin: sk(3), hair: 0x2b1d14, hairStyle: "pony", top: 0xe84a8a, legs: "shorts", bottom: 0x22242a}},
+  {label: "Commuter on a road bike", kind: "bike", age: "adult", body: "m", style: "road", look: {skin: sk(2), hair: 0x2b1d14, top: 0x1f3d63, helmet: 0xe8e6df, hat: "helmet", pack: "backpack"}},
+  {label: "Cyclist with a basket", kind: "bike", age: "adult", body: "f", style: "city", look: {skin: sk(1), hair: 0x9a6a3a, hairStyle: "long", top: 0x3c553d, helmet: 0xf2c14e, hat: "helmet", pack: "none"}},
+  {label: "Delivery rider", kind: "bike", age: "adult", body: "m", style: "city", look: {skin: sk(5), hair: 0x17120f, top: 0x2b2b30, helmet: 0x2b2b30, hat: "helmet", pack: "backpack"}},
+  {label: "Teen on a bike", kind: "bike", age: "teen", body: "m", style: "city", look: {skin: sk(3), hair: 0x4a2f1d, top: 0xc94f3d, hat: "beanie", accent: 0x2f3a4a, pack: "backpack"}},
+  {label: "Waiting for the bus", kind: "stand", age: "adult", body: "f", look: {skin: sk(2), hair: 0x17120f, hairStyle: "long", coat: true, top: 0x8a8f94, phone: true, pack: "backpack"}},
+  {label: "Older man stopped for a chat", kind: "stand", age: "older", body: "m", look: {skin: sk(4), hair: 0xa9a49e, hairStyle: "short", beard: true, coat: true, top: 0x2d3b4e, hat: "cap", accent: 0x6f5a3c, phone: false}},
+];
+
+/** Make cast member i (0 to 29) of MEDFORD_CAST; the same i is always the same person. */
+export function createCastMember(i, opts = {}) {
+  const c = MEDFORD_CAST[i];
+  // A cast member carries only what its entry names: no cane, phone or bare legs unless it says so.
+  const look = {cane: false, phone: false, hood: false, vest: false, ...(c.kind === "run" ? {} : {legs: c.look.dress ? "tights" : "trousers"}), ...c.look};
+  return new StreetPerson(c.kind, "cast-" + i, {...opts, preset: {...c, look}});
+}
+
