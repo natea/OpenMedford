@@ -1586,3 +1586,13 @@ test("a bus turns a square corner in a curve: the rear axle trails the front", (
   const j = trailAxle(line, 120, {x: 0, y: 300}, base);
   assert.deepEqual([j.rear.x, +j.rear.y.toFixed(3)], [0, +(120 - base).toFixed(3)]);
 });
+
+test("no car parks in a bus's lane: busLane finds a body that would overlap one", () => {
+  const {measure, busLane} = lifeStreets;
+  // A bus line running north along x = 0; buses drive 5.5 ft to its right (east), 4.25 ft either side.
+  const hit = busLane([measure([0, 0, 0, 400])], 5.5, 4.25);
+  assert.equal(hit(11, 200, 3.6), true, "a car at the east kerb of a narrow street is in the way");
+  assert.equal(hit(14, 200, 3.6), false, "one farther out clears the bus");
+  assert.equal(hit(-9, 200, 3.6), false, "the other side is the other direction's lane, not this one");
+  assert.equal(hit(5.5, 450, 3.6), false, "past the line's end");
+});

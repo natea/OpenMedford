@@ -107,6 +107,38 @@ export function trailAxle(line, s, rear, base) {
   return {front, rear: {x: rx, y: ry}, heading, steer};
 }
 
+/**
+ * Where buses run. `lines` are measured route lines a bus drives along, its body `offset` feet to the
+ * right of the line and `half` feet either side of that. Returns hit(x, y, r): true when a body of
+ * half-width r centred at (x, y) would overlap that lane anywhere along a line, so a parked car is not
+ * left standing where a bus will drive through it.
+ */
+export function busLane(lines, offset = 5.5, half = 4.25) {
+  const g = grid(200), segs = [];
+  for (const m of lines)
+    for (let k = 1; k < m.cum.length; k++) {
+      const ax = m.pts[2 * k - 2], ay = m.pts[2 * k - 1], bx = m.pts[2 * k], by = m.pts[2 * k + 1];
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 0.01) continue;
+      const sg = {ax, ay, ux: (bx - ax) / L, uy: (by - ay) / L, L};
+      segs.push(sg);
+      g.add(sg, Math.min(ax, bx) - 20, Math.min(ay, by) - 20, Math.max(ax, bx) + 20, Math.max(ay, by) + 20);
+    }
+  return (x, y, r) => {
+    let hit = false;
+    g.near(x, y, 0, sg => {
+      if (hit) return;
+      const dx = x - sg.ax, dy = y - sg.ay;
+      const t = dx * sg.ux + dy * sg.uy;
+      if (t < -r || t > sg.L + r) return;
+      // Right of travel: positive.
+      const right = dx * sg.uy - dy * sg.ux;
+      if (Math.abs(right - offset) < half + r) hit = true;
+    });
+    return hit;
+  };
+}
+
 /** A uniform grid of items by their bounding box, for nearby queries. */
 export function grid(cell = 250) {
   const cells = new Map();
