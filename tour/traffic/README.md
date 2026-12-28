@@ -7,9 +7,34 @@ These vehicle meshes are [CC0 1.0](https://creativecommons.org/publicdomain/zero
 | evsedan24.glb | 2024 electric sedan | 4.28 m | 2.78 m | 0.4045 m |
 | fastback24.glb | 2024 gasoline fastback | 4.29 m | 2.78 m | 0.4045 m |
 | suv90.glb | Utility with updated lamps and trim | 4.73 m | 2.79 m | 0.3698 m |
+| boxtruck75.glb | Box truck on a 1970s full-size van cab | 7.62 m | 4.57 m | 0.36 m |
+| flatbed75.glb | Flatbed truck on the same cab and chassis | 7.62 m | 4.57 m | 0.36 m |
+| sweeper75.glb | Street sweeper on the same cab and chassis | 7.62 m | 4.57 m | 0.36 m |
+| fullvan75.glb | 1970s full-size cargo van | 5.10 m | 3.14 m | 0.36 m |
 
 These are rounded measurements of the meshes. Vehicles, plates and timings are illustrative. No individual vehicle or traffic count was surveyed.
 
 The models were exported locally with Blender 5.3.1 from the pinned source above. The fastback adapts the sedan shape with the generator’s gasoline, sport, alloy wheels, creased hood, bar handles and wide tail lamp options. The utility keeps the original 1990 silhouette and uses the generator’s 2021 details, blade lamps, rear light bar, painted bumpers, roof rails and alloy wheels.
 
-For browser use, static parts were combined, unused dashboard details and textures removed, materials grouped, and geometry simplified and compressed with gltfpack 1.3 and EXT_meshopt_compression. Each car retains four independent wheel pivots. The tour adds front fittings, sill panels, drivers, tire surfaces, contact shading and wheel motion. Paint and glass use a simplified procedural street panorama for reflections. The three GLBs can be embedded under their filenames without extensions in OC_ASSETS.
+For browser use, static parts were combined, unused dashboard details and textures removed, materials grouped, and geometry simplified and compressed with gltfpack 1.3 and EXT_meshopt_compression. Each car retains four independent wheel pivots. The tour adds front fittings, sill panels, drivers, tire surfaces, contact shading and wheel motion. Paint and glass use a simplified procedural street panorama for reflections. The three car GLBs can be embedded under their filenames without extensions in OC_ASSETS.
+
+## Van and trucks
+
+These four are drawn by the [Medford Walk](../../medford/walk/README.md) only, near the walker: the van among the cars, the trucks in place of its simple box truck, and the sweeper, one at a time, moving slowly along the kerb. The sweeper never parks.
+
+`fullvan75.glb` is the upstream `fullvan75` (a mid-1970s American full-size cargo van) built unchanged from the same pinned source with Blender 5.2.1. Only the dashboard needles were removed and the parts regrouped, as for the cars.
+
+`boxtruck75.glb`, `flatbed75.glb` and `sweeper75.glb` keep that van's cab, cut 0.36 m ahead of the middle of the van, just behind the cab doors. The load bay and its doors were removed. Everything behind the cab was made for Open Cambridge and is not from upstream:
+
+- all three: frame rails, floor bearers, axle, drive shaft, fuel tank, battery box, exhaust, mud flaps, a step bumper, marker lamps, a rear plate and towing mirrors on the cab doors. The van's rear wheels were moved back 1.43 m and doubled.
+- box truck: a 5.39 m cargo box 2.5 m wide and 3.5 m tall with corner posts, rails, panel seams and a six-slat roll-up door.
+- flatbed: a plank deck with a headboard, stake sides and a tail board, carrying a strapped stack of lumber and two wrapped pallets.
+- sweeper: a water tank behind the cab, a ribbed hopper with inspection doors and roof hatches, a gutter broom on an arm at each side, a main broom across the back under its hood, dust skirts, a conveyor housing and an amber beacon bar on the cab roof. It is painted public works yellow and carries no city's name or seal.
+
+All three are generic, of no make, and 25 ft long like the simple truck they replace. No sweeper route or sweeping day was surveyed.
+
+Each file was then simplified to about 70,000 triangles and compressed with gltfpack 1.3 like the cars. Each keeps four wheel pivots; on the trucks each rear pivot turns both of its wheels. The Walk adds the driver, tire surfaces, plates, paint and contact shading.
+
+### Liveries
+
+The Walk paints some box trucks and vans in liveries drawn in the browser (`LIVERIES` in [cars.mjs](../../medford/walk/src/cars.mjs)): a colour scheme and a generic word such as FREIGHT LINES, PARCEL SERVICE, EXPRESS or DELIVERY. They suggest kinds of carrier. None is a real company's name, logo or trade dress, and no truck, van or delivery was surveyed.
