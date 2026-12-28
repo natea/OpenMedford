@@ -259,7 +259,7 @@ body:has(.board:not([hidden])) #info{left:362px}
 .board-state{margin:0}
 .board-state:not(:empty){padding:9px 14px;font-size:12px;color:var(--quiet)}
 .board-list{list-style:none;margin:0;padding:0;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.board-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;justify-content:stretch;width:100%;padding:11px 14px;text-align:left;font-weight:400;border-radius:0;border-bottom:1px solid var(--edge)}
+.board-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;justify-content:stretch;width:100%;padding:11px 14px;text-align:left;white-space:normal;font-weight:400;border-radius:0;border-bottom:1px solid var(--edge)}
 .board-row:hover:enabled{background:#f3ecd9}
 .board-row:disabled{cursor:default}
 .board-row:focus-visible{outline-offset:-3px}
@@ -274,7 +274,7 @@ body:has(.board:not([hidden])) #info{left:362px}
 .board-row small{display:block;margin-top:2px;font-size:12px;color:var(--quiet)}
 .board-row .board-meta{margin-top:4px;color:var(--ink)}
 .board-meta::before{content:"";display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;background:var(--dot);box-shadow:inset 0 0 0 1px #26375230}
-.board-time{text-align:right;font-variant-numeric:tabular-nums}
+.board-time{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .board-foot{margin:0;padding:8px 14px;font-size:11px;color:var(--quiet);background:#f3ecd9;border-top:1px solid var(--edge)}
 .board-foot a{display:inline;padding:0;color:var(--pine);text-decoration:underline;border-radius:0}
 @media (max-width:1050px){.board{left:10px;top:68px}body:has(.board:not([hidden])) #info{left:350px}}
@@ -342,7 +342,7 @@ body[data-mode=geometry] #liveChip{display:none}
 .ride-note{margin:0;padding:0 14px 9px;font-size:11px;color:var(--quiet)}
 body[data-riding] #nav,body[data-riding] #junction,body[data-riding] #placeBar{display:none}
 .board-list li.rideable{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;border-bottom:1px solid var(--edge)}
-.board-list li.rideable .board-row{border-bottom:0}
+.board-list li.rideable .board-row{border-bottom:0;min-width:0;padding-right:8px}
 .board-ride{margin:8px 10px 8px 0;padding:0 12px;font:700 12px/1 system-ui,sans-serif;color:#fff;background:var(--pine);border-radius:8px}
 .board-ride:hover{background:var(--ink)}
 .ride-tools #ride-view:hover{background:#dceae3}

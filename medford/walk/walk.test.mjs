@@ -1859,3 +1859,36 @@ test("sound: the switch sits beside the controls and the Sources panel cites the
   assert.ok(existsSync(resolve(root, "medford/walk", "../../audio/sfx/SOURCES.md")));
   assert.match(ui, /AI-generated clips/);
 });
+
+test("a bus turns a square corner in a curve: the rear axle trails the front", () => {
+  const {measure, trailAxle} = lifeStreets;
+  // North 200 ft, then east 200 ft.
+  const line = measure([0, 0, 0, 200, 200, 200]);
+  const base = 25.45;
+  let rear = null, prev = null, worst = 0, cut = 0;
+  for (let s = 40; s <= 360; s += 1) {
+    const a = trailAxle(line, s, rear, base);
+    assert.ok(Math.abs(Math.hypot(a.front.x - a.rear.x, a.front.y - a.rear.y) - base) < 1e-6, "a wheelbase apart");
+    if (prev !== null) worst = Math.max(worst, Math.abs(a.heading - prev));
+    cut = Math.max(cut, Math.min(200 - a.rear.y, a.rear.x));
+    prev = a.heading;
+    rear = a.rear;
+  }
+  // The old pose swung ~90° over 32 ft at the vertex; trailing, no foot of travel turns more than ~2.5°.
+  assert.ok(worst < 0.045, "heading turns gradually, " + worst);
+  assert.ok(cut > 3, "the rear cuts inside the corner");
+  assert.ok(Math.abs(prev - Math.PI / 2) < 0.01, "and ends heading east");
+  // A jump along the route sets the rear straight back on the line.
+  const j = trailAxle(line, 120, {x: 0, y: 300}, base);
+  assert.deepEqual([j.rear.x, +j.rear.y.toFixed(3)], [0, +(120 - base).toFixed(3)]);
+});
+
+test("no car parks in a bus's lane: busLane finds a body that would overlap one", () => {
+  const {measure, busLane} = lifeStreets;
+  // A bus line running north along x = 0; buses drive 5.5 ft to its right (east), 4.25 ft either side.
+  const hit = busLane([measure([0, 0, 0, 400])], 5.5, 4.25);
+  assert.equal(hit(11, 200, 3.6), true, "a car at the east kerb of a narrow street is in the way");
+  assert.equal(hit(14, 200, 3.6), false, "one farther out clears the bus");
+  assert.equal(hit(-9, 200, 3.6), false, "the other side is the other direction's lane, not this one");
+  assert.equal(hit(5.5, 450, 3.6), false, "past the line's end");
+});

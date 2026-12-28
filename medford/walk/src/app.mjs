@@ -312,8 +312,16 @@ async function start() {
   // requested here. The two share one request budget.
   W.budget = createBudget();
   W.board = createBoard({catalog: catalog(data.transit.rail, data.transit.bus), position: () => [ctx.state.x, ctx.state.y],
-    // A stop's point can fall under a building or in a yard: stand on the nearest street, facing the stop.
-    goTo: (x, y) => modules.movement.goAddress(x, y), budget: W.budget,
+    goTo: (x, y, place) => {
+      // A bus stop: stand on the sidewalk 4 ft along from its pole, facing the street, not at the feed's
+      // stop point, which can lie under a building or in a yard. A station, a stop with no pole, or a
+      // pole spot inside a structure: the nearest street, facing the stop.
+      const m = modules.movement, pole = place && !place.station && modules.life.stopAt(place.id);
+      if (!pole) return m.goAddress(x, y);
+      const px = pole.x - pole.v * 4, py = pole.y + pole.u * 4;
+      if (m.inside(px, py)) return m.goAddress(pole.x, pole.y);
+      m.goTo(px, py, ((Math.atan2(pole.u, pole.v) * 180) / Math.PI + 360) % 360);
+    }, budget: W.budget,
     rideable: trip => W.ride.rideable(trip), ride: id => W.ride.start(id)});
   const {rail, bus} = data.transit;
   W.live = createLive({routes: [...rail.routes, ...bus.routes].map(r => r.id), shapes: routeShapes(rail, bus),

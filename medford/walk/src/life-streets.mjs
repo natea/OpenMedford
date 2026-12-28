@@ -79,6 +79,76 @@ export function along(m, s, out = {x: 0, y: 0, dx: 1, dy: 0}) {
   return out;
 }
 
+/**
+ * A bus's axles through a turn. The front axle runs on the line at s; the rear axle is pulled after
+ * it at the wheelbase, so on a corner of the route the body swings round in a curve and the rear cuts
+ * the corner, as a real bus does, rather than pivoting on the polyline's vertex. `rear` is the last
+ * rear axle point (null to start); a rear that is not about a wheelbase behind (a new bus, a jump
+ * along the route) is placed on the line a straight wheelbase back. Returns {front, rear, heading,
+ * steer}: heading radians clockwise from north, steer the front wheels' angle from the body's.
+ */
+export function trailAxle(line, s, rear, base) {
+  const f = along(line, s, {});
+  const front = {x: f.x, y: f.y};
+  let rx, ry;
+  const gap = rear ? Math.hypot(f.x - rear.x, f.y - rear.y) : 0;
+  if (rear && gap > base * 0.7 && gap < base * 1.3) {
+    rx = f.x - ((f.x - rear.x) / gap) * base;
+    ry = f.y - ((f.y - rear.y) / gap) * base;
+  } else {
+    // Straight back along the line until a wheelbase away.
+    let b = s - base;
+    const q = {};
+    for (let k = 0; k < 4; k++) {
+      along(line, b, q);
+      const c = Math.hypot(q.x - f.x, q.y - f.y);
+      if (Math.abs(c - base) < 0.05 || b <= 0) break;
+      b -= base - c;
+    }
+    along(line, b, q);
+    const c = Math.hypot(q.x - f.x, q.y - f.y);
+    // Short of the line's start: continue its first segment straight back.
+    if (c < base * 0.99) [rx, ry] = [f.x - q.dx * base, f.y - q.dy * base];
+    else [rx, ry] = [q.x, q.y];
+  }
+  const heading = Math.atan2(f.x - rx, f.y - ry);
+  let steer = Math.atan2(f.dx, f.dy) - heading;
+  steer = Math.atan2(Math.sin(steer), Math.cos(steer));
+  return {front, rear: {x: rx, y: ry}, heading, steer};
+}
+
+/**
+ * Where buses run. `lines` are measured route lines a bus drives along, its body `offset` feet to the
+ * right of the line and `half` feet either side of that. Returns hit(x, y, r): true when a body of
+ * half-width r centred at (x, y) would overlap that lane anywhere along a line, so a parked car is not
+ * left standing where a bus will drive through it.
+ */
+export function busLane(lines, offset = 5.5, half = 4.25) {
+  const g = grid(200), segs = [];
+  for (const m of lines)
+    for (let k = 1; k < m.cum.length; k++) {
+      const ax = m.pts[2 * k - 2], ay = m.pts[2 * k - 1], bx = m.pts[2 * k], by = m.pts[2 * k + 1];
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 0.01) continue;
+      const sg = {ax, ay, ux: (bx - ax) / L, uy: (by - ay) / L, L};
+      segs.push(sg);
+      g.add(sg, Math.min(ax, bx) - 20, Math.min(ay, by) - 20, Math.max(ax, bx) + 20, Math.max(ay, by) + 20);
+    }
+  return (x, y, r) => {
+    let hit = false;
+    g.near(x, y, 0, sg => {
+      if (hit) return;
+      const dx = x - sg.ax, dy = y - sg.ay;
+      const t = dx * sg.ux + dy * sg.uy;
+      if (t < -r || t > sg.L + r) return;
+      // Right of travel: positive.
+      const right = dx * sg.uy - dy * sg.ux;
+      if (Math.abs(right - offset) < half + r) hit = true;
+    });
+    return hit;
+  };
+}
+
 /** A uniform grid of items by their bounding box, for nearby queries. */
 export function grid(cell = 250) {
   const cells = new Map();

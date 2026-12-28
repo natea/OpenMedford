@@ -72,7 +72,7 @@ export function createBoard({catalog, position, goTo, budget = null, fetcher = (
       if (place) {
         go.title = "Go to " + place.name;
         go.setAttribute("aria-label", `${b.text} to ${row.headsign}, ${countdown(row.time, now)}, ${clock(row.time)}, from ${row.stop}. ${style.text}. Go to this stop.`);
-        go.onclick = () => goTo(place.point[0], place.point[1]);
+        go.onclick = () => goTo(place.point[0], place.point[1], place);
       } else {
         go.disabled = true;
       }
@@ -193,7 +193,7 @@ export function createBoard({catalog, position, goTo, budget = null, fetcher = (
   select.onchange = () => {
     pinned = select.value;
     const s = catalog.index.get(pinned);
-    if (s) goTo(s.point[0], s.point[1]);
+    if (s) goTo(s.point[0], s.point[1], s);
     locate();
   };
   // Keys typed in the board never walk the camera.
