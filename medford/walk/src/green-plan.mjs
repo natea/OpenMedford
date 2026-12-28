@@ -311,9 +311,18 @@ export function polygonTest(polys, cell = 100) {
  * the Geometry markers). A City tree there is "city on carriageway" and is still drawn: the record says
  * where its trunk stands, and the drawn carriageway is illustration.
  */
-export function dropReason(t, onRoad) {
+export function dropReason(t, onRoad, onFoot = null) {
+  // A lidar crown over a mapped sidewalk or path is left out the same way: drawn there, its guessed trunk
+  // would stand in the middle of the walk. A City tree stays: its record places the trunk.
+  if (onFoot && t.lidarOnly && onFoot(t.x, t.y)) return "path";
   if (!onRoad(t.x, t.y)) return null;
   return t.lidarOnly ? "carriageway" : "city on carriageway";
+}
+
+/** True when a disc of radius r at (x, y) touches none of the tests (each (x, y) -> boolean). */
+export function clearOf(tests, x, y, r) {
+  const pts = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]];
+  return !tests.some(t => pts.some(([dx, dy]) => t(x + dx, y + dy)));
 }
 
 /**

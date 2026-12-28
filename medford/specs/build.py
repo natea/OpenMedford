@@ -26,9 +26,9 @@ OUT = HERE / "spek.html"
 MARK = "/* open-medford theme */"
 THEME = MARK + """
 html[data-theme]{
---color-bg-primary:#f6f1e4;--color-bg-secondary:#fffdf6;--color-bg-tertiary:#efe8d6;--color-border:#ddd5c2;
---color-text-primary:#263752;--color-text-secondary:#3d4a63;--color-text-muted:#55627a;
---color-accent:#176e7b;--color-accent-hover:#263752;--color-code-text:#8f3a12;
+--color-bg-primary:#f4efe6;--color-bg-secondary:#fbfaf6;--color-bg-tertiary:#e9e0cf;--color-border:#d6cbb6;
+--color-text-primary:#1d2a1f;--color-text-secondary:#3c4a37;--color-text-muted:#56634f;
+--color-accent:#5a3b22;--color-accent-hover:#3d2714;--color-code-text:#a81b13;
 --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 --default-font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 color-scheme:light}

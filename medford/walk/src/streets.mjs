@@ -357,6 +357,7 @@ const BRICK = /^(bricks|paving_stones|sett|cobblestone|unhewn_cobblestone)$/;
 const ASPHALT = /^asphalt$/;
 const LOOSE = /^(dirt|ground|unpaved|gravel|fine_gravel|crushed_stone|compacted|earth|mud|sand|grass|woodchips|pebblestone)$/;
 const PAVED_AREA = /^(paved|asphalt|concrete|paving_stones|bricks|concrete:plates)$/;
+const HARD_COURT = /^(basketball|tennis|pickleball|hockey|four_square|volleyball|netball|handball|chess|multi)$/;
 
 /** Kind of a surface tag: 1 concrete, 2 brick, 3 asphalt, 5 loose; `fallback` when untagged or other. */
 export function surfaceKind(surface, fallback = 1) {
@@ -893,6 +894,10 @@ export function streetSection(layers, trees = []) {
     for (const l of lines(f.g)) for (const q of widen(l, 5)) footpaths.push(q), pathKinds.push(kind);
   }
   const paved = f => PAVED_AREA.test((f.tags && f.tags.surface) || "");
+  // Hard courts: a pitch for a court sport is drawn as asphalt even when OpenStreetMap gives no
+  // surface (the Tufts Park basketball court), unless its surface says grass, turf, sand or earth.
+  const court = f => !!f.tags && f.tags.leisure === "pitch" && HARD_COURT.test(f.tags.sport || "")
+    && !/grass|turf|sand|dirt|earth|clay/.test(f.tags.surface || "");
   let paint;
   const crossings = get("osm:crossings").filter(f => f.kind === "line");
   const cityCrosswalks = get("city:asphalt-paint").filter(f => f.p && f.p.Type === "CROSSWALK");
@@ -945,12 +950,15 @@ export function streetSection(layers, trees = []) {
     parking: [],
     footpaths,
     pathKinds,
-    plazas: areas(["osm:parks"], paved),
-    lawns: [...areas(["osm:parks"], f => !paved(f)), ...areas(["city:parks-rec", "city:open-space", "city:cemeteries", "city:recreation"])],
+    plazas: areas(["osm:parks"], f => paved(f) && !court(f)),
+    courts: areas(["osm:parks"], court),
+    sand: areas(["osm:sand"]),
+    lawns: [...areas(["osm:parks"], f => !paved(f) && !court(f)), ...areas(["city:parks-rec", "city:open-space", "city:cemeteries", "city:recreation"])],
     islands: [],
     paths: streetGraph(get("osm:streets")),
     lights: [],
     water: areas(["osm:water", "city:ponds", "city:mystic-river"]),
+    pools: areas(["osm:pools"]),
     trees: trees.filter(t => t.kind === "tree").map(t => [Math.round(t.x * 10), Math.round(t.y * 10), t.dbh || 0]),
     illustration,
   };

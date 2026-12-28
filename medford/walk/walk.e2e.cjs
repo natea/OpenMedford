@@ -62,7 +62,7 @@ async function board(page, viewport, outside, shot) {
   assert.match(rows[0], /E\s+Heath Street\s+Medford\/Tufts\s+3 min late\s+4 min/);
   assert.match(rows[1], /96\s+Harvard <b>\s+Main St @ High St\s+No schedule to compare\s+9 min/);
   assert.equal(await page.locator("#board-list b").count(), 0, "feed text is never read as markup");
-  assert.match(await page.locator(".board-foot").innerText(), /MBTA V3 API.*only while this board is open.*Checked \d+:\d\d[ap] ET/s);
+  assert.match(await page.locator("#board .board-foot").innerText(), /MBTA V3 API.*only while this board is open.*Checked \d+:\d\d[ap] ET/s);
   const here = await page.evaluate(() => window.medfordWalk.board.state.stops);
   assert.ok(asked.length >= 1 && asked.every(u => u.startsWith(MBTA + "/predictions?")));
   assert.equal(new URL(asked[0]).searchParams.get("filter[stop]"), here.join(","));
@@ -176,7 +176,8 @@ const meshes = (page, pattern) => page.evaluate(src => {
   const re = new RegExp(src), out = [];
   window.medfordWalk.scene.traverseVisible(o => {
     if (re.test(o.name)) out.push({name: o.name, x: o.position.x, y: -o.position.z, live: o.userData.live || null,
-      illustration: o.userData.illustration || null, signs: o.children.map(c => c.name), labels: o.children.map(c => !!c.userData.illustration)});
+      illustration: o.userData.illustration || null, signs: o.children.filter(c => / sign /.test(c.name)).map(c => c.name), wheels: o.children.filter(c => c.name === "bus wheel").length,
+      labels: o.children.map(c => !!c.userData.illustration)});
   });
   return out;
 }, pattern.source);
@@ -228,6 +229,7 @@ async function live(page, viewport, outside, shot, phone) {
     // 3.3: signs from the feed, markup as characters, the route alone without a trip.
     assert.deepEqual(b.signs, Array(3).fill("live bus sign (96  HARVARD <B>)"));
     assert.ok(b.labels.every(x => !x), "its signs are not labelled illustration either");
+    assert.equal(b.wheels, 4, "four wheels that roll");
     assert.deepEqual(buses.find(m => m.live.id === "y1902").signs, Array(3).fill("live bus sign (95)"));
     // 3.2: the Orange train's head car on the drawn track near Wellington.
     const cars = await meshes(page, /^Orange train \(live position\)$/);
@@ -402,7 +404,7 @@ async function check(browser, phone) {
   const credits = await page.locator("#credits").innerText();
   assert.match(credits, /\(c\) OpenStreetMap contributors/);
   assert.match(credits, /City of Medford GIS: reuse terms unconfirmed/);
-  assert.equal(await page.locator("#place option").count(), 9, "eight places and a prompt");
+  assert.equal(await page.locator("#placeList button").count(), 8, "eight places");
   assert.equal(await page.locator('a.back[href="../index.html"]').count(), 1);
   let s = await page.evaluate(() => window.medfordWalk.stats());
   assert.equal(s.mode, "illustrated");
@@ -491,7 +493,7 @@ async function check(browser, phone) {
 
   // The place menu moves the camera to the nearest street at the place.
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "west-medford");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "west-medford");
   await settle(page);
   const [px, py] = page.url().split("#")[1].split(",").map(Number);
   assert.ok(Math.hypot(px + 7627.1, py - 829.6) < 300, "West Medford, on its nearest street");
@@ -502,7 +504,7 @@ async function check(browser, phone) {
   await page.goto(base + VIEW);
   await settle(page);
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "medford-square");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "medford-square");
   await settle(page);
 
   // Collisions: walk straight at the nearest structure for six seconds; the walker never ends inside it.
@@ -533,7 +535,7 @@ async function check(browser, phone) {
   // [gauntlet feel r3] Walk at 4x from Medford Square: the walked line keeps within a few feet of the
   // centreline, the view turns smoothly (no jink at the polyline's vertices), and the link follows.
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "medford-square");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "medford-square");
   await settle(page);
   const hash0 = page.url().split("#")[1];
   const track = await page.evaluate(async () => {
@@ -591,7 +593,7 @@ async function check(browser, phone) {
   await page.evaluate(() => window.medfordWalk.ctx.get("movement").goStreet(1032, 197));
   assert.ok(await page.locator("#turns").isHidden(), "a jump closes the Turn card");
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "medford-square");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "medford-square");
   await settle(page);
 
   const {frame, work, build} = await measure(page, 4000);

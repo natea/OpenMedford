@@ -372,3 +372,21 @@ test("a non-finite listener or player is skipped without throwing", async () => 
   sound.quiet();
   assert.equal(sound.stats().vehicleVoices, 0);
 });
+
+test("a footfall is a synthesized one-shot, counted, and silent while off", async () => {
+  const audio = fakeAudio();
+  const sound = engine(audio);
+  sound.step(3, 0);
+  assert.equal(audio.made.contexts, 0, "nothing before start");
+  await sound.start();
+  const before = audio.made.nodes;
+  sound.step(3, 0, 0.8);
+  assert.ok(audio.made.nodes > before);
+  assert.equal(sound.stats().steps, 1);
+  assert.equal(sound.stats().events, 0, "footfalls are not logged as events");
+  sound.setOn(false);
+  const off = audio.made.nodes;
+  sound.step(3, 0);
+  assert.equal(audio.made.nodes, off);
+  assert.equal(sound.stats().steps, 1);
+});

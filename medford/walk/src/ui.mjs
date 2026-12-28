@@ -18,6 +18,8 @@ import {turnLabel} from "../../../viewer/walking.mjs";
 
 // The parcel map, relative to medford/walk/ where the bundle runs.
 const MAP = "../map/";
+// The sound effect sources (sound.mjs), from the same place.
+const SFX_SOURCES = "../../audio/sfx/SOURCES.md";
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 
@@ -47,9 +49,6 @@ export function createUI(ctx) {
 
   function wirePlaces() {
     const m = data.manifest;
-    const sel = $("#place");
-    sel.innerHTML = `<option value="">Go to a place…</option>` +
-      m.places.map(p => `<option value="${p.key}">${esc(p.name)}</option>`).join("");
     const go = key => {
       const p = m.places.find(q => q.key === key);
       if (!p) return;
@@ -57,11 +56,6 @@ export function createUI(ctx) {
       closeMenus();
       hideInfo();
     };
-    sel.addEventListener("change", () => {
-      go(sel.value);
-      sel.value = "";
-      sel.blur();
-    });
     $("#placeList").replaceChildren(...m.places.map(p => {
       const b = document.createElement("button");
       b.type = "button";
@@ -490,6 +484,11 @@ export function createUI(ctx) {
       if (e.target.closest(".close")) hideInfo();
       else if (e.target.dataset.departures && ctx.W.board) ctx.W.board.open(e.target.dataset.departures);
       else if (e.target.dataset.ride && ctx.W.ride) ctx.W.ride.start(e.target.dataset.ride);
+      else if (e.target.dataset.liveOn !== undefined && ctx.W.live) {
+        ctx.W.live.set(true);
+        hideInfo();
+        notice("Live MBTA vehicles on. When a real bus or train appears, tap it and press Ride along.", 6000);
+      }
     });
     ctx.on("pick", ({x, y}) => pick(x, y));
     ctx.on("moved", () => {
@@ -561,6 +560,9 @@ export function createUI(ctx) {
       requestAnimationFrame(() => $("#sources").scrollIntoView({block: "nearest"}));
     };
     $("#sources").textContent = "Sources: " + all.join(" · ");
+    // The sound effects (sound.mjs): illustration, with the clips' model, licence and prompts listed.
+    $("#sources").insertAdjacentHTML("beforeend", " · Sound effects: AI-generated clips (Stable Audio 3 Small SFX) and sounds " +
+      `synthesized in the browser, illustration, not recordings of Medford; <a href="${SFX_SOURCES}">sound sources and licence</a>`);
     $("#city").checked = !!city;
     $("#city").disabled = !m.city;
     $("#city-label").title = m.city ? m.city.notice : "This build has no City of Medford layer (--no-city).";
@@ -816,6 +818,8 @@ export function createUI(ctx) {
 
   function pick(cx, cy) {
     const el = ctx.renderer.domElement, r = el.getBoundingClientRect();
+    // Moving vehicles are posed every frame; bring their matrices up to date before the ray is cast.
+    ctx.world.updateMatrixWorld();
     const hits = castAt(cx, cy, r, ctx.world.children), hit = hits[0];
     closeMenus();
     if (!hit) return hideInfo();
@@ -824,6 +828,11 @@ export function createUI(ctx) {
       if (o.userData.live && ctx.W.ride) {
         ctx.W.selected = {live: o.userData.live.id};
         return showInfo(ctx.W.ride.card(o.userData.live.id));
+      }
+      // An illustrated bus or train cannot be ridden: say so, and offer the live ones.
+      if (o.userData.transit && ctx.W.ride) {
+        ctx.W.selected = {transit: o.userData.transit};
+        return showInfo(ctx.W.ride.illustratedCard(o.userData.transit));
       }
     }
     const near = structureNear(cx, cy, r, hits);

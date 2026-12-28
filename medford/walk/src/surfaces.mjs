@@ -21,7 +21,7 @@ import {grassFinish} from "../../../viewer/memorial-lawn.mjs";
 import {sidewalk} from "../../../journey/central/sidewalk.mjs";
 
 // Kinds carried by the sidewalk batch (pavingType): see streets.mjs.
-export const KIND = {concrete: 1, brick: 2, asphalt: 3, earth: 4, loose: 5};
+export const KIND = {concrete: 1, brick: 2, asphalt: 3, earth: 4, loose: 5, infield: 6};
 
 // Asphalt: crushed stone, binder age, sealed cracks, a darker gutter with leaf litter beside the kerb,
 // and a lighter, polished wheel path is left out because the records do not say where lanes run.
@@ -61,7 +61,7 @@ function roadFinish(shader) {
 }
 
 // Sidewalks and paths: five foot concrete slabs squared to each walk, brick in running bond, asphalt,
-// tree pit soil and loose gravel, by the kind each polygon carries.
+// tree pit soil, loose gravel and ball-field infield clay, by the kind each polygon carries.
 function walkFinish(shader) {
   shader.uniforms.pvBed = {value: pavingGrain()};
   shader.vertexShader = "attribute float pavingType; varying float pvKind;\n" +
@@ -75,7 +75,10 @@ function walkFinish(shader) {
       vec4 grit=texture2D(pvBed,p*.092);
       vec4 dust=texture2D(pvBed,p*.017);
       vec3 c;
-      if(pvKind>4.5){
+      if(pvKind>5.5){
+        vec4 pebble=texture2D(pvBed,p*.31);
+        c=mix(vec3(.50,.33,.20),vec3(.66,.46,.30),dust.b)*(.86+.28*grit.r)*(1.-.12*pebble.a);
+      }else if(pvKind>4.5){
         vec4 pebble=texture2D(pvBed,p*.31);
         c=mix(vec3(.30,.27,.22),vec3(.52,.47,.39),pebble.r)*(.78+.4*dust.b)*(1.-.35*pebble.a);
       }else if(pvKind>3.5){
@@ -114,7 +117,7 @@ export const MATTE = {road: [0.97, 0.12], walk: [0.93, 0.35]};
 function waterFinish(shader) {
   shader.uniforms.wtTime = {value: 0};
   shader.uniforms.wtSky = {value: new Float32Array([0.5, 0.66, 0.8])};
-  waterFinish.uniforms = shader.uniforms;
+  (waterFinish.all ??= []).push(shader.uniforms);
   shader.fragmentShader = "uniform float wtTime; uniform vec3 wtSky;\n" + shader.fragmentShader
     .replace("#include <normal_fragment_maps>", `
       vec2 wp=(cameraPosition-vViewPosition*mat3(viewMatrix)).xz;
@@ -170,12 +173,16 @@ export function createSurfaces(THREE, {pixels = 1024, anisotropy = 4} = {}) {
   ripple.wrapS = ripple.wrapT = THREE.RepeatWrapping;
   const water = chain(new THREE.MeshStandardMaterial({color: 0x1b3a48, roughness: 0.22, metalness: 0, vertexColors: true,
     normalMap: ripple, normalScale: new THREE.Vector2(0.5, 0.5)}), "water", waterFinish);
+  // Swimming pools: the same ripple and sky over a bright aqua (the colour is illustration).
+  const pool = chain(new THREE.MeshStandardMaterial({color: 0x3fb2cf, roughness: 0.12, metalness: 0, vertexColors: true,
+    normalMap: ripple, normalScale: new THREE.Vector2(0.3, 0.3)}), "pool", waterFinish);
   const mats = {
     pave: {...base.pave, mat: pave},
     walk: {...base.walk, mat: walk},
     grass: {...base.grass, mat: grass},
     curb: {...base.solid, mat: curb},
     water: {mat: water, w: 40, h: 40},
+    pool: {mat: pool, w: 40, h: 40},
   };
   for (const v of Object.values(mats)) if (v.mat.map) v.mat.map.anisotropy = Math.min(8, anisotropy);
 
@@ -236,10 +243,10 @@ export function createSurfaces(THREE, {pixels = 1024, anisotropy = 4} = {}) {
 
   /** Moves the ripple; `sky` is an optional [r, g, b] horizon tone from the light. */
   function tick(t, sky) {
-    const u = waterFinish.uniforms;
-    if (!u) return;
-    u.wtTime.value = t;
-    if (sky) u.wtSky.value.set(sky);
+    for (const u of waterFinish.all || []) {
+      u.wtTime.value = t;
+      if (sky) u.wtSky.value.set(sky);
+    }
   }
 
   return {mats, prepare, field, tick};

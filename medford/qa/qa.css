@@ -1,13 +1,9 @@
-.qa{padding:clamp(32px,5vw,64px) 0}
-.qa h1{font:750 clamp(36px,4.4vw,56px)/1.05 system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 14px}
 .qa .lede{max-width:60ch;margin-bottom:34px}
-.qa h2{font-size:clamp(24px,2.4vw,30px);margin:44px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
 .qa dl{margin:0;max-width:72ch}
-.qa dt{font-weight:700;font-size:19px;margin:26px 0 6px}
+.qa dt{font:700 clamp(20px,1.7vw,23px)/1.2 var(--sign);letter-spacing:.02em;margin:26px 0 6px}
 .qa dd{margin:0}
 .qa dd p{margin:0 0 10px}
 .qa ul.groups{margin:8px 0 12px;padding-left:20px}
 .qa ul.groups li{margin:4px 0}
 .qa ol{max-width:72ch;padding-left:22px}
 .qa ol li{margin:12px 0}
-nav a[aria-current=page]{color:var(--ink);text-decoration:underline}

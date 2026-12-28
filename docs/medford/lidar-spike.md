@@ -65,6 +65,8 @@ VIRTUAL_ENV=~/.venvs/medford-lidar uv pip install 'laspy[lazrs]==2.7.0' lazrs==0
 
 Third-party libraries, all in the virtual environment `~/.venvs/medford-lidar` outside the repository: laspy 2.7.0 with the lazrs 0.8.2 LAZ backend, numpy 2.5.5, pyshp 3.2.0, shapely 2.2.0, pyproj 3.8.0 (with certifi 2026.11.20 as a dependency). Python 3.13.13. `requirements.txt` was not changed.
 
+Owner decision, 2026-12-27: laspy and lazrs stay out of `requirements.txt`. The LiDAR scripts keep using the separate virtual environment `~/.venvs/medford-lidar`, set up with the commands above.
+
 Steps:
 
 1. Reproject everything to the tile's system, EPSG 6348 (NAD83(2011) UTM 19N, metres). MassGIS is EPSG 26986 and the City snapshot and OpenStreetMap are WGS84. pyproj applies no datum shift between NAD83 and NAD83(2011) here.

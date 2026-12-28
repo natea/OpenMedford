@@ -1,6 +1,6 @@
 # Draft: request to TreesMedford
 
-**Status: draft, not sent.** For the owner to review and send. No lane recorded a contact address for TreesMedford; find it on the group's own site. Sources for every link and count: `docs/medford/city-gis.md` (section Trees), `docs/medford/city-sources.md` (row 3b) and `docs/medford/osm-coverage.md`. The design note that the City inventory was "funded through TreesMedford grants" (`openspec/changes/port-to-medford/design.md`) is not confirmed by any lane, so the letter asks rather than asserts it.
+**Status: draft, not sent.** For the owner to review and send. No lane recorded a contact address for TreesMedford; find it on the group's own site. Sources for every link and count: `docs/medford/city-gis.md` (section Trees), `docs/medford/city-sources.md` (row 3b) and `docs/medford/osm-coverage.md`. The design note that the City inventory was "funded through TreesMedford grants" (`openspec/changes/archive/2026-12-27-port-to-medford/design.md`) is not confirmed by any lane, so the letter asks rather than asserts it.
 
 ---
 

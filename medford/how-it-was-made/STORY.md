@@ -81,7 +81,7 @@ Retrace, the screen history on my Mac.
 ### Friday, December 26
 
 - 8:51 AM  
-  Wendy posts the Open Cambridge link in the Appsembler alumni Slack.
+  Wendy posts the Open Cambridge link in the Cambridge Nerdy Parents Slack.
 - 11:33 AM  
   I open the Slack activity view. One minute later I'm on
   burhanazeem.github.io/open-cambridge.
@@ -289,11 +289,6 @@ browser with no server of ours in between. Watching a real, live bus
 roll through Medford is the moment the model stopped feeling like a
 model.
 
-## The film
-
-2:21, made on December 27: ElevenLabs narration, Epidemic Sound music,
-Walk footage captured by script.
-
 ## What made the pace possible
 
 - **A plan before code.** OpenSpec turned "do Medford" into seven stages
@@ -316,6 +311,8 @@ openmedford.org custom domainWalk-first homepageFronts from street
 photos (Mapillary)Walk inside: iPhone LiDAR roomsRobots trained in Isaac
 Lab on the DGX SparkPer-town support as a pull request upstreamOne-block
 zoning pilotLiDAR heights citywide
+
+The plans for each of these are written up as specs: [read the specs](../specs/).
 
 Built with Claude (Fable for planning, Opus 5.5 workers), Orca, OpenSpec
 and Retrace, on top of Burhan Azeem's Open Cambridge. Map data ©

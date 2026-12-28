@@ -8,7 +8,7 @@
 //   mode()                         the drawing mode changed; tiles are rebuilt by the shell
 //   streets()                      the layer set changed (City switch); data.streets is new
 import * as THREE from "three";
-import {frameStats, readState, tileKey, writeState} from "./geo.mjs";
+import {frameStats, readState, readTarget, tileKey, writeState} from "./geo.mjs";
 import {STYLES} from "./style.mjs";
 import {illustrationsIn} from "./meshes.mjs";
 import {createData} from "./data.mjs";
@@ -31,6 +31,7 @@ import {createLive} from "./live.mjs";
 import {createReports} from "./reports.mjs";
 import {medfordLocal} from "../../../seeclickfix/scf.mjs";
 import {createRide} from "./ride-panel.mjs";
+import {createSound} from "./sound.mjs";
 import {HERE_HASH, HERE_NOTICES, askPosition, hereTarget} from "./here.mjs";
 
 const $ = s => document.querySelector(s);
@@ -270,13 +271,25 @@ async function start() {
   modules.life = createLife(ctx);
   // Ride along runs after the street life has moved the live vehicles and before the light renders.
   modules.ride = W.ride = createRide(ctx);
+  // Street sound effects follow the moved camera and street life; silent until a gesture (sound.mjs).
+  modules.sound = W.sound = createSound(ctx);
   modules.ui = createUI(ctx);
   // --- light builder: the distance beyond the loaded range (distance.mjs) ---
   modules.distance = createDistance(ctx);
   // --- end light builder ---
   modules.light = createLight(ctx);
   modules.ui.wire();
+  modules.sound.wire();
+  // "Open in the Walk" from the parcel map or the atlas: stand on the nearest street, facing the spot, as
+  // an address search does. The streets come with the layers, so a link that arrives first waits for them.
+  let layersIn = false, target = readTarget(location.hash);
+  const faceTarget = () => {
+    if (!target || !layersIn) return;
+    modules.movement.goAddress(target.x, target.y);
+    target = null;
+  };
   addEventListener("hashchange", () => {
+    if ((target = readTarget(location.hash))) return faceTarget();
     const s = readState(location.search, location.hash, m.places, m.start);
     if (Math.hypot(s.x - ctx.state.x, s.y - ctx.state.y) > 1 || Math.abs(s.heading - ctx.state.heading) > 1) modules.movement.goTo(s.x, s.y, s.heading);
   });
@@ -286,6 +299,8 @@ async function start() {
   requestAnimationFrame(frame);
   await data.loadLayers(ctx.state.city);
   ctx.emit("layers");
+  layersIn = true;
+  faceTarget();
   if (here) here.then(fix => {
     const area = new Set(m.tiles.map(t => tileKey(...t.tile)));
     const at = fix.error ? null : hereTarget(fix.lon, fix.lat, area);
@@ -297,8 +312,16 @@ async function start() {
   // requested here. The two share one request budget.
   W.budget = createBudget();
   W.board = createBoard({catalog: catalog(data.transit.rail, data.transit.bus), position: () => [ctx.state.x, ctx.state.y],
-    // A stop's point can fall under a building or in a yard: stand on the nearest street, facing the stop.
-    goTo: (x, y) => modules.movement.goAddress(x, y), budget: W.budget,
+    goTo: (x, y, place) => {
+      // A bus stop: stand on the sidewalk 4 ft along from its pole, facing the street, not at the feed's
+      // stop point, which can lie under a building or in a yard. A station, a stop with no pole, or a
+      // pole spot inside a structure: the nearest street, facing the stop.
+      const m = modules.movement, pole = place && !place.station && modules.life.stopAt(place.id);
+      if (!pole) return m.goAddress(x, y);
+      const px = pole.x - pole.v * 4, py = pole.y + pole.u * 4;
+      if (m.inside(px, py)) return m.goAddress(pole.x, pole.y);
+      m.goTo(px, py, ((Math.atan2(pole.u, pole.v) * 180) / Math.PI + 360) % 360);
+    }, budget: W.budget,
     rideable: trip => W.ride.rideable(trip), ride: id => W.ride.start(id)});
   const {rail, bus} = data.transit;
   W.live = createLive({routes: [...rail.routes, ...bus.routes].map(r => r.id), shapes: routeShapes(rail, bus),

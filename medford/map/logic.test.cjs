@@ -52,6 +52,9 @@ test('links round-trip a selection, and the atlas link uses its own keys', () =>
   assert.equal(L.toHash(['b', 0], P, B), '#struct=231408_908612');
   assert.equal(L.atlasHash(['b', 0], P, B), '#row=1');
   assert.equal(L.atlasHash(['p', 0], P, B), '#lot=F_762605_2977645');
+  assert.equal(L.walkHash(['p', 1], P, B), '#to=25.0,5.0');
+  assert.equal(L.walkHash(['b', 0], P, B), '#to=3.0,3.0');
+  assert.equal(L.walkHash(null, P, B), '');
   assert.deepEqual(L.fromHash('#par=m-9-13', P, B), ['p', 0]);
   assert.deepEqual(L.fromHash('#row=1', P, B), ['b', 0]);
   assert.equal(L.fromHash('#lot=NOPE', P, B), null);

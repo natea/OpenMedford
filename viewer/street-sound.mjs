@@ -159,7 +159,8 @@ export function createStreetSound({
     noise = {},
     created = 0,
     loading = null,
-    updates = 0;
+    updates = 0,
+    steps = 0;
   let on = readSfx(storage).on;
   const carVoices = [],
     railVoices = [],
@@ -718,6 +719,19 @@ export function createStreetSound({
     }
   }
 
+  // A soft footfall, for a passer-by close to the visitor: a low heel thud and
+  // a little grit. Synthesized; there is no footstep clip. Not logged as an
+  // event (they come several a second); stats() counts them.
+  function step(x, y, gain = 1) {
+    if (!ready()) return;
+    steps++;
+    const t = ctx.currentTime,
+      p = oneShot(x, y, 0.2, { ref: 6, rolloff: 1.4, max: 80 }),
+      g = clamp(gain, 0, 1);
+    burst(p, "brown", t, 0.09, { type: "lowpass", f0: 900, f1: 160, gain: 0.55 * g });
+    burst(p, "white", t + 0.012, 0.05, { f0: 2600, f1: 1500, q: 1.2, gain: 0.07 * g });
+  }
+
   // kind: "song" | "crow" | "goose"
   function bird(x, y, h, kind = "song") {
     if (!ready()) return;
@@ -769,6 +783,7 @@ export function createStreetSound({
       sirenDoppler: siren ? +siren.doppler.toFixed(3) : null,
       sirenPitchHz: siren ? Math.round(siren.pitch) : null,
       trafficGain: bed ? +bed.gain.value.toFixed(3) : 0,
+      steps,
       events: log.length,
       lastEvent: log.at(-1)?.name ?? "none",
       log: log.slice(),
@@ -793,6 +808,7 @@ export function createStreetSound({
     crash,
     splash,
     bird,
+    step,
     stats,
   };
 }

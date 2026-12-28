@@ -79,6 +79,76 @@ export function along(m, s, out = {x: 0, y: 0, dx: 1, dy: 0}) {
   return out;
 }
 
+/**
+ * A bus's axles through a turn. The front axle runs on the line at s; the rear axle is pulled after
+ * it at the wheelbase, so on a corner of the route the body swings round in a curve and the rear cuts
+ * the corner, as a real bus does, rather than pivoting on the polyline's vertex. `rear` is the last
+ * rear axle point (null to start); a rear that is not about a wheelbase behind (a new bus, a jump
+ * along the route) is placed on the line a straight wheelbase back. Returns {front, rear, heading,
+ * steer}: heading radians clockwise from north, steer the front wheels' angle from the body's.
+ */
+export function trailAxle(line, s, rear, base) {
+  const f = along(line, s, {});
+  const front = {x: f.x, y: f.y};
+  let rx, ry;
+  const gap = rear ? Math.hypot(f.x - rear.x, f.y - rear.y) : 0;
+  if (rear && gap > base * 0.7 && gap < base * 1.3) {
+    rx = f.x - ((f.x - rear.x) / gap) * base;
+    ry = f.y - ((f.y - rear.y) / gap) * base;
+  } else {
+    // Straight back along the line until a wheelbase away.
+    let b = s - base;
+    const q = {};
+    for (let k = 0; k < 4; k++) {
+      along(line, b, q);
+      const c = Math.hypot(q.x - f.x, q.y - f.y);
+      if (Math.abs(c - base) < 0.05 || b <= 0) break;
+      b -= base - c;
+    }
+    along(line, b, q);
+    const c = Math.hypot(q.x - f.x, q.y - f.y);
+    // Short of the line's start: continue its first segment straight back.
+    if (c < base * 0.99) [rx, ry] = [f.x - q.dx * base, f.y - q.dy * base];
+    else [rx, ry] = [q.x, q.y];
+  }
+  const heading = Math.atan2(f.x - rx, f.y - ry);
+  let steer = Math.atan2(f.dx, f.dy) - heading;
+  steer = Math.atan2(Math.sin(steer), Math.cos(steer));
+  return {front, rear: {x: rx, y: ry}, heading, steer};
+}
+
+/**
+ * Where buses run. `lines` are measured route lines a bus drives along, its body `offset` feet to the
+ * right of the line and `half` feet either side of that. Returns hit(x, y, r): true when a body of
+ * half-width r centred at (x, y) would overlap that lane anywhere along a line, so a parked car is not
+ * left standing where a bus will drive through it.
+ */
+export function busLane(lines, offset = 5.5, half = 4.25) {
+  const g = grid(200), segs = [];
+  for (const m of lines)
+    for (let k = 1; k < m.cum.length; k++) {
+      const ax = m.pts[2 * k - 2], ay = m.pts[2 * k - 1], bx = m.pts[2 * k], by = m.pts[2 * k + 1];
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 0.01) continue;
+      const sg = {ax, ay, ux: (bx - ax) / L, uy: (by - ay) / L, L};
+      segs.push(sg);
+      g.add(sg, Math.min(ax, bx) - 20, Math.min(ay, by) - 20, Math.max(ax, bx) + 20, Math.max(ay, by) + 20);
+    }
+  return (x, y, r) => {
+    let hit = false;
+    g.near(x, y, 0, sg => {
+      if (hit) return;
+      const dx = x - sg.ax, dy = y - sg.ay;
+      const t = dx * sg.ux + dy * sg.uy;
+      if (t < -r || t > sg.L + r) return;
+      // Right of travel: positive.
+      const right = dx * sg.uy - dy * sg.ux;
+      if (Math.abs(right - offset) < half + r) hit = true;
+    });
+    return hit;
+  };
+}
+
 /** A uniform grid of items by their bounding box, for nearby queries. */
 export function grid(cell = 250) {
   const cells = new Map();
@@ -560,11 +630,17 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
           if (hash(e.id, s, side) > busy) continue;
           along(e, s, p);
           const nx = p.dy * side, ny = -p.dx * side;
-          const off = e.width / 2 - 3.9;
+          // Against the kerb the lamps and poles use: where the City maps a sidewalk, its edge, else the
+          // street's illustrated half width. A street narrower than its class width keeps its cars off the
+          // sidewalk, and the poles standing just past that kerb.
+          const kerb = kerbOffset(walks, e, p.x, p.y, nx, ny);
+          const off = kerb - 3.9;
+          if (off < 7) continue;
           const x = p.x + nx * off, y = p.y + ny * off;
           if (clear(x, y) || signalAt(x, y)) continue;
+          if (walks && walks.hit(x, y, 3.2)) continue;
           // Keep the kerb in front of a City driveway clear.
-          const kx = p.x + nx * (e.width / 2 + 1.5), ky = p.y + ny * (e.width / 2 + 1.5);
+          const kx = p.x + nx * (kerb + 1.5), ky = p.y + ny * (kerb + 1.5);
           if (drives && (drives.hit(kx, ky, 6) || drives.hit(x, y, 4))) continue;
           // The kerb must not be another carriageway (a median of a divided street).
           if (onRoad(g, kx + nx * 2, ky + ny * 2, -0.5)) continue;
@@ -642,20 +718,34 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
  * the traffic on its side. Returns [{x, y, h, seed}] like furniturePlan's parked list.
  */
 export function stallPlan(g, ticks, {fill = 0.85} = {}) {
-  const marks = [];
+  const marks = [], angled = [];
   const p = {x: 0, y: 0, dx: 1, dy: 0};
   for (const [x0, y0, x1, y1] of ticks) {
     const len = Math.hypot(x1 - x0, y1 - y0);
-    if (len < 5.5 || len > 9.5) continue;
+    if (len < 5.5 || len > 22) continue;
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
     const hit = nearestEdge(g, mx, my, 70, e => e.rank >= 1);
     if (!hit) continue;
     along(hit.e, hit.s, p);
-    // Square to the street, and out at the kerb side of it, not a lane line down the middle.
-    if (Math.abs(((x1 - x0) * p.dx + (y1 - y0) * p.dy) / len) > 0.35) continue;
     const lat = (mx - p.x) * p.dy - (my - p.y) * p.dx; // right of the edge's a-to-b direction: > 0
     if (Math.abs(lat) < 8) continue;
-    marks.push({x: mx, y: my, dx: p.dx, dy: p.dy, e: hit.e, side: Math.sign(lat)});
+    const cos = Math.abs(((x1 - x0) * p.dx + (y1 - y0) * p.dy) / len);
+    // Square to the street, and out at the kerb side of it, not a lane line down the middle: a parallel
+    // stall's end mark.
+    if (len <= 9.5 && cos <= 0.35) {
+      marks.push({x: mx, y: my, dx: p.dx, dy: p.dy, e: hit.e, side: Math.sign(lat)});
+      continue;
+    }
+    // A long line at an angle to the street, out at the kerb: the side of an angled stall.
+    if (len >= 12 && cos > 0.3 && cos < 0.95) {
+      // Pointing in toward the kerb, the way a car noses into the stall.
+      let ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+      if ((ux * p.dy - uy * p.dx) * Math.sign(lat) < 0) {
+        ux = -ux;
+        uy = -uy;
+      }
+      angled.push({x: mx, y: my, ux, uy, dx: p.dx, dy: p.dy});
+    }
   }
   // A stall is the gap between a line and the next one along the kerb (the edge it falls on may change
   // between them).
@@ -679,6 +769,26 @@ export function stallPlan(g, ticks, {fill = 0.85} = {}) {
     // Facing the way traffic runs on that side (on the right of a one-way street, its own way).
     const dir = e.oneway ? e.oneway : m.side > 0 ? 1 : -1;
     out.push({x, y, h: Math.atan2(m.dx * dir, m.dy * dir) + (hash(x, y, 5) - 0.5) * 0.03, seed: Math.floor(hash(x, y, 9) * 1e6), stall: true});
+  }
+  // An angled stall is the gap between two of its side lines, about a car's width apart along the kerb
+  // and drawn the same way. The car sits between them, nose to the kerb, along the lines.
+  const aidx = grid(60);
+  for (const m of angled) aidx.add(m, m.x, m.y, m.x, m.y);
+  for (const m of angled) {
+    let next = null, best = Infinity;
+    aidx.near(m.x, m.y, 20, o => {
+      if (o === m) return;
+      const fwd = (o.x - m.x) * m.dx + (o.y - m.y) * m.dy, off = Math.abs((o.x - m.x) * m.dy - (o.y - m.y) * m.dx);
+      if (fwd >= 7 && fwd <= 16 && off < 4 && o.ux * m.ux + o.uy * m.uy > 0.95 && fwd < best) {
+        best = fwd;
+        next = o;
+      }
+    });
+    if (!next || hash(Math.round(m.x), Math.round(m.y), 31) > fill) continue;
+    // The car's middle a little toward the kerb from the lines' middles: its nose near the line ends.
+    const x = (m.x + next.x) / 2 + m.ux * 0.8, y = (m.y + next.y) / 2 + m.uy * 0.8;
+    if (out.some(o => Math.abs(o.x - x) < 5 && Math.abs(o.y - y) < 5)) continue;
+    out.push({x, y, h: Math.atan2(m.ux, m.uy) + (hash(x, y, 5) - 0.5) * 0.04, seed: Math.floor(hash(x, y, 9) * 1e6), stall: true, angled: true});
   }
   return out;
 }

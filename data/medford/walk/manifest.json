@@ -133,8 +133,8 @@
   "copyright_url": "https://www.openstreetmap.org/copyright",
   "manifest": {
    "path": "data/medford/osm/manifest.json",
-   "sha256": "03e68c782aaac5932f72a0debaecc6f30d0b116fb5bbdaa3b5ac6f519968ea9c",
-   "bytes": 4477
+   "sha256": "a2b4ccd74352e6c7aaba44fceffcb2823c080400d293bf5eef9c71e44ceea928",
+   "bytes": 5193
   },
   "places": {
    "path": "data/medford/osm/places.json",
@@ -197,6 +197,22 @@
     "key": "water",
     "count": 52,
     "label": "Water areas and waterways, for context"
+   },
+   {
+    "path": "data/medford/osm/pools.json.gz",
+    "sha256": "f592ec2a81f365ef73f5ac1ebf454df5c6b196a56ef627c692ed8c3fb2b96b2f",
+    "bytes": 1883,
+    "key": "pools",
+    "count": 12,
+    "label": "Outdoor swimming pools"
+   },
+   {
+    "path": "data/medford/osm/sand.json.gz",
+    "sha256": "9500ab5b50af86eabd12620ecae6541e51bce2dabb409e1973fede8ea7b77259",
+    "bytes": 995,
+    "key": "sand",
+    "count": 4,
+    "label": "Sand areas, such as ball-field infields"
    },
    {
     "path": "data/medford/osm/boundary.json.gz",

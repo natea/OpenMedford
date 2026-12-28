@@ -119,6 +119,34 @@
    "bytes": 44752
   },
   {
+   "layer": "pools",
+   "label": "Outdoor swimming pools",
+   "file": "pools.json.gz",
+   "selector": "way or relation with leisure=swimming_pool, not location=indoor",
+   "extract_count": 12,
+   "count": 12,
+   "inside": 12,
+   "kinds": {
+    "area": 12
+   },
+   "sha256": "f592ec2a81f365ef73f5ac1ebf454df5c6b196a56ef627c692ed8c3fb2b96b2f",
+   "bytes": 1883
+  },
+  {
+   "layer": "sand",
+   "label": "Sand areas, such as ball-field infields",
+   "file": "sand.json.gz",
+   "selector": "way or relation with natural=sand",
+   "extract_count": 4,
+   "count": 4,
+   "inside": 4,
+   "kinds": {
+    "area": 4
+   },
+   "sha256": "9500ab5b50af86eabd12620ecae6541e51bce2dabb409e1973fede8ea7b77259",
+   "bytes": 995
+  },
+  {
    "layer": "boundary",
    "label": "Medford boundary as mapped in OpenStreetMap",
    "file": "boundary.json.gz",
