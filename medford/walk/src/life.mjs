@@ -1131,7 +1131,10 @@ export function createLife(ctx) {
         // Cars pass riders who keep to the edge.
         const width = o.bike !== c.bike ? 2.6 : 5.8;
         if (fwd > 0 && side < width && Math.cos(pos[j].heading - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + o.len) / 2);
-        else if (o.bike === c.bike && Math.cos(pos[j].heading - pos[i].heading) > ONCOMING) {
+        // A car and a rider going the same way along a street pass each other; crossing, turning across or
+        // merging at a junction (on different streets), they give way to each other as two cars do.
+        else if (Math.cos(pos[j].heading - pos[i].heading) > ONCOMING
+          && (o.bike === c.bike || o.e !== c.e || Math.cos(pos[j].heading - pos[i].heading) < 0.5)) {
           // Crossing or turning in: is the other in the way ahead, or will the two meet in the next two
           // seconds, each held to its course? Of two in each other's way the later one waits; a car
           // standing in the way is always waited for, except that of two left blocking each other for
@@ -1488,12 +1491,13 @@ export function createLife(ctx) {
         const cam = ctx.camera.position, dx = cam.x - b.at[0], dy = -cam.z - b.at[1];
         const fwd = dx * Math.sin(b.at[2]) + dy * Math.cos(b.at[2]), side = Math.abs(dx * Math.cos(b.at[2]) - dy * Math.sin(b.at[2]));
         if (fwd > 0 && side < 10) b.block = fwd - 20 - 18;
-        // ... and behind a car ahead on its side of the street.
+        // ... and behind a car ahead on its side of the street, or a rider ahead in its path (a bus is
+        // 4.25 ft either side of its middle, a rider 1.2 ft).
         for (const c of cars) {
-          if (!c.at || c.bike) continue;
+          if (!c.at) continue;
           const ex = c.at.x - b.at[0], ey = c.at.y - b.at[1];
           const ahead = ex * Math.sin(b.at[2]) + ey * Math.cos(b.at[2]), off = Math.abs(ex * Math.cos(b.at[2]) - ey * Math.sin(b.at[2]));
-          if (ahead > 0 && off < 7 && Math.cos(c.at.heading - b.at[2]) > 0.5) b.block = Math.min(b.block, ahead - (BUS_LEN + c.len) / 2 - 4);
+          if (ahead > 0 && off < (c.bike ? 5.5 : 7) && Math.cos(c.at.heading - b.at[2]) > 0.5) b.block = Math.min(b.block, ahead - (BUS_LEN + c.len) / 2 - 4);
         }
       }
       runLiner(b, dt, 40, 0, 4);
@@ -1836,7 +1840,7 @@ export function createLife(ctx) {
     // A report older than the age limit is removed, also while the MBTA cannot be reached.
     const now = Date.now();
     for (const o of [...liveNow.values()]) if (now - o.row.updated > MAX_AGE_MS) dropLive(o.id);
-    // A live bus holds back behind a car stopped ahead of it on its side, then catches up to its report
+    // A live bus holds back behind a car or rider stopped ahead of it on its side, then catches up to its report
     // (it never passes the report).
     for (const o of liveNow.values()) if (!(o.kind === "bus" && carAhead(o.at))) o.v = stepVehicle(o.v, dt);
     poseLive();
@@ -1844,10 +1848,10 @@ export function createLife(ctx) {
   function carAhead(at) {
     if (!at) return false;
     for (const c of cars) {
-      if (!c.at || c.bike) continue;
+      if (!c.at) continue;
       const ex = c.at.x - at[0], ey = c.at.y - at[1];
       const ahead = ex * Math.sin(at[2]) + ey * Math.cos(at[2]), off = Math.abs(ex * Math.cos(at[2]) - ey * Math.sin(at[2]));
-      if (ahead > 0 && ahead < (BUS_LEN + c.len) / 2 + 6 && off < 7 && Math.cos(c.at.heading - at[2]) > 0.5) return true;
+      if (ahead > 0 && ahead < (BUS_LEN + c.len) / 2 + 6 && off < (c.bike ? 5.5 : 7) && Math.cos(c.at.heading - at[2]) > 0.5) return true;
     }
     return false;
   }
