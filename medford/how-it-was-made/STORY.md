@@ -289,11 +289,6 @@ browser with no server of ours in between. Watching a real, live bus
 roll through Medford is the moment the model stopped feeling like a
 model.
 
-## The film
-
-2:21, made on December 27: ElevenLabs narration, Epidemic Sound music,
-Walk footage captured by script.
-
 ## What made the pace possible
 
 - **A plan before code.** OpenSpec turned "do Medford" into seven stages

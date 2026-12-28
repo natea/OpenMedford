@@ -9,7 +9,7 @@ rm -rf "$out"
 mkdir -p "$out"
 git archive HEAD | tar -x -C "$out"
 rm -rf "$out"/.github "$out"/.gitignore "$out"/.gitattributes "$out"/.claude "$out"/deploy
-rm -f "$out"/.env* "$out"/film/open-cambridge-v18.mp4 "$out"/tour/watch.mp4
+rm -f "$out"/.env* "$out"/film/open-cambridge-v18.mp4 "$out"/tour/watch.mp4 "$out"/medford/how-it-was-made/film.mp4 "$out"/medford/how-it-was-made/film-poster.jpg
 cat > "$out"/_redirects <<'EOF'
 / /medford/ 302
 /specs /medford/specs/ 301
