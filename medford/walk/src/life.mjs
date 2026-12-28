@@ -20,7 +20,7 @@ import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {LIFE_ILLUSTRATIONS, along, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
-  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
+  lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance, trailAxle} from "./life-streets.mjs";
 import {MAX_AGE_MS, retarget, stepVehicle} from "./vehicles.mjs";
 import {TRACK, createHider, fittingMeshes, stationSigns, label, lampMeshes, nameMeshes, setNight, signalMeshes, stopMeshes, trackMeshes, vehicleLights, vertexLambert} from "./life-props.mjs";
 
@@ -35,6 +35,9 @@ const CONSISTS = {
 };
 
 const ROAD_Z = 0.05, WALK_Z = 0.42;
+// The bus model's axles (feet along it from its centre, front toward +z), hub height and tyre radius
+// (viewer/fleet-detail.mjs), and how near the camera its turning wheels are drawn.
+const BUS_FRONT_AXLE = 13.25, BUS_REAR_AXLE = -12.2, BUS_HUB_Y = 1.68, BUS_WHEEL_R = 1.67, WHEELS_SHOWN_FT = 400;
 
 /** The kerb nearest a point: {x, y} set back from the street edge, {u, v} toward the street, rank. */
 // The kerb nearest an MBTA stop point, on the stop's side of the street: {x, y} a point 2.2 ft in from
@@ -854,7 +857,7 @@ export function createLife(ctx) {
   }
 
   // Buses and trains run along MBTA shapes: lines in feet with stop distances.
-  let busShape = null;
+  let busShape = null, busWheel = null;
   const railShapes = new Map();
   function railShape(route, variant) {
     const key = route + variant;
@@ -921,14 +924,30 @@ export function createLife(ctx) {
     o.s += Math.max(0, o.v) * dt;
   }
 
-  function poseOn(mesh, line, s, half, offset, lift) {
-    const a = along(line, Math.max(0, s - half * 0.8)), b = along(line, Math.min(line.len, s + half * 0.8));
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
-    const tx = dx / d, ty = dy / d;
-    const x = (a.x + b.x) / 2 + ty * offset, y = (a.y + b.y) / 2 - tx * offset;
+  // A bus in its lane: the front axle on the line, the rear trailing it (trailAxle), the body set
+  // `offset` feet to the right of its own heading, so a corner is a curve and the lane shift does not
+  // jump at the vertex. `o` keeps
+  // the rear axle and wheel phase between frames. Returns [x, y, heading] of the body's centre.
+  function poseBus(o, mesh, line, s, offset, lift) {
+    const a = trailAxle(line, s + BUS_FRONT_AXLE, o.rear, BUS_FRONT_AXLE - BUS_REAR_AXLE);
+    const moved = o.rear ? Math.hypot(a.rear.x - o.rear.x, a.rear.y - o.rear.y) : 0;
+    o.rear = a.rear;
+    const hx = Math.sin(a.heading), hy = Math.cos(a.heading);
+    const x = a.rear.x - hx * BUS_REAR_AXLE + hy * offset, y = a.rear.y - hy * BUS_REAR_AXLE - hx * offset;
     mesh.position.set(x, ground(x, y) + lift, -y);
-    mesh.rotation.y = -Math.atan2(tx, ty) + Math.PI;
-    return [x, y, Math.atan2(tx, ty)];
+    mesh.rotation.y = -a.heading + Math.PI;
+    // The wheels roll with the distance driven, at most a wheel turn a frame so a jump along the
+    // route does not spin them; drawn only near the camera.
+    o.roll = ((o.roll || 0) + Math.min(moved, 10) / BUS_WHEEL_R) % (Math.PI * 2);
+    const wheels = mesh.userData.wheels, cam = ctx.camera.position;
+    if (wheels) {
+      const near = Math.hypot(x - cam.x, y + cam.z) < WHEELS_SHOWN_FT;
+      for (const w of wheels) {
+        w.visible = near;
+        w.rotation.x = o.roll;
+      }
+    }
+    return [x, y, a.heading];
   }
 
   // The distance s' < s along a line whose point lies `dist` feet in a straight line from the point at s.
@@ -971,7 +990,7 @@ export function createLife(ctx) {
         if (fwd > 0 && side < 10) b.block = fwd - 20 - 18;
       }
       runLiner(b, dt, 40, 0, 4);
-      const [x, y, h] = poseOn(b.meshes[0], b.line, b.s, 20, 5.5, ROAD_Z);
+      const [x, y, h] = poseBus(b, b.meshes[0], b.line, b.s, 5.5, ROAD_Z);
       b.at = [x, y, h];
       const cam = ctx.camera.position;
       if (b.s >= b.line.len - 1 || Math.hypot(x - cam.x, y + cam.z) > 1500) drop(buses, i);
@@ -1059,6 +1078,29 @@ export function createLife(ctx) {
   }
   // `live` (a live vehicle's {id, route, headsign}) makes a live position: named and labelled as one,
   // signed with the feed's route and trip headsign, never labelled illustration.
+  // A wheel face in the bus model's frame (axle along x): a light rim, a dark hub and five dark lug
+  // nuts off centre, so its turning shows. One geometry shared by every bus.
+  function wheelFace(T) {
+    const parts = [[1.06, 0.07, 0, 0, 0xb9c0c4], [0.42, 0.11, 0, 0, 0x3a3f44]];
+    for (let k = 0; k < 5; k++) parts.push([0.13, 0.11, 0.66 * Math.cos((k * 2 * Math.PI) / 5), 0.66 * Math.sin((k * 2 * Math.PI) / 5), 0x2b2f33]);
+    parts.push([0.09, 0.12, 0, 0.25, 0xe8eaeb]);
+    const xyz = [], nrm = [], rgb = [], c = new T.Color();
+    for (const [r, t, y, z, hex] of parts) {
+      const g = new T.CylinderGeometry(r, r, t, r > 0.5 ? 24 : 8).rotateZ(Math.PI / 2).translate(0, y, z).toNonIndexed();
+      xyz.push(...g.attributes.position.array);
+      nrm.push(...g.attributes.normal.array);
+      c.setHex(hex);
+      for (let i = 0; i < g.attributes.position.count; i++) rgb.push(c.r, c.g, c.b);
+      g.dispose();
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+    g.setAttribute("normal", new T.Float32BufferAttribute(nrm, 3));
+    g.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+
   function makeBus(line, live = null) {
     if (!busShape) busShape = busGeometry();
     const mesh = new THREE.Mesh(busShape, vertexLambert(THREE));
@@ -1067,6 +1109,19 @@ export function createLife(ctx) {
     // Both answer a tap: a live bus's card offers Ride along (ride-panel.mjs); an illustrated one's says
     // it cannot be ridden and how to see the live ones (userData.transit).
     if (!live) mesh.userData.transit = "bus";
+    // Wheel faces that turn: a rim with lugs over each of the model's four wheels, rolled by poseBus.
+    if (!busWheel) busWheel = wheelFace(THREE);
+    mesh.userData.wheels = [];
+    for (const side of [-1, 1])
+      for (const z of [BUS_FRONT_AXLE, BUS_REAR_AXLE]) {
+        const w = new THREE.Mesh(busWheel, vertexLambert(THREE));
+        w.position.set(side * 4.5, BUS_HUB_Y, z);
+        // A tap on a wheel is a tap on the bus (ui.mjs walks up to it).
+        w.userData = {keep: true};
+        w.name = "bus wheel";
+        mesh.add(w);
+        mesh.userData.wheels.push(w);
+      }
     const sign = live ? liveBusSign(live) : line && line.route && busSign(line);
     if (sign) {
       // Panels in the bus model's own frame (front toward +z): over the windscreen, on the door side
@@ -1264,7 +1319,7 @@ export function createLife(ctx) {
   }
   function poseLive() {
     for (const o of liveNow.values()) {
-      if (o.kind === "bus") o.at = poseOn(o.meshes[0], o.v.shape, o.v.s, 20, 5.5, ROAD_Z);
+      if (o.kind === "bus") o.at = poseBus(o, o.meshes[0], o.v.shape, o.v.s, 5.5, ROAD_Z);
       else hang(o.meshes, o.v.shape, o.v.s, TRACK.spacing / 2);
     }
   }
@@ -1297,6 +1352,17 @@ export function createLife(ctx) {
     }
     const base = o.meshes[0].position.y - (o.kind === "bus" ? ROAD_Z : TRACK.railTop);
     return {id, kind: o.kind, x, y, z: base, heading, row: o.row, item: o.item, status: o.v.status, line: o.v.shape};
+  }
+  /**
+   * Where the pole of an MBTA bus stop stands (at the kerb, on the City sidewalk where one is mapped):
+   * {x, y, u, v}, (u, v) the unit vector toward the street. Null for an unknown stop. The Departures board
+   * stands the walker here rather than at the schedule feed's stop point, which can fall inside a building.
+   */
+  function stopAt(id) {
+    if (!ensure()) return null;
+    if (!plan.stopIndex) plan.stopIndex = new Map([...plan.stopsByTile.values()].flat().map(st => [st.id, st]));
+    const st = plan.stopIndex.get(id);
+    return st ? {x: st.x, y: st.y, u: st.u, v: st.v} : null;
   }
   /** The drawn live vehicles, for the board's Ride buttons: [{id, route, trip, headsign, kind}]. */
   const liveDrawn = () => liveOn && illustrated() ? [...liveNow.values()].map(o => ({id: o.id, route: o.row.route, trip: o.row.trip || "",
@@ -1426,6 +1492,7 @@ export function createLife(ctx) {
     liveHold,
     livePose,
     liveDrawn,
+    stopAt,
     stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},

@@ -69,6 +69,44 @@ export function along(m, s, out = {x: 0, y: 0, dx: 1, dy: 0}) {
   return out;
 }
 
+/**
+ * A bus's axles through a turn. The front axle runs on the line at s; the rear axle is pulled after
+ * it at the wheelbase, so on a corner of the route the body swings round in a curve and the rear cuts
+ * the corner, as a real bus does, rather than pivoting on the polyline's vertex. `rear` is the last
+ * rear axle point (null to start); a rear that is not about a wheelbase behind (a new bus, a jump
+ * along the route) is placed on the line a straight wheelbase back. Returns {front, rear, heading,
+ * steer}: heading radians clockwise from north, steer the front wheels' angle from the body's.
+ */
+export function trailAxle(line, s, rear, base) {
+  const f = along(line, s, {});
+  const front = {x: f.x, y: f.y};
+  let rx, ry;
+  const gap = rear ? Math.hypot(f.x - rear.x, f.y - rear.y) : 0;
+  if (rear && gap > base * 0.7 && gap < base * 1.3) {
+    rx = f.x - ((f.x - rear.x) / gap) * base;
+    ry = f.y - ((f.y - rear.y) / gap) * base;
+  } else {
+    // Straight back along the line until a wheelbase away.
+    let b = s - base;
+    const q = {};
+    for (let k = 0; k < 4; k++) {
+      along(line, b, q);
+      const c = Math.hypot(q.x - f.x, q.y - f.y);
+      if (Math.abs(c - base) < 0.05 || b <= 0) break;
+      b -= base - c;
+    }
+    along(line, b, q);
+    const c = Math.hypot(q.x - f.x, q.y - f.y);
+    // Short of the line's start: continue its first segment straight back.
+    if (c < base * 0.99) [rx, ry] = [f.x - q.dx * base, f.y - q.dy * base];
+    else [rx, ry] = [q.x, q.y];
+  }
+  const heading = Math.atan2(f.x - rx, f.y - ry);
+  let steer = Math.atan2(f.dx, f.dy) - heading;
+  steer = Math.atan2(Math.sin(steer), Math.cos(steer));
+  return {front, rear: {x: rx, y: ry}, heading, steer};
+}
+
 /** A uniform grid of items by their bounding box, for nearby queries. */
 export function grid(cell = 250) {
   const cells = new Map();

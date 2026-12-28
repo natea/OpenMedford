@@ -269,6 +269,12 @@ async function check(browser, phone) {
   await page.waitForSelector(".board-ride", {timeout: 15000});
   assert.equal(await page.locator(".board-row").count(), 2);
   assert.equal(await page.locator(".board-ride").count(), 1, "only the trip with a drawn vehicle offers Ride");
+  const clear = await page.$eval(".board-list li.rideable", li => {
+    const row = li.querySelector(".board-row").getBoundingClientRect(), ride = li.querySelector(".board-ride").getBoundingClientRect();
+    const info = li.querySelector(".board-info").getBoundingClientRect(), time = li.querySelector(".board-time").getBoundingClientRect();
+    return row.right <= ride.left + 0.5 && info.right <= time.left + 0.5;
+  });
+  assert.ok(clear, "the Ride button sits beside the row's times, and the stop name wraps clear of them");
   await shot("board");
   if (phone) await page.locator(".board-ride").tap();
   else await page.locator(".board-ride").click();

@@ -176,7 +176,8 @@ const meshes = (page, pattern) => page.evaluate(src => {
   const re = new RegExp(src), out = [];
   window.medfordWalk.scene.traverseVisible(o => {
     if (re.test(o.name)) out.push({name: o.name, x: o.position.x, y: -o.position.z, live: o.userData.live || null,
-      illustration: o.userData.illustration || null, signs: o.children.map(c => c.name), labels: o.children.map(c => !!c.userData.illustration)});
+      illustration: o.userData.illustration || null, signs: o.children.filter(c => / sign /.test(c.name)).map(c => c.name), wheels: o.children.filter(c => c.name === "bus wheel").length,
+      labels: o.children.map(c => !!c.userData.illustration)});
   });
   return out;
 }, pattern.source);
@@ -228,6 +229,7 @@ async function live(page, viewport, outside, shot, phone) {
     // 3.3: signs from the feed, markup as characters, the route alone without a trip.
     assert.deepEqual(b.signs, Array(3).fill("live bus sign (96  HARVARD <B>)"));
     assert.ok(b.labels.every(x => !x), "its signs are not labelled illustration either");
+    assert.equal(b.wheels, 4, "four wheels that roll");
     assert.deepEqual(buses.find(m => m.live.id === "y1902").signs, Array(3).fill("live bus sign (95)"));
     // 3.2: the Orange train's head car on the drawn track near Wellington.
     const cars = await meshes(page, /^Orange train \(live position\)$/);
