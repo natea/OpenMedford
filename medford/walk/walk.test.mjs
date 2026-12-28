@@ -1173,7 +1173,8 @@ test("live vehicles 1.3: a report becomes a plain row, and bad, unplaced, foreig
   assert.deepEqual(rows.map(r => r.id), ["y1234", "O-5468", "y2000"]);
   const [x, y] = live.project(at.lon, at.lat);
   assert.deepEqual(rows[0], {id: "y1234", route: "96", direction: 1, x, y, bearing: 271, status: "IN_TRANSIT_TO",
-    updated: LIVE_NOW - 5000, headsign: "Harvard <b>via</b> Davis"}, "markup stays plain text");
+    updated: LIVE_NOW - 5000, headsign: "Harvard <b>via</b> Davis", trip: "t96"}, "markup stays plain text");
+  assert.equal(rows[1].trip, "tO", "ride along 1.1: the trip id is kept for the ride and the board");
   assert.ok(Math.hypot(x - 7362.6, y + 6377.9) < 30, "a Wellington platform lands at Wellington");
   assert.deepEqual([rows[1].status, rows[1].headsign], ["STOPPED_AT", "Oak Grove"]);
   assert.deepEqual([rows[2].status, rows[2].bearing, rows[2].direction, rows[2].headsign], [null, null, null, ""],
@@ -1375,4 +1376,190 @@ test("live vehicles: the inverse projection, the phone cap and the status words"
   assert.equal(words({failure: "unavailable"}).line, "Live positions unavailable: the MBTA could not be reached. Trying again.");
   assert.equal(words({failure: "delayed", checked: at}).line,
     "Live positions delayed: the MBTA is limiting requests. Waiting before asking again. Last checked 9:14a ET.");
+});
+
+// ---------- ride along (openspec/changes/medford-ride-along) ----------
+
+const ride = await import("./src/ride.mjs");
+const rideBoundary = gz("data/medford/osm/boundary.json.gz").features.flatMap(f => f.g);
+const busStopIndex = new Map(liveBus.stops.map(s => [s.id, s]));
+const shape96 = liveShapes.find(m => m.route === "96" && m.direction === 1);
+const orange1 = liveShapes.find(m => m.route === "Orange" && m.direction === 1);
+
+test("ride along 1.1: a bus shape carries its pattern's stops in route order", () => {
+  const pattern = liveBus.routes.find(r => r.id === "96").patterns.find(p => p.direction === 1 && p.typicality === "typical");
+  assert.deepEqual(shape96.stops, pattern.stops);
+  assert.ok(shape96.stops.length > 3);
+  assert.ok(liveShapes.filter(m => m.route === "Orange").every(m => !m.stops), "rail shapes carry no stop list: stations are by route");
+  // An invalid trip id is dropped, never kept as text.
+  const feed = {data: [{type: "vehicle", id: "y1", attributes: {latitude: 42.4184, longitude: -71.1062, updated_at: new Date(LIVE_NOW).toISOString()},
+    relationships: {route: {data: {type: "route", id: "96"}}, trip: {data: {type: "trip", id: "bad trip!"}}}}], included: []};
+  assert.equal(live.readVehicles(feed, {routes: liveRoutes, now: LIVE_NOW})[0].trip, "");
+});
+
+test("ride along 1.2: the chase eye is behind and above, the seat eye ahead of the front, never under the ground", () => {
+  const north = {x: 0, y: 0, z: 10, heading: 0, kind: "bus"}, east = {...north, heading: Math.PI / 2};
+  const r = ride.startRide({id: "y1", route: "96"});
+  assert.equal(r.view, "chase");
+  assert.equal(r.kind, "bus");
+  let f = ride.follow(north, r);
+  assert.ok(Math.abs(f.eye[0]) < 1e-9 && f.eye[1] < -60 && f.eye[2] > 10 + 20, "behind (south of) and above a bus heading north: " + f.eye);
+  assert.deepEqual(f.at, [0, 0, 10 + ride.LOOK_FT]);
+  f = ride.follow(east, r);
+  assert.ok(f.eye[0] < -60 && Math.abs(f.eye[1]) < 1e-9, "west of a bus heading east");
+  const a = ride.aim(f.eye, f.at);
+  assert.ok(Math.abs(a.yaw - Math.PI / 2) < 1e-9 && a.pitch < 0, "looks east and down at the bus");
+  // A train is followed from farther back.
+  assert.ok(Math.abs(ride.follow({...north, kind: "rail"}, r).eye[1]) > Math.abs(ride.follow(north, r).eye[1]));
+  // The eye stays CLEAR_FT over a hill behind the vehicle.
+  f = ride.follow(north, r, () => 200);
+  assert.equal(f.eye[2], 200 + ride.CLEAR_FT);
+  // Seat: 1 ft ahead of the front (a bus front is 20 ft ahead of its centre), at seat height, looking along.
+  const seat = ride.toggleView(r);
+  assert.equal(seat.view, "seat");
+  f = ride.follow(north, seat);
+  assert.deepEqual(f.eye.map(v => +v.toFixed(6)), [0, ride.BUS_HALF_FT + ride.SEAT_AHEAD_FT, 10 + ride.SEAT_FT.bus]);
+  assert.ok(f.at[1] > f.eye[1] + 50 && Math.abs(f.at[2] - f.eye[2]) < 1e-9, "level and ahead");
+  assert.deepEqual(ride.follow({...north, kind: "rail"}, seat).eye.map(v => +v.toFixed(6)), [0, ride.SEAT_AHEAD_FT, 10 + ride.SEAT_FT.rail],
+    "a train's drawn point is its head");
+  assert.equal(ride.toggleView(seat).view, "chase");
+});
+
+test("ride along 1.2: dragging and zooming change the view within limits, never the vehicle", () => {
+  let r = ride.startRide({id: "y1", route: "96", trip: "t1", headsign: "Harvard"});
+  const before = {id: r.id, route: r.route, trip: r.trip};
+  r = ride.look(r, -10000, 10000);
+  assert.ok(r.pitch <= ride.PITCH_MAX && r.pitch >= ride.PITCH_MIN && r.orbit >= -Math.PI && r.orbit <= Math.PI);
+  r = ride.zoom(r, 1000);
+  assert.equal(r.zoom, ride.ZOOM_MIN);
+  r = ride.zoom(r, 0.0001);
+  assert.equal(r.zoom, ride.ZOOM_MAX);
+  assert.equal(ride.zoom(r, -2).zoom, r.zoom, "a nonsense factor changes nothing");
+  const seat = ride.look(ride.toggleView(r), 0, -100000);
+  assert.equal(seat.tilt, ride.TILT_MAX);
+  assert.deepEqual({id: seat.id, route: seat.route, trip: seat.trip}, before);
+});
+
+test("ride along 1.2: the view heading eases the short way round, across north without a jump", () => {
+  assert.equal(ride.easeAngle(null, 1), 1);
+  let h = 3.0;
+  const target = -3.0; // 0.28 rad away across south
+  const seen = [];
+  for (let k = 0; k < 60; k++) seen.push((h = ride.easeAngle(h, target, 1 / 30)));
+  for (let k = 1; k < seen.length; k++) {
+    const step = Math.abs(Math.atan2(Math.sin(seen[k] - seen[k - 1]), Math.cos(seen[k] - seen[k - 1])));
+    assert.ok(step < 0.05, "no jump: " + step);
+  }
+  assert.ok(Math.abs(Math.atan2(Math.sin(h - target), Math.cos(h - target))) < 0.01, "arrives");
+  assert.equal(ride.easeAngle(0.5, 0.5, 1), 0.5);
+});
+
+test("ride along 1.3: the stops ahead of a 96 report, in route order, with passed and distant stops left out", () => {
+  const along = shape96.stops.map(id => ({id, s: live.nearestOn(shape96, ...busStopIndex.get(id).point)}));
+  const on = along.filter(a => a.s.d <= ride.STOP_TOLERANCE_FT.bus).sort((a, b) => a.s.s - b.s.s);
+  assert.ok(on.length >= 5, "the pattern's stops lie on its shape");
+  // A report 10 ft past the second stop: the second counts as passed, the next three are listed.
+  const s = on[1].s.s + 10;
+  const ahead = ride.stopsAhead(shape96, s, {route: "96", stopIndex: busStopIndex});
+  assert.deepEqual(ahead.map(a => a.id), on.slice(2, 5).map(a => a.id));
+  assert.ok(ahead.every((a, k) => k === 0 || a.ahead >= ahead[k - 1].ahead), "nearest first");
+  assert.ok(ahead.every(a => a.ahead % 10 === 0 && a.ahead > ride.PASSED_FT - 10));
+  assert.equal(ahead[0].name, busStopIndex.get(ahead[0].id).name);
+  // A stop within PASSED_FT ahead is behind the report already.
+  assert.ok(!ride.stopsAhead(shape96, on[2].s.s - ride.PASSED_FT + 1, {route: "96", stopIndex: busStopIndex}).some(a => a.id === on[2].id));
+  // Past the last stop: nothing.
+  assert.deepEqual(ride.stopsAhead(shape96, shape96.len, {route: "96", stopIndex: busStopIndex}), []);
+  // A stop far off the shape is not on it.
+  const far = new Map([[on[3].id, {...busStopIndex.get(on[3].id), point: [on[3].s.s, 999999]}]]);
+  assert.deepEqual(ride.stopsAhead({...shape96, stops: [on[3].id]}, 0, {route: "96", stopIndex: far}), []);
+  assert.deepEqual(ride.stopsAhead(null, 0), []);
+  assert.deepEqual(ride.stopsAhead(shape96, NaN, {route: "96", stopIndex: busStopIndex}), []);
+});
+
+test("ride along 1.3: a northbound Orange Line train has Wellington ahead until it passes it", () => {
+  const welln = liveRail.stations.find(s => s.id === "place-welln");
+  const hit = live.nearestOn(orange1, ...welln.point);
+  assert.ok(hit.d < ride.STOP_TOLERANCE_FT.rail);
+  const opts = {route: "Orange", stations: liveRail.stations};
+  assert.deepEqual(ride.stopsAhead(orange1, hit.s - 500, opts).map(a => a.id), ["place-welln"]);
+  assert.deepEqual(ride.stopsAhead(orange1, hit.s - 500, opts)[0].ahead, 500);
+  assert.deepEqual(ride.stopsAhead(orange1, hit.s + 5, opts), [], "no other Orange station in Medford ahead");
+  assert.deepEqual(ride.stopsAhead(orange1, hit.s - 500, {route: "Green-E", stations: liveRail.stations}), [], "only stations of the route");
+  assert.equal(ride.distanceText(500), "500 ft");
+  assert.equal(ride.distanceText(3), "10 ft");
+  assert.equal(ride.distanceText(5280), "1.0 mi");
+});
+
+test("ride along 1.4: a ride ends for each reason, in order, and goes on otherwise", () => {
+  const r = ride.startRide({id: "y1", route: "96", trip: "t1", headsign: "Harvard"});
+  const square = manifest.places.find(p => p.key === "medford-square");
+  const inside = {row: {x: square.point[0] / 10, y: square.point[1] / 10, trip: "t1"}};
+  assert.ok(ride.inMedford(inside.row.x, inside.row.y, rideBoundary), "Medford Square is in Medford");
+  // Davis Square, Somerville, is outside: about 9,000 ft south of Medford Square.
+  const [dx, dy] = live.project(-71.1218, 42.3967);
+  assert.equal(ride.inMedford(dx, dy, rideBoundary), false, "Davis Square is not");
+  const base = {liveOn: true, mode: "illustrated", pose: inside, where: "placed", boundary: rideBoundary};
+  assert.equal(ride.rideEnd(r, base), "");
+  assert.equal(ride.rideEnd(r, {...base, mode: "geometry", liveOn: false}), "geometry", "Geometry first: it also turns live off");
+  assert.equal(ride.rideEnd(r, {...base, liveOn: false}), "live");
+  assert.equal(ride.rideEnd(r, {...base, pose: null, where: undefined}), "absent");
+  assert.equal(ride.rideEnd(r, {...base, pose: null, where: "outside"}), "outside");
+  assert.equal(ride.rideEnd(r, {...base, pose: null, where: "off"}), "off");
+  assert.equal(ride.rideEnd(r, {...base, pose: null, where: "placed"}), "stale", "placed in the last answer but no longer drawn: aged out");
+  assert.equal(ride.rideEnd(r, {...base, pose: {row: {x: dx, y: dy, trip: "t1"}}}), "left");
+  assert.equal(ride.rideEnd(r, {...base, pose: {row: {...inside.row, trip: "t2"}}}), "trip");
+  assert.equal(ride.rideEnd({...r, trip: ""}, {...base, pose: {row: {...inside.row, trip: "t2"}}}), "", "no trip at the start: no trip test");
+  assert.equal(ride.rideEnd(r, {...base, pose: {row: {...inside.row, trip: ""}}}), "", "a report without a trip is not a new trip");
+  for (const [reason, text] of [["exit", "You got off. Back where you were walking."], ["live", "Ride ended: Live vehicles is off."],
+    ["geometry", "Ride ended: Geometry draws no vehicles."], ["absent", "Ride ended: the MBTA no longer reports this bus."],
+    ["left", "Ride ended: this bus left Medford."], ["outside", "Ride ended: this bus left Medford."],
+    ["off", "Ride ended: this bus left the mapped route."], ["stale", "Ride ended: this bus's last report is more than 90 seconds old."],
+    ["trip", "Ride ended: this bus finished its trip."]]) assert.equal(ride.endMessage(reason), text, reason);
+  assert.equal(ride.endMessage("left", "rail"), "Ride ended: this train left Medford.");
+  assert.equal(ride.endMessage("nonsense"), "Ride ended.");
+  assert.equal(ride.rideTitle(r), "Bus 96 to Harvard");
+  assert.equal(ride.rideTitle({kind: "rail", route: "Orange", headsign: "Oak Grove"}, "Orange Line"), "Orange Line to Oak Grove");
+  assert.equal(ride.rideTitle({kind: "bus", route: "95", headsign: ""}), "Bus 95");
+});
+
+test("ride along 1.4: a board row rides only the drawn vehicle of its own trip", () => {
+  const drawn = [{id: "y1", trip: "t1"}, {id: "y2", trip: ""}, {id: "y3", trip: "t3"}];
+  assert.equal(ride.vehicleForTrip(drawn, "t3").id, "y3");
+  assert.equal(ride.vehicleForTrip(drawn, "t9"), null);
+  assert.equal(ride.vehicleForTrip(drawn, ""), null, "an empty trip matches nothing, not the vehicle without a trip");
+  assert.equal(ride.vehicleForTrip([], "t1"), null);
+});
+
+test("ride along 1.4: followed between two reports, the vehicle never passes the latest one", () => {
+  // Two reports 300 ft apart along the 96, 10 s apart; the drawn vehicle steps at 60 frames a second
+  // for 20 s with no third report. The ride follows that drawn point and so never runs ahead.
+  const first = live.retarget(null, {shape: shape96, s: 1000});
+  let v = live.retarget(first, {shape: shape96, s: 1300}), worst = 0;
+  const r = {...ride.startRide({id: "y1", route: "96"}), yaw: 0};
+  for (let k = 0; k < 1200; k++) {
+    v = live.stepVehicle(v, 1 / 60);
+    worst = Math.max(worst, v.s);
+    const pose = {x: 0, y: v.s, z: 0, heading: 0, kind: "bus"};
+    const f = ride.follow(pose, r);
+    assert.ok(f.at[1] <= 1300 + 1e-9 && f.eye[1] < f.at[1], "the camera looks at the drawn point and stands behind it");
+  }
+  assert.equal(worst, 1300, "reaches the report and stops");
+  assert.equal(v.s, 1300);
+  // Stopped at a stop: it stands still.
+  let stopped = live.retarget(v, {shape: shape96, s: 1500, status: "STOPPED_AT"});
+  const s0 = stopped.s;
+  for (let k = 0; k < 60; k++) stopped = live.stepVehicle(stopped, 1 / 60);
+  assert.equal(stopped.s, s0);
+});
+
+test("ride along: the pure module asks nothing and keeps nothing; the panel stores nothing and leaves the address", () => {
+  const src = f => readFileSync(resolve(root, "medford/walk/src/" + f), "utf8");
+  assert.doesNotMatch(src("ride.mjs"), /\bfetch\(|XMLHttpRequest|\bdocument\.|\bwindow\.|localStorage|sessionStorage|setTimeout|setInterval|Date\.now|from "three"|https?:\/\//);
+  const panel = src("ride-panel.mjs");
+  assert.doesNotMatch(panel, /\bfetch\(|XMLHttpRequest|localStorage|sessionStorage|history\.|location\.|ctx\.save\(|ctx\.state\.[xy]\s*=|ctx\.state\.heading\s*=/);
+  // Feed text reaches the panel as text, and the card escapes it.
+  assert.doesNotMatch(panel, /\.innerHTML\s*=/);
+  assert.match(panel, /esc\(head\)/);
+  // The board offers Ride only through its rideable check.
+  assert.match(src("board.mjs"), /const v = rideable\(row\.tripId\);\n\s+if \(v\) \{/);
 });

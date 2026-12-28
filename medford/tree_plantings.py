@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Transcribe the City of Medford tree planting lists for 2020 to 2022.
 
-Reads the owner-supplied documents in trees/tree-maps/ and writes
+Reads the owner-supplied documents in sources/medford/trees/ and writes
 data/medford/tree-plantings.csv, one row per source entry, keeping the
 location and species text as written. Nothing is geocoded.
 
@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "trees" / "tree-maps"
+SRC = ROOT / "sources" / "medford" / "trees"
 OUT = ROOT / "data" / "medford" / "tree-plantings.csv"
 F2020 = "Fall-2020-Tree-Planting-FINAL.pdf"
 F2021 = "New-Trees-Planted-in-2021.pdf"

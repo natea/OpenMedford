@@ -29,7 +29,15 @@ Terms of Use, effective 15 February 2024, read at https://www.mapillary.com/term
 - Section 13, the one stated derive permission: "we permit you and others to use the Mapillary Services, and all Content included therein, to develop, edit and contribute content to OpenStreetMap or the Overture Maps Foundation."
 - Section 12 sets extra terms for commercial use. This project is not commercial, so Section 12 is not relied on.
 
-Why unclear and not yes: the CC BY-SA license would allow the layer. The terms route photo use through that license, which points to yes. But the use here (download photos through the API, read attributes with a model, publish them) is an extraction method that the terms neither approve nor name, and Section 13 names only OpenStreetMap and Overture. Mapillary's help article on licenses, which may say more, refused with HTTP 403 again at 14:59:08Z. I did not retry it.
+Why unclear and not yes: the CC BY-SA license would allow the layer. The terms route photo use through that license, which points to yes. But the use here (download photos through the API, read attributes with a model, publish them) is an extraction method that the terms neither approve nor name, and Section 13 names only OpenStreetMap and Overture. Mapillary's help article on licenses refused automated requests with HTTP 403 again at 14:59:08Z. I did not retry it.
+
+The owner opened that article in a browser and supplied its text on 2026-12-27. It is titled "CC-BY-SA license for open data" and marked "1 year ago Updated", with no exact date. What it adds:
+
+- "All images on Mapillary are shared under a CC-BY-SA license, which in short means that anyone can look at and distribute your images, and even modify them a bit, as long as they give attribution." This states no exception, unlike Section 3 of the terms ("unless we indicate otherwise").
+- Its model credit is: "Title" with a link to the Mapillary image, "by" the username with a link to the user profile, "licensed under CC-BY-SA". Naming the user conflicts with design decision 6 (no user names in the layer). CC BY-SA 4.0 Section 3(a)(2) allows a link to the photo page instead, and the page shows the user name.
+- "Feel free to contact us at support@mapillary.com if you're unsure about licenses and attribution".
+
+The article does not change the verdict. It speaks of looking at, sharing and lightly modifying images. It says nothing about deriving data outside OpenStreetMap, and it does not lift Section 5 or the Section 3 reservation. It does name the channel that could settle the question: support@mapillary.com. Writing to it is an outside message, so it is the owner's call.
 
 Mapillary API documentation, read at https://www.mapillary.com/developer/api-documentation on 2026-12-27T14:59:02Z, says nothing on licenses or derived data. It gives the fields, limits and header used in task 1.3.
 
@@ -180,11 +188,12 @@ Every claim above, with the URL that supports it and the date checked (UTC).
 | 15 | KartaView photo within 25 m of 0.111 of public street length and 0.088 of all street length | https://api.kartaview.org/2.0/photo/ (same file) | 2026-12-27T15:12:11Z |
 | 16 | 3,561 structures faced by Mapillary, 508 by KartaView | https://graph.mapillary.com/images and https://api.kartaview.org/2.0/photo/ (saved files above) | 2026-12-27T15:20:32Z |
 | 17 | KartaView 50 m search at 42.4184, -71.1062 returns the same photos as the 215 m search within 50 m | https://api.kartaview.org/2.0/photo/?lat=42.4184&lng=-71.1062&radius=50&itemsPerPage=100 | 2026-12-27T15:12:49Z |
+| 18 | Mapillary help article "CC-BY-SA license for open data": all images CC-BY-SA; model credit names title, user and license; contact support@mapillary.com. Text supplied by the owner from a browser, since the page refuses automated requests | https://help.mapillary.com/hc/en-us/articles/115001770409-Licenses | 2026-12-27T15:39:23Z |
 
 ## Not verified
 
 - Whether Mapillary approves this use. Needs Mapillary's written word (owner's call).
-- Mapillary's help article on licenses (HTTP 403).
+- Mapillary's help article on licenses, by this project's own fetch (HTTP 403). The owner's browser copy is quoted above. Whether it is the same article as the URL's slug "Licenses" was not confirmed.
 - The license shown on each Medford photo page, on either service.
 - Whether the attribute list is Adapted Material under copyright law.
 - The real field of view of each camera.
@@ -206,5 +215,5 @@ print('claim rows',len(rows),'missing url or date',len(bad),bad)"
 Output on 2026-12-27:
 
 ```
-docs/medford/photo-facades-gate.md claim rows 17 missing url or date 0 []
+docs/medford/photo-facades-gate.md claim rows 18 missing url or date 0 []
 ```

@@ -4,7 +4,7 @@ Checked 2026-12-27 UTC. Task 1.9 of the `port-to-medford` change.
 
 ## What these are
 
-Six documents published by the City of Medford. The project owner downloaded them from the Tree Inventory section of the Forestry page, https://www.medfordma.org/departments/forestry, and placed them in `trees/tree-maps/`. The City site refuses automated requests (HTTP 403), so the link for each single file was not recorded by a program. The page address above is the source of record until someone copies the six links by hand.
+Six documents published by the City of Medford. The project owner downloaded them from the Tree Inventory section of the Forestry page, https://www.medfordma.org/departments/forestry, and placed them in `sources/medford/trees/`. The City site refuses automated requests (HTTP 403), so the link for each single file was not recorded by a program. The page address above is the source of record until someone copies the six links by hand.
 
 No license or reuse statement appears in any of the documents. They are public records of a Massachusetts city. Reuse terms are not confirmed.
 
@@ -17,7 +17,7 @@ No license or reuse statement appears in any of the documents. They are public r
 | `New_Tree_Plantings_3_2023_E_Size.pdf` | Map: New Tree Plantings - 2022 | 2023-03 | printed "City of Medford, MA Engineering Department (GIS) - March 2023"; PDF created 2023-03-21 | 4900091 | `9c0a63dce2c22f05d273c336d44777c39191fe22bf27233801c85f6e7196784f` |
 | `Tree_Plantings_2022_and_2023.pdf` | Map: Municipal Tree Plantings Years 2022 and 2023 | 2024-04 | printed "City of Medford, MA Engineering Department - April 2024"; PDF created 2024-04-12 | 13767758 | `cc5d4634ccbc04e831a809ab042dc75d3e925c7a110416912e13e595ccd07a11` |
 
-Reproduce the checksums with `shasum -a 256 trees/tree-maps/*`.
+Reproduce the checksums with `shasum -a 256 sources/medford/trees/*`.
 
 ## Transcription
 

@@ -16,11 +16,14 @@ function el(kind, className, text) {
   return item;
 }
 
-export function createBoard({catalog, position, goTo, budget = null, fetcher = (url, init) => fetch(url, init)}) {
+// rideable(tripId) -> the drawn live vehicle of that trip or null, ride(vehicleId): ride along (ride-panel.mjs).
+// A row offers Ride only when its trip has a drawn live vehicle; nothing is guessed from a prediction.
+export function createBoard({catalog, position, goTo, budget = null, fetcher = (url, init) => fetch(url, init),
+  rideable = () => null, ride = () => false}) {
   const panel = $("board"), button = $("departures"), select = $("board-stop"), list = $("board-list");
   const state = $("board-state"), caption = $("board-caption"), body = $("board-body"), fold = $("board-fold");
   let open = false, pinned = "", board = null, key = "", rows = [], filter = "", ready = false, checked = 0;
-  let timer = 0, watch = 0, controller = null, lastRequest = 0, failure = "";
+  let timer = 0, watch = 0, controller = null, lastRequest = 0, failure = "", riders = "";
 
   select.append(new Option("Where I am", ""));
   const group = document.createElement("optgroup");
@@ -74,6 +77,17 @@ export function createBoard({catalog, position, goTo, budget = null, fetcher = (
         go.disabled = true;
       }
       item.append(go);
+      const v = rideable(row.tripId);
+      if (v) {
+        const on = el("button", "board-ride", "Ride");
+        on.type = "button";
+        on.dataset.vehicle = v.id;
+        on.title = "Ride along with this " + (isRail(row.route) ? "train" : "bus") + ", where the MBTA reports it now";
+        on.setAttribute("aria-label", `Ride along: ${b.text} to ${row.headsign}`);
+        on.onclick = () => ride(v.id);
+        item.classList.add("rideable");
+        item.append(on);
+      }
       return item;
     });
     list.replaceChildren(...items);
@@ -120,6 +134,12 @@ export function createBoard({catalog, position, goTo, budget = null, fetcher = (
   /** Recompute the board from the walker's position. Called once a second while open. */
   function locate() {
     if (!open) return;
+    // The Ride buttons follow the live vehicles drawn now (every 10 s), not the board's own poll.
+    const ridersNow = rows.map(r => (rideable(r.tripId) || {}).id || "").join(",");
+    if (ridersNow !== riders) {
+      riders = ridersNow;
+      render();
+    }
     const [x, y] = position();
     const next = (pinned && stationBoard(catalog, pinned)) || near(catalog, x, y);
     const nextKey = boardKey(next);
