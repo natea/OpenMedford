@@ -37,7 +37,14 @@ const CONSISTS = {
 const ROAD_Z = 0.05, WALK_Z = 0.42;
 
 /** The kerb nearest a point: {x, y} set back from the street edge, {u, v} toward the street, rank. */
-function kerbAt(g, x, y) {
+// The kerb nearest an MBTA stop point, on the stop's side of the street: {x, y} a point 2.2 ft in from
+// the kerb, (u, v) the unit vector toward the street. Where the City maps sidewalks the kerb is the first
+// sidewalk point out from the centreline, since the drawn road reaches that kerb (life-streets.mjs
+// kerbOffset does the same for lamps); the class half width alone put poles and benches in the roadway
+// where a street is drawn wider than its class, as on Main Street in Medford Square. No sidewalk within
+// STOP_KERB_FT of the centreline: the class half width, as before.
+const STOP_KERB_FT = 60;
+function kerbAt(g, x, y, walks = null) {
   const hit = nearestEdge(g, x, y, 80, e => e.rank >= 0);
   if (!hit) return {x, y, u: 1, v: 0, rank: -1};
   let u = hit.x - x, v = hit.y - y;
@@ -51,8 +58,16 @@ function kerbAt(g, x, y) {
     u /= d;
     v /= d;
   }
-  const back = hit.e.width / 2 + 2.2;
-  return {x: hit.x - u * back, y: hit.y - v * back, u, v, rank: hit.e.rank};
+  let back = hit.e.width / 2 + 2.2, walk = false;
+  if (walks) {
+    for (let off = 3; off <= STOP_KERB_FT; off += 1)
+      if (walks.hit(hit.x - u * off, hit.y - v * off, 0)) {
+        back = walks.hit(hit.x - u * (off + 2.2), hit.y - v * (off + 2.2), 0) ? off + 2.2 : off + 0.5;
+        walk = true;
+        break;
+      }
+  }
+  return {x: hit.x - u * back, y: hit.y - v * back, u, v, rank: hit.e.rank, walk};
 }
 
 // Foreground traffic (illustration): cars kept within `within` ft of the walker, arriving from `min` to
@@ -174,12 +189,14 @@ export function createLife(ctx) {
     }
     for (const l of railLines) l.stops = data.stations.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 300).map(p => p.s).sort((a, b) => a - b);
     // Bus stop poles at the kerb nearest each MBTA stop point, and a bench beside those on main streets.
-    const placed = stops.map(st => ({...st, ...kerbAt(g, st.point[0], st.point[1])}));
+    const placed = stops.map(st => ({...st, ...kerbAt(g, st.point[0], st.point[1], walks)}));
     const fittings = [...f.fittings];
     for (const st of placed) {
       if (!(st.rank >= 2)) continue;
       const bx = st.x - st.u * 3.2 + st.v * 7, by = st.y - st.v * 3.2 - st.u * 7;
       if (drives && drives.hit(bx, by, 1)) continue;
+      // Where the City maps sidewalks, a bench stands on one, never on the drawn road.
+      if (walks && !walks.hit(bx, by, 0.5)) continue;
       // The seat faces the street: viewer/furniture.js puts the backrest on the left of the detail vector,
       // and (u, v) points from the kerb to the street, so the vector runs with the street on its right.
       fittings.push({kind: "bench", x: bx, y: by, detail: [-st.v * 6, st.u * 6]});
