@@ -6,7 +6,7 @@
 <title>Medford Walk · Street-level 3D view</title>
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=7ca1d3712074"></script>
+<script defer src="app.js?v=bdcd412c864a"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -105,6 +105,19 @@
     <ol id="reports-list" class="board-list"></ol>
     <p class="board-foot">Reports from <a id="reports-source" target="_blank" rel="noopener">SeeClickFix ↗</a>, asked by your browser only while this panel is open. Third-party and unverified, not records of this project. Names, photos and descriptions are not shown; positions are rounded to about 10 m. Data <a id="reports-license" target="_blank" rel="noopener">CC BY-NC-SA 3.0 US</a>, attribution seeclickfix.com. <span id="reports-clock"></span></p>
   </div>
+</section>
+<section id="ride" class="ride" hidden aria-label="Riding along with a live MBTA vehicle">
+  <div class="ride-head">
+    <span class="ride-kicker">Riding along · live MBTA position</span>
+    <strong id="ride-title" class="ride-title"></strong>
+    <small id="ride-meta" class="ride-meta" role="status"></small>
+  </div>
+  <ol id="ride-stops" class="ride-stops" aria-label="Next mapped stops"></ol>
+  <div class="ride-tools">
+    <button id="ride-view" type="button">Seat view</button>
+    <button id="ride-off" type="button" class="pine">Get off <kbd>Esc</kbd></button>
+  </div>
+  <p class="ride-note">Next stops from the MBTA schedule feed in the layers, measured from the latest report; no times. Illustration: the vehicle body and the easing between reports.</p>
 </section>
 <div id="liveChip" class="card" role="status" hidden></div>
 <div id="map" class="card" title="Tap the map to go to the nearest street there">

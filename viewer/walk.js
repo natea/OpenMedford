@@ -100,7 +100,9 @@ import { createTrips } from "./trips.js";
 import { frameRide, rideHeading, seatRide } from "./ride-camera.js";
 import { walkBikes, roadway, buildingObstacles } from "./walk-bikes.js";
 import { bikeCard } from "./bikes.js";
-import { walkTrains, CONSISTS } from "./walk-trains.js";
+import { walkTrains, CONSISTS, inWater } from "./walk-trains.js";
+import { createStreetSound, readSfx, HEARING_FT } from "./street-sound.mjs";
+import { walkFlock, flockSetting, speciesFor } from "./walk-flock.mjs";
 import { staleReport, trainCard } from "./rail.js";
 import { walkBuses, stopStatus } from "./walk-buses.js";
 import { walkGrandJunction } from "./walk-gj.js";
@@ -135,6 +137,9 @@ const city = new T.Scene(),
 let district, avenue, skyline, river, riverStreets, bankRows;
 let contact, life, traffic;
 let streetMotion = false, streetTime = 0, streetWait = 0;
+// Street sound effects and the illustrative flock (street-sound.mjs, walk-flock.mjs).
+let sound = null, soundWait = 0, soundLast = null, soundWet = false, sloshWait = 0;
+let flock = null, birdCache = null, birdWait = 3, soundFed = null;
 const pocket = matchMedia("(max-width:760px), (pointer:coarse)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let renderer,
@@ -2532,8 +2537,12 @@ function draw() {
       traffic ??= parkwayTraffic(city, pocket.matches, lighting.windowSky.towardSun.value);
       traffic.update(cam, streetTime, areas);
     }
+    flock ??= walkFlock(city, pocket.matches);
+    if (reducedMotion.matches) flock.group.visible = false;
+    else flock.update(cam, streetTime, birdSpecies(), (x, y) => terrain.elevationAt(x, y));
   }
   if (!streetMotion && life) life.group.visible = false;
+  if (!streetMotion && flock) flock.group.visible = false;
   if ((!streetMotion || $("buses").checked || carsShown()) && traffic) traffic.group.visible = false;
   // The pavement mirror and the main view must share the current wire layer.
   network.syncOverhead(s, !localView && !roof && (!state.plain || network.mode) &&
@@ -2559,6 +2568,122 @@ function draw() {
 }
 function bikeActive() {
   return state.bike && !state.roof && !localView && !ride;
+}
+// Street sound effects. Nothing is created or fetched before the first
+// trusted gesture, and nothing at all while the visitor has them off.
+// The flock's species for where the visitor stands, rechecked every 2 s.
+function birdSpecies() {
+  const s = at(), now = performance.now();
+  if (birdCache && now - birdCache.at < 2000) return birdCache.species;
+  const ring = [[0, 0], [200, 0], [-200, 0], [0, 200], [0, -200], [140, 140], [-140, 140], [140, -140], [-140, -140]];
+  const wet = !!water && ring.some(([dx, dy]) => inWater(s.x + dx, s.y + dy, water));
+  const species = speciesFor(flockSetting(wet, nav.nearest(s.x, s.y).dist));
+  birdCache = { at: now, species };
+  return species;
+}
+function streetSound() {
+  return (sound ??= createStreetSound({ mobile: pocket.matches }));
+}
+function syncSoundUI() {
+  const on = sound ? sound.on : readSfx().on, button = $("sfx");
+  button.setAttribute("aria-pressed", String(on));
+  button.classList.toggle("on", on);
+  button.title = on ? "Sound effects on" : "Sound effects off";
+}
+function soundGesture(event) {
+  if (!event.isTrusted || event.metaKey || event.altKey || event.ctrlKey ||
+      event.target.closest?.("#sfx, oc-music, a, input, textarea, select, [contenteditable]")) return;
+  if (event.type === "pointerup" && event.target.tagName !== "CANVAS") return;
+  if (event.type === "keydown" && !/^(Arrow|Key[WASD]|Enter|Space)/.test(event.code)) return;
+  if (!readSfx().on && !sound) return;
+  const s = streetSound().stats().state;
+  if (s !== "running") streetSound().start();
+}
+function wireSound() {
+  for (const type of ["click", "pointerup", "keydown"]) addEventListener(type, soundGesture);
+  $("sfx").onclick = () => {
+    const next = !(sound ? sound.on : readSfx().on);
+    streetSound().setOn(next);
+    syncSoundUI();
+  };
+  // For checks: the engine's state and recent events.
+  $("sfx").soundStats = () => {
+    const stats = sound?.stats();
+    if (!stats || !soundFed) return stats ?? null;
+    // The nearest fed vehicles in their own axes: along > 0 is ahead of the nose.
+    const { player, vehicles } = soundFed;
+    stats.near = vehicles
+      .map((v) => {
+        const fx = Math.sin(v.yaw), fy = Math.cos(v.yaw), dx = player.x - v.x, dy = player.y - v.y;
+        return { id: v.id, along: Math.round(dx * fx + dy * fy), side: Math.round(dx * fy - dy * fx),
+          speed: Math.round(v.speed ?? 0), fade: +(v.fade ?? 1).toFixed(2), siren: !!v.siren };
+      })
+      .sort((a, b) => Math.hypot(a.along, a.side) - Math.hypot(b.along, b.side))
+      .slice(0, 4);
+    stats.wet = soundWet;
+    return stats;
+  };
+  syncSoundUI();
+  addEventListener("storage", (event) => {
+    if (event.key === "open-cambridge.sfx.v1" && sound && sound.on !== readSfx().on) sound.setOn(readSfx().on);
+    if (event.key === "open-cambridge.sfx.v1") syncSoundUI();
+  });
+}
+// Street views only: not from rooftops, plain geometry, the analytical
+// layers, X-ray, a local place view or while following a vehicle.
+function soundView() {
+  return !localView && !state.roof && !state.plain && !ride && !utilities.mode && !network.mode &&
+    !(trains?.visible && trains.xray);
+}
+function soundFrame(dt) {
+  if (!sound?.on || document.hidden) return;
+  if ((soundWait += dt) < 1 / 18) return;
+  const span = soundWait;
+  soundWait = 0;
+  if (!soundView()) {
+    sound.quiet();
+    soundLast = null;
+    return;
+  }
+  const s = at(), riding = bikeActive();
+  let vx = 0, vy = 0;
+  if (soundLast) {
+    vx = (s.x - soundLast.x) / span;
+    vy = (s.y - soundLast.y) / span;
+    // A jump to another place is not motion.
+    if (Math.hypot(vx, vy) > 80) vx = vy = 0;
+  }
+  soundLast = { x: s.x, y: s.y };
+  sound.setListener(s.x, s.y, state.yaw, riding ? BIKE_EYE_HEIGHT : WALK_EYE_HEIGHT);
+  const still = reducedMotion.matches;
+  const vehicles = [];
+  if (streetMotion && !$("buses").checked && !carsShown() && traffic?.audible)
+    for (const v of traffic.audible) vehicles.push(still ? { ...v, speed: 0 } : v);
+  if (buses?.visible) vehicles.push(...buses.audible(s.x, s.y, HEARING_FT));
+  soundFed = { player: { x: s.x, y: s.y }, vehicles };
+  sound.update({
+    player: { x: s.x, y: s.y, vx, vy },
+    vehicles,
+    trains: trains?.visible ? trains.audible(s.x, s.y, HEARING_FT) : [],
+  });
+  // Bird calls from a flock member, or from a fixed point overhead when
+  // reduced motion hides the flock.
+  if (streetMotion && (birdWait -= span) <= 0) {
+    const species = birdSpecies(), members = flock?.group.visible ? flock.members : [];
+    const m = members.length ? members[Math.floor(Math.random() * members.length)] : { x: s.x + 40, y: s.y + 60, h: 50 };
+    sound.bird(m.x, m.y, m.h, species);
+    birdWait = (species === "song" ? 2 : 4) + Math.random() * (species === "song" ? 3 : 5);
+  }
+  // A splash on stepping off the land into mapped water, away from bridges
+  // and streets, then sloshing while moving through it.
+  if (!water) return;
+  const wet = inWater(s.x, s.y, water) && nav.nearest(s.x, s.y).dist > 25;
+  if (wet && !soundWet) sound.splash(s.x, s.y, riding ? 1.2 : 1);
+  else if (wet && Math.hypot(vx, vy) > 2 && (sloshWait -= span) <= 0) {
+    sound.splash(s.x, s.y, 0.35);
+    sloshWait = 0.7;
+  }
+  soundWet = wet;
 }
 function syncMusic() {
   const light = liveLook?.name ?? state.light;
@@ -3062,7 +3187,7 @@ function frame() {
   // a menu, a hidden tab or any of the analytical layers.
   if (!localView && streetMotion && !document.hidden && !reducedMotion.matches) {
     // An empty frustum must still advance until the next passer-by arrives.
-    const interval = life.active || traffic?.group.visible ? 1 / 18 : .4;
+    const interval = life.active || traffic?.group.visible || flock?.group.visible ? 1 / 18 : .4;
     streetTime += dt;
     streetWait += dt;
     if (streetWait >= interval) dirty = true;
@@ -3074,6 +3199,7 @@ function frame() {
     if (pendingHUD) refreshHUD(pendingHUD);
     if (weatherFrame) { if(utilities.mode || network.mode)draw();else renderer.render(city, cam); }
   }
+  soundFrame(dt);
   requestAnimationFrame(frame);
 }
 function closeDetails() {
@@ -3773,6 +3899,7 @@ function pick(x, y) {
   closeDetails();
 }
 function controls(locate) {
+  wireSound();
   const tripKeys = ["departures", "trip", "vehicle", "route", "tripColors"];
   let restoring = false;
   trips = createTrips({

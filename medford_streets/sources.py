@@ -55,3 +55,11 @@ CITY_LAYERS = (
 
 # The parks comparison (task 4.6) reads names from this City layer and field.
 CITY_PARK_NAMES = ("parks-rec", "NAME")
+
+# The City's 24-park list page (/fs/pages/580), saved by the owner in a browser because scripts are
+# refused (HTTP 403). Register row city-parks-and-playgrounds-20261227 in source-dates.d/city.csv.
+CITY_PARKS_PAGE = ROOT / "sources" / "medford" / "parks" / "medford-parks.html"
+CITY_PARKS_PAGE_ID = "city-parks-and-playgrounds-20261227"
+CITY_PARKS_PAGE_URL = "https://www.medfordma.org/departments/recreation/parks-and-playgrounds"
+CITY_PARKS_PAGE_SHA256 = "35fc7cbb3fcb67d505ba365a64c3fe7264e7733fefe3028bda7eafca260bec55"
+CITY_PARKS_PAGE_SAVED = "2026-12-27T20:58Z"

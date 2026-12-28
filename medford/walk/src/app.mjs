@@ -30,6 +30,7 @@ import {routeShapes} from "./vehicles.mjs";
 import {createLive} from "./live.mjs";
 import {createReports} from "./reports.mjs";
 import {medfordLocal} from "../../../seeclickfix/scf.mjs";
+import {createRide} from "./ride-panel.mjs";
 
 const $ = s => document.querySelector(s);
 const phone = () => Math.min(innerWidth, innerHeight) < 640 || matchMedia("(pointer: coarse)").matches;
@@ -264,6 +265,8 @@ async function start() {
   modules.buildings = createBuildings(ctx);
   modules.green = createGreen(ctx);
   modules.life = createLife(ctx);
+  // Ride along runs after the street life has moved the live vehicles and before the light renders.
+  modules.ride = W.ride = createRide(ctx);
   modules.ui = createUI(ctx);
   // --- light builder: the distance beyond the loaded range (distance.mjs) ---
   modules.distance = createDistance(ctx);
@@ -285,11 +288,16 @@ async function start() {
   W.budget = createBudget();
   W.board = createBoard({catalog: catalog(data.transit.rail, data.transit.bus), position: () => [ctx.state.x, ctx.state.y],
     // A stop's point can fall under a building or in a yard: stand on the nearest street, facing the stop.
-    goTo: (x, y) => modules.movement.goAddress(x, y), budget: W.budget});
+    goTo: (x, y) => modules.movement.goAddress(x, y), budget: W.budget,
+    rideable: trip => W.ride.rideable(trip), ride: id => W.ride.start(id)});
   const {rail, bus} = data.transit;
   W.live = createLive({routes: [...rail.routes, ...bus.routes].map(r => r.id), shapes: routeShapes(rail, bus),
     area: new Set(m.tiles.map(t => tileKey(...t.tile))), budget: W.budget, life: modules.life,
-    position: () => [ctx.state.x, ctx.state.y], phone});
+    position: () => {
+      // While riding, the phone cap counts from the ridden vehicle, so it is never the one left out.
+      const p = W.ride.on && modules.life.livePose(W.ride.ride.id);
+      return p ? [p.row.x, p.row.y] : [ctx.state.x, ctx.state.y];
+    }, phone});
   modules.ui.liveSwitch();
   // Opt-in SeeClickFix reports near the walker; asks seeclickfix.com only while its panel is open.
   W.reports = createReports({position: () => [ctx.state.x, ctx.state.y], heading: () => ctx.state.heading,

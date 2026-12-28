@@ -7,9 +7,9 @@ Task 4.6 of the OpenSpec change `port-to-medford`. Built by `python3 -m medford_
 
 ## Which City list
 
-The City's Recreation page says it links "a list of all the 24 passive and active parks in Medford" (Wayback copy of 2026-08-19, register row `wayback-medford-recreation`). That list page (`/fs/pages/580`) is refused to scripts and has no Wayback copy, so its names are not held. It was tried again on 2026-12-27 and refused (HTTP 403).
+The City's Recreation page says it links "a list of all the 24 passive and active parks in Medford" (Wayback copy of 2026-08-19, register row `wayback-medford-recreation`). That list page (`/fs/pages/580`) is refused to scripts and has no Wayback copy. The project owner saved it in a browser, and it is compared below under The City's 24-park list.
 
-This comparison uses the City's own park names from its Parks and Recreation GIS layer instead: 23 distinct names on 26 of its 78 outlines. The other 52 outlines have no name. When the owner saves the 24-park page in a browser, compare its names the same way and record any park this layer lacks.
+The first comparison uses the City's park names from its Parks and Recreation GIS layer, because that layer has outlines: 23 distinct names on 26 of its 78 outlines. The other 52 outlines have no name.
 
 ## Result
 
@@ -48,6 +48,56 @@ Matched means the same name after folding case and apostrophes. Renamed means no
 | Victory Park | 60 | matched | [way/579993946](https://www.openstreetmap.org/way/579993946) (park) | Victory Park | 0 m | same name |
 | Wright's Pond Park | 70, 78 | renamed | [relation/905637](https://www.openstreetmap.org/relation/905637) (nature_reserve) | Wright's Pond | 0 m | shares the name part "Wrights Pond"; inside or within 150 m of the City outline |
 
+## The City's 24-park list
+
+Source: City of Medford, "Parks and Playgrounds" (https://www.medfordma.org/departments/recreation/parks-and-playgrounds, linked as `/fs/pages/580` from the Recreation page). Scripts are refused, so the project owner saved the page in a browser on 2026-12-27. Register row `city-parks-and-playgrounds-20261227`, SHA-256 `35fc7cbb3fcb67d5`. Only each park's name and street are used here.
+
+The page has 24 entries. One entry names two places, so there are 25 names. Each name is compared with OpenStreetMap as above. When the City GIS layer has an outline with the same name, or the same distinctive part of the name, its OpenStreetMap match is used. Otherwise a shared name part counts as renamed without a location check.
+
+| Status | Names on the City list |
+| --- | ---: |
+| Matched | 17 |
+| Renamed | 3 |
+| Missing from OpenStreetMap | 5 |
+| Total | 25 |
+
+| No. | City list name | Street | City GIS name | Status | OpenStreetMap feature | OpenStreetMap name | Note |
+| ---: | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Barry Park | Summer Street | Barry Park | matched | [relation/20251044](https://www.openstreetmap.org/relation/20251044) (park) | Barry Park | same name. |
+| 2 | Brook Park | Main Street | none | missing | none |  | no OpenStreetMap park, playground, pitch or reservation with this name. Lead for a person to check: [way/29743074](https://www.openstreetmap.org/way/29743074) Brooks Park; [way/29819325](https://www.openstreetmap.org/way/29819325) Thomas Brooks Park; [way/29836250](https://www.openstreetmap.org/way/29836250) Brooks Estate. |
+| 3 | Capen Park | Capen Street | Capen St Park | matched | [way/29836397](https://www.openstreetmap.org/way/29836397) (park) | Capen Park | same name. |
+| 4 | Carr Park | Winslow Avenue | Carr Park | matched | [way/29861462](https://www.openstreetmap.org/way/29861462) (park) | Carr Park | same name. |
+| 5 | Columbus Park | Hicks Avenue | Columbus Park | renamed | [way/29835110](https://www.openstreetmap.org/way/29835110) (park) | Columbus Memorial Park | same feature as the City GIS name "Columbus Park" above. |
+| 6 | Cummings Park | Cotting Street | Cummings Park | matched | [way/29818288](https://www.openstreetmap.org/way/29818288) (park) | Cummings Park | same name. |
+| 7 | Dugger Park | Mystic River Road | Dugger Park | matched | [relation/1809310](https://www.openstreetmap.org/relation/1809310) (park) | Dugger Park | same name. |
+| 8 | Grant Park | Boston Avenue | Grant Park | matched | [way/29859293](https://www.openstreetmap.org/way/29859293) (park) | Grant Park | same name. |
+| 9 | Harris Park | Second Street | Harris Park | matched | [way/29830024](https://www.openstreetmap.org/way/29830024) (park) | Harris Park | same name. |
+| 10 | Hastings Heights | Allston Street | Hastings Heights Park | renamed | [way/29862275](https://www.openstreetmap.org/way/29862275) (park) | Hastings Heights Park | same feature as the City GIS name "Hastings Heights Park" above. |
+| 11 | Hickey Park | Brogan Road | Hickey Park | matched | [way/29861855](https://www.openstreetmap.org/way/29861855) (park) | Hickey Park | same name. |
+| 12 | Hormel Stadium Facility (entry: Hormel Stadium Facility and Riverbend Park) | Locust Street | none | missing | none |  | no OpenStreetMap park, playground, pitch or reservation with this name. Lead for a person to check: [way/80394074](https://www.openstreetmap.org/way/80394074) Hormel Stadium. |
+| 12 | Riverbend Park (entry: Hormel Stadium Facility and Riverbend Park) | Locust Street | none | missing | none |  | no OpenStreetMap park, playground, pitch or reservation with this name. |
+| 13 | Logan Park | Otis Street | Logan Park | matched | [way/29817982](https://www.openstreetmap.org/way/29817982) (park) | Logan Park | same name. |
+| 14 | Magoun Park | Pembroke Street | Magoun Park | matched | [way/29868090](https://www.openstreetmap.org/way/29868090) (park) | Magoun Park | same name. |
+| 15 | McNally Park | Webster Street | McNally Park | matched | [way/29863499](https://www.openstreetmap.org/way/29863499) (park) | McNally Park | same name. |
+| 16 | Memorial Park | Winthrop Street | none | missing | none |  | no OpenStreetMap park, playground, pitch or reservation with this name. |
+| 17 | Morrison Park | Central Avenue | Morrison Park | matched | [way/29830805](https://www.openstreetmap.org/way/29830805) (park) | Morrison Park | same name. |
+| 18 | Playstead Park | Playstead Road | Playstead Park | renamed | [way/134718626](https://www.openstreetmap.org/way/134718626) (playground) | Playstead Park Playground | same feature as the City GIS name "Playstead Park" above. |
+| 19 | Prescott Park | St. James Road | Prescott Park | matched | [way/29837635](https://www.openstreetmap.org/way/29837635) (park) | Prescott Park | same name. |
+| 20 | Royall Park | George Street | none | missing | none |  | no OpenStreetMap park, playground, pitch or reservation with this name. Lead for a person to check: [way/29838325](https://www.openstreetmap.org/way/29838325) Royall House Park. |
+| 21 | Thomas Brooks Park | Grove Street | Thomas Brooks Park | matched | [way/29819325](https://www.openstreetmap.org/way/29819325) (park) | Thomas Brooks Park | same name. |
+| 22 | Tufts Park | Main Street | Tufts Park | matched | [way/29743756](https://www.openstreetmap.org/way/29743756) (park) | Tufts Park | same name. |
+| 23 | Victory Park | Winthrop Street | Victory Park | matched | [way/579993946](https://www.openstreetmap.org/way/579993946) (park) | Victory Park | same name. |
+| 24 | Wright’s Pond | Elm Street | Wright's Pond Park | matched | [relation/905637](https://www.openstreetmap.org/relation/905637) (nature_reserve) | Wright's Pond | same name. |
+
+### The two City sources
+
+City list names with no City GIS name: Brook Park, Hormel Stadium Facility, Riverbend Park, Memorial Park, Royall Park. City GIS park names that are not on the City list: Brooks Park, Gillis Park, Royal Park.
+
+- "Brook Park" on the list and "Brooks Park" in the GIS layer differ by one letter. They may be the same park. A City document or a visit would settle it.
+- "Royall Park" on the list and "Royal Park" in the GIS layer differ by one letter. They may be the same park. A City document or a visit would settle it.
+
+The two City sources are not merged and neither spelling is corrected. A list name with no GIS outline has no location in this project, so its OpenStreetMap leads are found by name alone.
+
 ## OpenStreetMap parks with no City name here
 
 OpenStreetMap has 48 named parks, playgrounds, pitches and reservations in the extract and 96 unnamed ones. These 26 named features match no City park name above. They include reservations, named sports pitches and small squares.
@@ -83,6 +133,5 @@ OpenStreetMap has 48 named parks, playgrounds, pitches and reservations in the e
 
 ## What would settle the open rows
 
-- The City's 24-park list page, saved with its date. It would show whether the City counts parks this GIS layer does not name, and the City's own spelling of each.
 - For a renamed row, a sign or a City document naming the park. OpenStreetMap names such as "Gillis Field" and City names such as "Gillis Park" may both be in use.
 - For a missing row, a visit or a City document giving the park's location, so a mapper can add it to OpenStreetMap with a source note. This project does not edit OpenStreetMap.

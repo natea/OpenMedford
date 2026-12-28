@@ -14,8 +14,8 @@
 // The plan (where things go) is pure, in life-streets.mjs; the furniture meshes are in life-props.mjs;
 // the actors are viewer/vehicles.js and viewer/fleet-detail.mjs.
 //
-// Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(), setLive(on),
-// liveUpdate(vehicles), liveHold()
+// Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(),
+// parkedAround(x, y, r), setLive(on), liveUpdate(vehicles), liveHold(), livePose(id), liveDrawn()
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
@@ -1206,7 +1206,8 @@ export function createLife(ctx) {
     const mesh = new THREE.Mesh(busShape, vertexLambert(THREE));
     mesh.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
     mesh.name = live ? "MBTA bus (live position)" : "MBTA bus (illustration)";
-    mesh.raycast = () => {};
+    // A live vehicle answers a tap (its card offers Ride along, ride-panel.mjs); an illustrated one lets it through.
+    if (!live) mesh.raycast = () => {};
     const sign = live ? liveBusSign(live) : line && line.route && busSign(line);
     if (sign) {
       // Panels in the bus model's own frame (front toward +z): over the windscreen, on the door side
@@ -1270,7 +1271,7 @@ export function createLife(ctx) {
       mesh.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
       mesh.name = line.route + (live ? " train (live position)" : " train (illustration)");
       mesh.castShadow = !ctx.phone();
-      mesh.raycast = () => {};
+      if (!live) mesh.raycast = () => {};
       // The sign box on each cab end (viewer/fleet-detail.mjs railGeometry: a 3.73 by 0.68 ft recess).
       const sign = live ? liveText && liveTexture(liveText) : railSign(line), tram = !!spec.pantograph;
       const half = (variant === "loco" ? spec.lead.length : spec.length) / 2, top = variant === "loco" ? 14.1 : tram ? 10.55 : 11.93;
@@ -1418,6 +1419,30 @@ export function createLife(ctx) {
     poseLive();
   }
 
+  // For ride along (ride-panel.mjs): where a drawn live vehicle is now, as drawn, so a ride never runs
+  // ahead of the report. Null when it is not drawn. x, y a bus's centre or a train's head (on its
+  // track), z the vehicle's base, heading radians clockwise from north; row the latest report; item
+  // the report snapped to its route shape (live.mjs), whose `s` is the report's distance along it.
+  function livePose(id) {
+    const o = liveOn && illustrated() ? liveNow.get(id) : null;
+    if (!o || !o.v || !o.meshes.length) return null;
+    let x, y, heading;
+    if (o.kind === "bus") {
+      if (!o.at) return null;
+      [x, y, heading] = o.at;
+    } else {
+      const q = along(o.v.shape, o.v.s, {}), off = TRACK.spacing / 2;
+      x = q.x + q.dy * off;
+      y = q.y - q.dx * off;
+      heading = Math.atan2(q.dx, q.dy);
+    }
+    const base = o.meshes[0].position.y - (o.kind === "bus" ? ROAD_Z : TRACK.railTop);
+    return {id, kind: o.kind, x, y, z: base, heading, row: o.row, item: o.item, status: o.v.status, line: o.v.shape};
+  }
+  /** The drawn live vehicles, for the board's Ride buttons: [{id, route, trip, headsign, kind}]. */
+  const liveDrawn = () => liveOn && illustrated() ? [...liveNow.values()].map(o => ({id: o.id, route: o.row.route, trip: o.row.trip || "",
+    headsign: o.row.headsign, kind: o.kind})) : [];
+
   let spawnTimer = 0, liners = 0, frontsTimer = 0;
   const riders = () => cars.reduce((n, c) => n + (c.bike ? 1 : 0), 0);
   function frame(dt, now = performance.now()) {
@@ -1544,6 +1569,8 @@ export function createLife(ctx) {
     setLive,
     liveUpdate,
     liveHold,
+    livePose,
+    liveDrawn,
     stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},

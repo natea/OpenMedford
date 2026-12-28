@@ -64,3 +64,9 @@ film/*.mp4 binary export-ignore
 # Postcard drawing utilities and the compact street tree map.
 postcards/library.mjs linguist-generated=true -diff
 trees/map.json.gz binary linguist-generated=true
+
+# Medford Walk gauntlet record: copies and manifest written by medford/walk/gauntlet/build.py.
+medford/walk/gauntlet/manifest.json linguist-generated=true
+medford/walk/gauntlet/img/** binary linguist-generated=true
+medford/walk/gauntlet/frames/** linguist-generated=true
+medford/walk/gauntlet/notes/** linguist-generated=true

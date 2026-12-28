@@ -158,9 +158,32 @@ class ParksComparison(unittest.TestCase):
         parks.build(verbose=False)
         self.assertEqual(self.DOC.read_bytes(), before)
 
-    def test_page_says_the_24_park_list_is_not_held(self):
-        self.assertIn("24 passive and active parks", self.DOC.read_text())
-        self.assertIn("not held", self.DOC.read_text())
+    def list_rows(self):
+        out = []
+        for line in self.DOC.read_text().splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) == 8 and cells[0].isdigit():
+                out.append(cells)
+        return out
+
+    def test_every_name_on_the_city_24_park_list_is_marked(self):
+        rows = self.list_rows()
+        self.assertEqual(len({r[0] for r in rows}), 24)
+        self.assertEqual(len(rows), 25)
+        text = self.DOC.read_text()
+        self.assertIn("city-parks-and-playgrounds-20261227", text)
+        for status in ("matched", "renamed", "missing"):
+            n = sum(r[4] == status for r in rows)
+            self.assertIn(f"| {status.capitalize() if status != 'missing' else 'Missing from OpenStreetMap'} | {n} |", text)
+        self.assertNotIn("@", text)
+
+    @unittest.skipUnless((ROOT / "sources/medford/parks/medford-parks.html").is_file(), "needs the saved City list page")
+    def test_list_page_parses_to_24_entries_with_the_registered_checksum(self):
+        from medford_streets import parks
+        entries = parks.page_parks()
+        self.assertEqual(len(entries), 24)
+        self.assertEqual({r[1].split(" (entry:")[0] for r in self.list_rows()},
+                         {part for e, _ in entries for part in e.split(" and ")})
 
 
 class CityStreetscape(unittest.TestCase):

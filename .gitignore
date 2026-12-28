@@ -22,3 +22,6 @@ proposal.md
 
 # Building models: downloaded photos, laser points and outputs stay local
 /building-models/work/
+
+# Staged site for wrangler deploy (deploy/stage.sh)
+deploy/site/

@@ -1,112 +1,71 @@
-# Open Cambridge
+# OpenMedford
 
-We're recreating Cambridge, Massachusetts, block by block, as it looks today and as it looked in the past. Start with a street you know. Does the corner store have the right windows? Is the bus stop on the right side of the road?
+OpenMedford is a 3D model of Medford, Massachusetts, built from public records. You can walk Medford Square at eye height, among buildings at the City's recorded heights. You also see the City's 10,151 street trees and live MBTA buses and trains, and you can click any structure or parcel to see the record behind it and how old that record is.
 
-[**Take the 3D tour**](https://burhanazeem.github.io/open-cambridge/tour/) · [**Walk the city**](https://burhanazeem.github.io/open-cambridge/walk.html) · [**Compare Central Square in 1916 and today**](https://burhanazeem.github.io/open-cambridge/journey/central/?split=50) · [**Explore the map**](https://burhanazeem.github.io/open-cambridge/baseline.html)
+**Live site: [openmedford.org](https://openmedford.org)** (for now at [openmedford.pages.dev](https://openmedford.pages.dev)).
 
-[Make a postcard of your block](https://burhanazeem.github.io/open-cambridge/postcards/) · [Find a tree on your street](https://burhanazeem.github.io/open-cambridge/trees/) · [See your street on old maps](https://burhanazeem.github.io/open-cambridge/topo/)
+- [Medford Walk](https://openmedford.pages.dev/medford/walk/): the street-level 3D view
+- [How it was made](https://openmedford.pages.dev/medford/how-it-was-made/): the first 27 hours, from the first clone to round four of the Walk
+- [Specs](https://openmedford.pages.dev/specs/): every OpenSpec plan and change behind the site
+- [Contact](https://openmedford.pages.dev/medford/contact/): write to us
 
-The [Cambridge soundtrack](audio/README.md) changes with the ride, weather and era. Use the music note to choose a track, change volume or mute.
+OpenMedford is a fork of [Open Cambridge](https://github.com/burhanazeem/open-cambridge), started by [@burhanazeem](https://github.com/burhanazeem). The Cambridge model, its tools and its README are still here, unchanged. That README is now [README-Cambridge.md](README-Cambridge.md). The project rules in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md) apply to both cities.
 
-Try the [47-stop architecture tour](walk/DISTRICTS.md) in Walk, from Harvard Yard and MIT to neighborhood libraries, shops and stations.
+## What is in this repository for Medford
 
-[Walk Mass Ave](walk/MASS-AVE.md) from the Arlington line through Porter, Harvard, Central and MIT to the Harvard Bridge. Other starting points include the [Stata Center](https://burhanazeem.github.io/open-cambridge/walk.html#place=mit) and the [Harvard Square kiosk](https://burhanazeem.github.io/open-cambridge/walk.html#place=harvard). [Choose a turn or add another place](walk/PLACES.md).
+The shared code serves both cities. Medford's own files live in these folders.
 
-[![Open Cambridge citywide atlas](preview.png)](https://burhanazeem.github.io/open-cambridge/Cambridge.html)
+| Folder | What you find there |
+| --- | --- |
+| [medford/](medford/) | The website. The home page, the [3D atlas](medford/atlas.html), the [parcel and address map](medford/map/), the [Walk](medford/walk/README.md), the [street maps](medford/streets/README.md), [transit](medford/transit/), the [tree finder](medford/trees/README.md), the How it was made story and the contact page. Each page reads committed data, so a plain static server is enough. `medford/check_pages.py` checks the pages and every number quoted in their text. |
+| [medford_streets/](medford_streets/) | Python builders for the street maps. They turn the OpenStreetMap extract and the City of Medford GIS streetscape layers (sidewalks, driveways, crosswalk paint, parks, water) into the files the street pages and the Walk draw. They also report how much of each street is mapped. Run `python3 -m medford_streets.build`. |
+| [medford_walk/](medford_walk/) | Python builders for the Walk's data. They cut the 17,942 MassGIS structure outlines and 14,823 parcels into 1,000 ft tiles, and build the ground, canopy, storefront, sign and distant skyline layers. `python3 -m medford_walk.check` verifies every tile against its manifest using only the standard library. |
+| [docs/medford/](docs/medford/) | Notes and audits. The [data audit](docs/medford/AUDIT.md) of every source we looked at, the City GIS and history source notes, sidewalk and OpenStreetMap coverage, the zoning status, the photo-facade gate, the LiDAR and robot notes, and the [guide for Medford contributors](docs/medford/CONTRIBUTING.md). |
+| [data/medford/](data/medford/) | The data itself, as of snapshot `medford-2026-12-27`. Parcels, structures, assessor plans, the source-date register, City of Medford GIS layers (heights, trees, streetscape), transit, terrain, the OpenStreetMap extract, the City's tree-planting files and the Walk tiles. The [data notes](data/medford/README.md) give the command behind every count. Raw source layers are kept as published. |
+| [openspec/](openspec/) | The plans. Every larger change starts here as an [OpenSpec](https://github.com/Fission-AI/OpenSpec) proposal with a design, specs and a task list, and is reviewed before work starts. The port itself is `port-to-medford`. Others cover zoning, LiDAR heights, photo facades and simulated robots. Read them on the site at [/specs](https://openmedford.pages.dev/specs/). |
+| [cities/medford.py](cities/medford.py) | Medford's city profile: the map origin and every source layer with its URL, date, expected rows and SHA-256. The shared build scripts read it with `--city medford`. To add your own city, read [cities/README.md](cities/README.md) first. It explains what a profile holds and the steps to add one. |
 
-[**Every Lot**](lots/) compares the mapped use and dimensions of every FY2027 parcel with selected November 2026 zoning rules. Try [6 Harrington Road](lots/#F_755629_2969907) and its neighbor [8 Harrington Road](lots/#F_755631_2969872). Read the [methods and limits](lots/README.md) before using the results.
-
-[**Housing permits by year**](housing/) shows City projects and net unit changes since 2016, plus a sample of reported floor areas on new-construction permits. [Sources and method](housing/README.md).
-
-[**Change the time in Walk**](walk/SKY.md) to compare sunlight on the same street in summer and winter. Select Time Machine from the sunlight menu.
-
-[**Study a building’s shadow**](shadow/) on nearby lots and open spaces. Try a hypothetical change beside Market Street Park, compare heights and print a seasonal study. [Methods and limits](shadow/README.md).
-
-[**Explore curb parking estimates**](parking/) by street and block, with three scenarios and comparisons to City counts. [Method, checks and limits](parking/README.md).
-
-[**Cambridge on old maps**](topo/) lines up ten maps from 1854 to 1978 with today’s streets. Pick a building to see it on every date, or see where the Charles used to be. [Dates, method and limits](topo/README.md). The oldest is [H. F. Walling's map of 1854](https://burhanazeem.github.io/open-cambridge/topo/#date=1854), with houses and owners' names. [Source and fit](topo/OTHER-MAPS.md#walling-1854).
-
-## Help get a block right
-
-- **Spotted a mistake?** [Point it out](https://github.com/burhanazeem/open-cambridge/issues/new?template=evidence.md). A place, a date and a source or [photo you took](evidence/README.md) can be enough. No coding required.
-- **Want a first task?** [Pick a small one](https://github.com/burhanazeem/open-cambridge/issues?q=is%3Aissue+is%3Aopen+label%3Astarter) or [check a building](https://burhanazeem.github.io/open-cambridge/verify/).
-- **Starting something?** [See who's working on what](https://github.com/burhanazeem/open-cambridge/issues?q=is%3Aissue+is%3Aopen+-label%3Aparcel-review+sort%3Aupdated-desc) and [post your plan](https://github.com/burhanazeem/open-cambridge/issues/new?template=working-on.md). Start right away. Nobody owns a block.
-- **Looking for collaborators?** [Join Discord](https://discord.gg/WgdGwAdEnG), [discuss an idea](https://github.com/burhanazeem/open-cambridge/discussions) or [propose a project](https://github.com/burhanazeem/open-cambridge/issues/new?template=proposal-for-project.md).
-
-Buildings, storefronts and street geometry come first. Historic Harvard, the T, bus routes, traffic signals and zoning each need their own dated evidence. Every factual change should let another person check the original source. We keep measurements, interpretations and illustrative details separate.
-
-[How to contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Evidence library](evidence/README.md) · [Build an app](BUILD.md) · [Coding agent guide](AGENTS.md)
-
-## Explore the data
-
-The [December 27 evidence review](docs/audit/) maps confidence in sewer and drain depths. Check [a conflicting pipe size](grid/#5,6~mains~depth~wet_gravity-1534), compare [two River Street elevations](grid/#1,6~mains~wet_manholes-821) or review the [dated checks for streets, transit, utilities and previously studied buildings](docs/audit/README.md).
-
-The [street atlas](grid/) divides Cambridge into 256 m cells. Search a street, inspect the records in its cell and open Walk at street level, in X-ray or below ground. Open [Broadway’s underground routes](grid/#4,4~routes) to inspect historical electric, gas and telecom drawings. Try [overhead wires on Grozier Road](grid/#-10,-1~wires) or [Verizon conduit on Vassar Street](grid/#4,8~routes~ducts). The [coverage and methods](grid/README.md) describe where the City has mapped pipes, where it has only indexed plans and how depth estimates work.
-
-This independent volunteer project uses a December 23, 2026 snapshot with 12,920 parcel polygons and 18,234 footprint features. Individual layers have different [source dates](BASELINE.md). An older model can show a building that has since changed.
-
-[Take the full tour](TOUR.md) · [Download parcel data](data/cambridge-parcels-fy2027.csv) · [Layer catalog](layers/catalog.json) · [Try a sample block](https://burhanazeem.github.io/open-cambridge/examples/berkshire/) · [Parcel pilot](START.md)
-
-[Replay traffic at 19 Cambridge intersections](https://burhanazeem.github.io/open-cambridge/central-traffic.html) using a day of City counts. Each 15-minute interval preserves the recorded mix and directions. [See the sources and simulation limits](docs/traffic-counts.md).
-
-[See typical traffic by time of day](https://burhanazeem.github.io/open-cambridge/traffic/) from Harvard Square to Kendall Square. Follow a simulated car until it parks or leaves the map, and explore simulated crashes based on historical rates. [What is measured and what is estimated](traffic/README.md).
-
-## Try it locally
-
-Run these commands in a fresh checkout with Python 3.13. The example and the checks use only the standard library. No accounts or package installation required.
+## Run it locally
 
 ```sh
-python3 check_project.py
-python3 -m layers.records --row 6156
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-[Open the local block](http://127.0.0.1:8000/examples/berkshire/) or [explore the local site](http://127.0.0.1:8000/). Stop the server with Ctrl+C. The block runs locally. Some map layers on the larger site use external services.
+Then open <http://127.0.0.1:8000/medford/>. The Walk is at `/medford/walk/`.
 
-## Rebuild the snapshot
-
-<details>
-<summary>Build commands and viewer notes</summary>
-
-To regenerate the main atlas and walk, use the following sequence. It writes generated files, including the intermediate atlas.b64 and buildings.json that a fresh checkout lacks. Run in an unpacked copy. The contributor checks use Python 3.13 and Node 24. Python and npm package installation require internet access. The finished atlas works offline.
+To check your changes, use Python 3.13 and Node 24 and run, from the repository root:
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r requirements.txt
-npm ci --prefix viewer --ignore-scripts
-python3 build.py
-python3 buildings.py
-python3 atlas.py
-python3 check_streets.py
-python3 walk/check_meshes.py
-python3 envelopes.py
-python3 street_build.py
-python3 walk/check_facades.py
-python3 walk/check_porches.py
+python3 check_project.py
+npm ci --prefix viewer --ignore-scripts --no-audit --no-fund
 python3 check_project.py --viewer
+python3 medford/check_pages.py
 ```
 
-Run `python3 atlas.py --ui-only` after changing the viewer if the intermediate atlas and pilot files exist. The 20 task files in this snapshot were downloaded from the viewer. Refresh those files explicitly if the underlying data or prompts change. Several counts and example locations in the viewer refer to this specific release.
+## Help out
 
-The viewer checks also cover [postcards](postcards/) and [street trees](trees/). With Chrome, Playwright Core and a local server, run `node home/check-detours.cjs http://127.0.0.1:8000/` for desktop and touch checks. Set `BROWSER=webkit` to use Playwright WebKit. To refresh the two homepage illustrations, run `node home/detours.cjs http://127.0.0.1:8000/` with cwebp installed.
+Do you know a building, a street or a tree in Medford? One dated, sourced observation helps. Start with the [Medford contributor guide](docs/medford/CONTRIBUTING.md), or [share a source, photo or correction](https://github.com/natea/openmedford/issues/new?template=evidence.md). [CONTRIBUTING.md](CONTRIBUTING.md) covers the full workflow. If a change would help Cambridge as well as Medford, consider sending it upstream to [Open Cambridge](https://github.com/burhanazeem/open-cambridge).
 
-To run the street viewer locally, serve the project root with `python3 -m http.server 8000 --bind 127.0.0.1` and open [walk.html](http://127.0.0.1:8000/walk.html). It requires HTTP, WebGL 2 and support for gzip via DecompressionStream. The atlas HTML remains self-contained. Its Street view and Rooftops links use the public site when opened from a local file.
+## Credits and limits
 
-After the first full build, edit the street viewer and run `python3 street_build.py`. [PERMITS.md](PERMITS.md) covers building permits and planned buildings. The command combines the generated atlas with the included model registry and exterior hints, then bundles the browser code. [Zoning envelopes](ZONING.md) have their own source refresh. Separate [street](STREETS.md) and [3D](walk/MESHES.md) instructions cover source refreshes. The demo study in [pilot.js](viewer/pilot.js) is a curated input. Its 123 detailed models and remaining simplified forms can differ from the city mesh layer. Four pilot outlines omit interior rings. Only the source layers enter parcel calculations.
+Data: MassGIS, City of Medford GIS (reuse terms unconfirmed), OpenStreetMap contributors (ODbL), USGS 3DEP and the MBTA. OpenMedford is an independent project. The City of Medford and MassGIS did not produce it and do not endorse it. Parcel lines are for planning. They are not legal or surveyed boundaries. The code keeps the Open Cambridge [MIT License](LICENSE).
 
-Walk’s illustrated view adds [residential roofs and windows](viewer/residential.md), [raised decks](viewer/neighborhoods/README.md) and [commercial façades and rooftop equipment](viewer/commercial.md). Switch to Geometry at the same camera to inspect the source model. The [coverage report](COVERAGE.md) explains the selection and counts.
+## Cambridge instructions
 
-</details>
+Older Cambridge docs link to sections of this README that now live in [README-Cambridge.md](README-Cambridge.md). The headings below catch those links.
 
-## How the drawing works
+### Rebuild the snapshot
 
-Calculations use the full original geometries in EPSG 2249. The overview atlas draws simplified flat-topped masses from the footprint and positive TOP_GL values, all on one ground plane. Heights are absent on 250 features. They appear flat. The map uses a local origin of 761000, 2963000 US survey feet and rounds coordinates to tenths of a foot for rendering. Shading is illustrative. Neither shadow positions nor flat roofs should be used for measurement. Square labels and street labels are navigation aids.
+See [Rebuild the snapshot](README-Cambridge.md#rebuild-the-snapshot) in the Cambridge README.
 
-## Sources and reuse
+### Try it locally
 
-The street trees use [MapSynth](https://github.com/xirtus/Matsynth) for bark detail generated offline. The [material guide](walk/MATERIALS.md) explains where it helps, how to reproduce the pattern and how to compare a new finish in the browser.
+See [Try it locally](README-Cambridge.md#try-it-locally) in the Cambridge README. For Medford, see [Run it locally](#run-it-locally) above.
 
-See [parcel metadata](PARCELS.md) and [building metadata](buildings.md). Additional Cambridge GIS layers include [street centerlines](https://www.cambridgema.gov/gis/gisdatadictionary/trans/trans_centerlines) dated October 29, 2026, and [water bodies](https://www.cambridgema.gov/gis/gisdatadictionary/hydro/hydro_waterbodies) dated July 27, 2021. The viewer uses street label points on named lines over 75 feet long and excludes wetland polygons from open water. The build omits an empty centerline. The seven original atlas layers carry the [Open Data Commons PDDL 1.0](https://opendatacommons.org/licenses/pddl/1.0/). This is an independent analysis. No City endorsement is implied. No owner data is necessary to use the atlas.
+### Sources and reuse
 
-The [MIT license](LICENSE) applies to original project code. The [seven camera studies](tour/) include a Central Square scene with [separate photo and render credits](tour/photos/README.md) and [CC0 vehicle models](tour/traffic/README.md). The bundled Earcut library carries the [ISC license](viewer/EARCUT-LICENSE). Three.js uses the [MIT license](viewer/THREE-LICENSE), as does [MiniSearch](viewer/MINISEARCH-LICENSE). The street navigation, facade texture, window, cornice and storefront modules were developed with Claude Duet. Source data retain their own terms. The [City of Cambridge GIS 3D collection](https://www.cambridgema.gov/gis/3d/3ddata) includes work by CyberCity 3D and Harvard Planning. See the [individual model credits](walk/tiles/models.csv) and [reuse notes](walk/MESHES.md). Check reuse rights separately before adding photos, survey scans or detailed 3D assets.
+See [Sources and reuse](README-Cambridge.md#sources-and-reuse) in the Cambridge README. For Medford, see [Credits and limits](#credits-and-limits) above.
+
+### How the drawing works
+
+See [How the drawing works](README-Cambridge.md#how-the-drawing-works) in the Cambridge README.

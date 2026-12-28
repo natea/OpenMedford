@@ -53,6 +53,15 @@ export function setDelayColor(mesh, slot, color) {
   return true;
 }
 
+// Trains within range of (x, y), nearest first, for street-sound.mjs.
+// heard holds one entry per train, its lead car, from the last update.
+export function audibleTrains(heard, x, y, range) {
+  return heard
+    .map(t => ({ ...t, d: Math.hypot(t.x - x, t.y - y) }))
+    .filter(t => t.d <= range)
+    .sort((a, b) => a.d - b.d);
+}
+
 export function inWater(e, n, water) {
   const x = e * 10, y = n * 10;
   for (const polygon of water) {
@@ -412,7 +421,7 @@ export async function walkTrains(scene, water, terrain, environment) {
   }
 
   let vehicles = [], retrieved = 0, error = null;
-  const drawn = new Map();
+  const drawn = new Map(), heard = [];
   const feed = liveSession((next, failure) => {
     vehicles = next.map(v => ({...v, units: fleetCars(v, fleet)}));
     error = failure;
@@ -426,6 +435,7 @@ export async function walkTrains(scene, water, terrain, environment) {
     const now = performance.now(), dt = Math.min(1, (now - last) / 1000);
     last = now;
     count = ghostCount = 0;
+    heard.length = 0;
     for (const k of kinds.values()) { k.n = k.g = 0; k.solid.userData.cars.length = k.ghost.userData.cars.length = 0; }
     let near = 0;
     const nowMs = Date.now();
@@ -440,7 +450,8 @@ export async function walkTrains(scene, water, terrain, environment) {
       let shown = drawn.get(vehicle.id);
       if (!shown || shown.tripId !== vehicle.tripId || shown.index !== match.index || Math.abs(shown.d - match.d) > 1500)
         shown = { tripId: vehicle.tripId, index: match.index, d: match.d };
-      shown.d += Math.sign(match.d - shown.d) * Math.min(Math.abs(match.d - shown.d), 90 * dt);
+      const step = Math.min(Math.abs(match.d - shown.d), 90 * dt);
+      shown.d += Math.sign(match.d - shown.d) * step;
       drawn.set(vehicle.id, shown);
       const cars = carsAt(shape.line, shape.cum, shown.d, spec), final = spec.cars + (spec.lead ? 1 : 0) - 1;
       const tracking = riding(target, vehicle) && vehicle.measured <= nowMs + 30000;
@@ -448,6 +459,8 @@ export async function walkTrains(scene, water, terrain, environment) {
       cars.forEach((car, i) => {
         const underground = undergroundAt(match.index, car.mid);
         if (underground == null) return;
+        if (!i) heard.push({ id: vehicle.id, x: car.center[0], y: car.center[1], heading: car.heading,
+          speed: dt > 0 ? step / dt : 0, underground });
         const variant = car.lead ? "loco" : final === 0 ? "single" : i === 0 ? "head" : i === final ? "tail" : "car";
         if (underground && !xray) return;
         const close = Math.hypot(car.center[0] - x, car.center[1] - y) < 610;
@@ -511,6 +524,7 @@ export async function walkTrains(scene, water, terrain, environment) {
 
   return {
     group, update, pick, data, fleet, depth: depthData, layTrack,
+    audible: (x, y, range) => (group.visible && !error ? audibleTrains(heard, x, y, range) : []),
     get pose() { return pose; },
     get retrieved() { return retrieved; },
     get error() { return error; },
