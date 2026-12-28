@@ -56,7 +56,7 @@ export function tilesNear(x, y, r) {
 const MODES = ["illustrated", "geometry"];
 
 /** View state from location.search and location.hash. Hash: #east,north,heading in local feet and degrees. */
-/** A spot to face from the nearest street, from the parcel map's and atlas's "Open in the Walk" links:
+/** A spot to face from the nearest street, from the atlas's "Open in the Walk" links:
  * #to=x,y in local feet. Returns {x, y} or null. */
 export function readTarget(hash) {
   const m = /^#?to=(-?[\d.]+),(-?[\d.]+)$/.exec(String(hash || ""));

@@ -22,6 +22,10 @@ sys.path.insert(0, str(ROOT))
 import cities  # noqa: E402
 
 VIEWER = ROOT / "viewer"
+# Assessor fields that describe a property, not a person, in the order the page reads them.
+ASSESSOR = ("prop_id", "site_addr", "use_code", "use_desc", "style", "stories", "year_built", "units",
+            "bld_area", "res_area", "num_rooms", "lot_size", "lot_units", "zoning", "fy")
+PERSONAL = ("owner", "own_", "ls_price", "ls_date", "sale", "price", "book", "page", "phone", "note", "comment")
 NOTICE = ("An independent open-records project. Not produced or endorsed by the City of {title} or MassGIS. "
           "Parcel lines are for planning, not legal or surveyed boundaries.")
 
@@ -60,15 +64,23 @@ def assemble(city, town):
     assert len(pgeoms) == len(parcel_rows)
     index = {r["loc_id"]: i for i, r in enumerate(parcel_rows)}
     squash = lambda s: re.sub(r"\s+", " ", s).strip()  # noqa: E731  display only; the tables keep the source text
+    assessor = common.read_csv(out / "assessor.csv")
+    leaked = [h for h in [*parcel_rows[0], *assessor[0]] if any(w in h.lower() for w in PERSONAL)]
+    assert not leaked, f"personal fields in the {city.title} tables: {leaked}"
+    # Each parcel's assessor records, so a PROP_ID finds its parcel and the card lists condominium units.
+    records = defaultdict(list)
+    for a in assessor:
+        if a["loc_id"] in index:
+            records[a["loc_id"]].append([squash(a[k]) if k == "site_addr" else a[k] for k in ASSESSOR])
     p = []
     for r, g in zip(parcel_rows, pgeoms):
         p.append([r["loc_id"], squash(r["site_addr"]), number(r["gis_area_sqft"]), number(r["recorded_area_sqft"]),
                   r["flags"], r["use_desc"], r["poly_type"], int(r["assessor_rows"]),
                   round((float(r["x_ft"]) - origin[0]) * 10), round((float(r["y_ft"]) - origin[1]) * 10),
-                  rings(g, origin), r["style"], r["year_built"], r["zoning"]])
+                  rings(g, origin), r["map_par_id"], records[r["loc_id"]]])
     # Every assessor address leads to its parcel, so condominium units can be found too.
     seen, extra = set(), []
-    for a in common.read_csv(out / "assessor.csv"):
+    for a in assessor:
         addr = squash(a["site_addr"])
         if addr and a["loc_id"] in index and (addr, a["loc_id"]) not in seen:
             seen.add((addr, a["loc_id"]))
@@ -100,12 +112,13 @@ def assemble(city, town):
                        retrieved=h["city_retrieved"][:10], url=h["city_source"])
     meta = dict(
         title=city.title, snapshot=town.snapshot, origin=list(origin), crs=city.grid.crs, unit=city.grid.unit,
-        fiscal_year=town.fiscal_year, notice=NOTICE.format(title=city.title),
+        fiscal_year=town.fiscal_year, notice=NOTICE.format(title=city.title), assessor_fields=list(ASSESSOR),
         sources=[dict(name=a.title, url=a.url, modified=a.modified[:10], retrieved=a.retrieved[:10], credit=c)
                  for a, c in ((town.parcel_archive, town.parcel_credit), (town.structure_archive, town.structure_credit),
                               (town.boundary_archive, town.boundary_credit))],
         heights=heights,
-        counts=dict(parcels=len(p), structures=len(b), heights=sum(x[2] is not None for x in b)),
+        counts=dict(parcels=len(p), structures=len(b), heights=sum(x[2] is not None for x in b),
+                    assessor=sum(len(x[12]) for x in p)),
     )
     # A Walk beside the page gets an "Open in the Walk" link on each selection.
     if (ROOT / town.page).parent.joinpath("walk", "index.html").is_file():

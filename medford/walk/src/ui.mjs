@@ -16,8 +16,8 @@ import {createMinimap} from "./minimap.mjs";
 import {createSearch} from "./search.mjs";
 import {turnLabel} from "../../../viewer/walking.mjs";
 
-// The parcel map, relative to medford/walk/ where the bundle runs.
-const MAP = "../map/";
+// The atlas, which holds the parcel search and cards, relative to medford/walk/ where the bundle runs.
+const ATLAS = "../atlas.html";
 // The sound effect sources (sound.mjs), from the same place.
 const SFX_SOURCES = "../../audio/sfx/SOURCES.md";
 const $ = s => document.querySelector(s);
@@ -710,7 +710,7 @@ export function createUI(ctx) {
     const title = rec.address ? esc(titleCase(rec.address)) : loc ? "Structure on parcel " + esc(loc) : "Structure";
     showInfo(`<h2 id="infoTitle">${title}</h2>` +
       `<p class="sub">${f && !f.main ? "One of several structures on its parcel" : "Structure"} · MassGIS records</p>` +
-      `<p class="act"><a class="primary" href="${MAP}#struct=${encodeURIComponent(rec.struct)}">Open in the parcel map</a></p>` +
+      `<p class="act"><a class="primary" href="${ATLAS}#struct=${encodeURIComponent(rec.struct)}">Open in the atlas</a></p>` +
       `<dl class="facts">` +
       row("Use", f && f.use ? esc(useOf(f.use)) : "") +
       row("Style", f && f.style ? esc(plain(f.style)) : "") +
@@ -741,7 +741,7 @@ export function createUI(ctx) {
   function showGround(x, y, parcels, illustration = null) {
     const parts = parcelsAt({p: parcels || []}, x * 10, y * 10);
     const lots = parts.map(p => `<li><b>${esc(p[0])}</b>${p[1] ? " · " + esc(p[1]) : ""}${p[2] ? " · " + esc(p[2]) : ""}` +
-      ` <a href="${MAP}#lot=${encodeURIComponent(p[0])}">Open in the parcel map</a></li>`);
+      ` <a href="${ATLAS}#lot=${encodeURIComponent(p[0])}">Open in the atlas</a></li>`);
     showInfo(`<h2>Ground</h2><dl><dt>Point</dt><dd>${x.toFixed(1)} ft east, ${y.toFixed(1)} ft north of the Medford origin;
       ground ${data.terrain.surface(x, y).toFixed(1)} ft NAVD88 (USGS 3DEP)</dd>
       <dt>Parcel LOC_ID</dt><dd>${lots.length ? `<ul>${lots.join("")}</ul>` : "No MassGIS parcel here (street, water or outside the town)."}</dd></dl>
@@ -753,7 +753,7 @@ export function createUI(ctx) {
   function showAddress(it) {
     ctx.W.selected = {address: it.name, loc: it.loc, keep: true};
     showInfo(`<h2>${esc(it.name)}</h2><dl>
-      <dt>Parcel LOC_ID</dt><dd>${esc(it.loc)} <a href="${MAP}#lot=${encodeURIComponent(it.loc)}">Open in the parcel map</a></dd>
+      <dt>Parcel LOC_ID</dt><dd>${esc(it.loc)} <a href="${ATLAS}#lot=${encodeURIComponent(it.loc)}">Open in the atlas</a></dd>
       <dt>Where</dt><dd>You face the MassGIS parcel label point, ${it.x.toFixed(0)} ft east and ${it.y.toFixed(0)} ft north of the Medford origin,
       from the nearest mapped street.</dd></dl>
       <p class="small">Site address from the MassGIS parcel and assessor tables. The label point is not a surveyed door; parcel lines are for planning only.</p>`);

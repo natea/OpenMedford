@@ -479,7 +479,7 @@ async function check(browser, phone) {
   // [gauntlet feel r2] A structure card leads with its parcel's address and folds the record details.
   assert.match(info, /Structure|Parcel LOC_ID|Record details/);
   const links = await page.locator("#info a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-  assert.ok(links.some(h => /^\.\.\/map\/#(struct|lot)=/.test(h)), "links the parcel map selection");
+  assert.ok(links.some(h => /^\.\.\/atlas\.html#(struct|lot)=/.test(h)), "links the atlas selection");
 
   // The City switch (in Display) removes every City layer and its notice.
   await page.locator("#display > summary").click();
