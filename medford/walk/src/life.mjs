@@ -266,12 +266,43 @@ export function createLife(ctx) {
     }
     for (const l of railLines) l.stops = data.stations.filter(s => s.routes.includes(l.route)).map(s => projectOn(l, s.point)).filter(p => p && p.d < 300).map(p => p.s).sort((a, b) => a - b);
     // Bus stop poles at the kerb nearest each MBTA stop point, and a bench beside those on main streets.
-    const placed = stops.map(st => ({...st, ...kerbAt(g, st.point[0], st.point[1])}));
+    const placed = stops.map(st => {
+      const k = kerbAt(g, st.point[0], st.point[1]);
+      // A stop point near a corner can put the pole in the cross street: slide it along the kerb, away
+      // from the corner, to the nearest spot off every carriageway (on the City sidewalk where mapped).
+      const ok = (x, y) => !onRoad(g, x, y, -1) && (!walks || walks.hit(x, y, 0.5));
+      if (k.rank >= 0 && !ok(k.x, k.y)) {
+        for (let d = 4; d <= 48; d += 4) {
+          const spot = [d, -d].map(s => [k.x + k.v * s, k.y - k.u * s]).find(([x, y]) => ok(x, y));
+          if (spot) {
+            [k.x, k.y] = spot;
+            break;
+          }
+        }
+      }
+      return {...st, ...k};
+    });
     const fittings = [...f.fittings];
     for (const st of placed) {
       if (!(st.rank >= 2)) continue;
-      const bx = st.x - st.u * 3.2 + st.v * 7, by = st.y - st.v * 3.2 - st.u * 7;
-      if (drives && drives.hit(bx, by, 1)) continue;
+      // Beside the pole, on the City sidewalk: both ends of the seat off every carriageway (a corner pole
+      // has a cross street close by), off driveways and clear of crossings. No good spot, no bench.
+      const crossings = avoid.filter(c => c[2] === 14);
+      const fits = (x, y) => {
+        const ends = [[x + st.v * 3.5, y - st.u * 3.5], [x - st.v * 3.5, y + st.u * 3.5], [x, y]];
+        return ends.every(([ex, ey]) => !onRoad(g, ex, ey, -1.5) && (!walks || walks.hit(ex, ey, 0)) && clear(ex, ey))
+          && !(drives && drives.hit(x, y, 1)) && !crossings.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 16);
+      };
+      let bx, by;
+      for (const [back, side] of [[3.2, 7], [3.2, -7], [4.5, 7], [4.5, -7], [3.2, 12], [3.2, -12], [4.5, 12], [4.5, -12]]) {
+        const x = st.x - st.u * back + st.v * side, y = st.y - st.v * back - st.u * side;
+        if (fits(x, y)) {
+          bx = x;
+          by = y;
+          break;
+        }
+      }
+      if (bx === undefined) continue;
       // The seat faces the street: viewer/furniture.js puts the backrest on the left of the detail vector,
       // and (u, v) points from the kerb to the street, so the vector runs with the street on its right.
       fittings.push({kind: "bench", x: bx, y: by, detail: [-st.v * 6, st.u * 6]});
@@ -487,6 +518,7 @@ export function createLife(ctx) {
     const reach = DETAIL.ft[ctx.phone() ? 1 : 0];
     const counts = parkedMeshes.map(() => 0);
     parkedClose.length = 0;
+    parkedDrawn.length = 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     for (let i = Math.floor((x - r) / 200); i <= Math.floor((x + r) / 200); i++)
       for (let j = Math.floor((y - r) / 200); j <= Math.floor((y + r) / 200); j++)
@@ -515,6 +547,7 @@ export function createLife(ctx) {
           const k = parkedMeshes.indexOf(set);
           if (counts[k] >= set.cap) continue;
           if (d < 90) parkedClose.push(c);
+          parkedDrawn.push({x: c.x, y: c.y, h: c.h, half: set.truck ? 13 : 8, angled: !!c.angled});
           onSlope(q, c.x, c.y, c.h);
           const lift = set.fine ? fleet.liftFt : 0; // fine sets exist only while fineOn()
           set.set(counts[k]++, m.compose(p.set(c.x, ground(c.x, c.y) + ROAD_Z + lift, -c.y), q, one), pick(c.seed).paint);
@@ -528,6 +561,8 @@ export function createLife(ctx) {
   // one's body, the set is rebuilt without it (a car seen from inside breaks up on screen). Walking past
   // on the sidewalk, or along the street beside it, keeps it in view.
   const parkedClose = [];
+  // Every parked car drawn now, for traffic to steer round: [{x, y, h, half}] (half: half its length).
+  const parkedDrawn = [];
   const parkedTooClose = (x, y) => parkedClose.some(c => bodyGap(c, x, y) < BODY_CLEAR);
   // The parked cars drawn within r ft of (x, y), for movement.mjs to walk round: [{x, y, h}].
   const parkedAround = (x, y, r = 30) => parkedClose.filter(c => Math.hypot(c.x - x, c.y - y) < r);
@@ -925,7 +960,15 @@ export function createLife(ctx) {
   const BUS_LEN = 40, busesAt = [];
   function driveCars(dt) {
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
-    const pos = cars.map(c => place(c, {}));
+    // Where each car is drawn: on its lane, plus what is left of the swing through the last junction.
+    const pos = cars.map(c => {
+      const q = place(c, {});
+      if (c.blend) {
+        q.x += c.blend[0];
+        q.y += c.blend[1];
+      }
+      return q;
+    });
     busesAt.length = 0;
     for (const b of buses) if (b.at) busesAt.push(b.at);
     if (liveOn) for (const o of liveNow.values()) if (o.kind === "bus" && o.at) busesAt.push(o.at);
@@ -971,6 +1014,36 @@ export function createLife(ctx) {
               if (fwd > 0) gap = Math.min(gap, fwd - c.len / 2 - 34);
             }
           }
+        }
+        // Someone crossing in front: stop short of them.
+        for (const b of people) {
+          if (!b.inRoad || !b.at) continue;
+          const bx = b.at.x - pos[i].x, by = b.at.y - pos[i].y;
+          if (Math.abs(bx) > 90 || Math.abs(by) > 90) continue;
+          const bf = bx * Math.sin(pos[i].heading) + by * Math.cos(pos[i].heading);
+          const bl = Math.abs(bx * Math.cos(pos[i].heading) - by * Math.sin(pos[i].heading));
+          // Only someone ahead of the front bumper: a person beside the car waits for it to pass.
+          if (bf > c.len / 2 && bf < 90 && bl < (c.bike ? 1.2 : 3.6) + 3) gap = Math.min(gap, bf - c.len / 2 - 5);
+        }
+        // A parked car ahead in the vehicle's path: ease out round it, or stop behind it if the street
+        // has no room. A rider keeps 1.5 ft from its side, a car 2 ft.
+        const halfW = c.bike ? 1.2 : c.len > 20 ? 4.2 : 3.6;
+        for (const q of parkedDrawn) {
+          const qx = q.x - pos[i].x, qy = q.y - pos[i].y;
+          if (qx * qx + qy * qy > 90 * 90) continue;
+          const qf = qx * Math.sin(pos[i].heading) + qy * Math.cos(pos[i].heading);
+          if (qf < -(q.half + c.len / 2) || qf > 70) continue;
+          // Across the street's line (a lot, a driveway) or nosed into an angled stall at the kerb: clear of the lane.
+          if (q.angled || Math.abs(Math.cos(q.h - pos[i].heading)) < 0.7) continue;
+          const ql = qx * Math.cos(pos[i].heading) - qy * Math.sin(pos[i].heading) + (c.dodge || 0);
+          const clear = 3.3 + halfW + (c.bike ? 1.5 : 2);
+          if (Math.abs(ql) >= clear) continue;
+          // Pass on the side away from the car: left of a car at the right kerb, right of one at the left.
+          const shift = ql >= 0 ? ql - clear : ql + clear;
+          const room = Math.max(0, c.e.width / 2 - halfW - 1);
+          if (Math.abs(shift) <= 8 && Math.abs(c.off + shift) <= room) {
+            if (Math.abs(shift) > Math.abs(want)) want = shift;
+          } else if (qf > 0) gap = Math.min(gap, qf - q.half - c.len / 2 - 3);
         }
         c.dodge = (c.dodge || 0) + (want - (c.dodge || 0)) * Math.min(1, dt * 1.6);
         // Still too close in passing: hold back.
@@ -1018,15 +1091,34 @@ export function createLife(ctx) {
     const movement = ctx.get("movement");
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i];
-      advance(a, a.v * dt, a.accept);
+      // About to step off the kerb with a car coming or in the way: wait on the sidewalk.
+      let hold = false;
+      // Already crossing: stop rather than step into a car.
+      if (a.blend && a.at && a.move) {
+        const ax = a.at.x + a.move[0] * 3, ay = a.at.y + a.move[1] * 3;
+        if (a.inRoad || onRoad(plan.g, ax, ay, 0.5)) hold = cars.some(c => {
+          if (!c.at || Math.abs(c.at.x - ax) > 80 || Math.abs(c.at.y - ay) > 80) return false;
+          const h = c.shown ?? c.at.heading, w = c.bike ? 1.2 : c.len > 20 ? 4.2 : 3.6;
+          if (bodyGap({x: c.at.x, y: c.at.y, h}, ax, ay, [c.len / 2, w]) < (a.inRoad ? 1.5 : 3)) return true;
+          if (a.inRoad) return false;
+          const dx = ax - c.at.x, dy = ay - c.at.y;
+          const fwd = dx * Math.sin(h) + dy * Math.cos(h), lat = Math.abs(dx * Math.cos(h) - dy * Math.sin(h));
+          return c.v > 1 && fwd > 0 && fwd < c.len / 2 + c.v * 2.5 + 6 && lat < w + 3;
+        });
+      }
+      a.waiting = hold;
+      if (!hold) advance(a, a.v * dt, a.accept);
       // Follow the City sidewalk where it swings toward or away from the kerb, at an easy walking angle.
-      const lane = laneHere(a);
-      if (lane !== null && lane !== a.off) {
+      // Kept off a shop front: `pull` ft in from the sidewalk line where a wall stands too close.
+      let lane = laneHere(a);
+      if (lane === null && a.pull) lane = a.off;
+      if (lane !== null && a.pull) lane -= Math.sign(lane) * a.pull;
+      if (!hold && lane !== null && lane !== a.off) {
         const most = a.v * 0.7 * dt;
         a.off += Math.max(-most, Math.min(most, lane - a.off));
       }
       const p = place(a, {});
-      if (a.blend) {
+      if (a.blend && !hold) {
         // Close the gap to the new sidewalk at walking pace: across a crosswalk, round a corner.
         const m = Math.hypot(...a.blend), k = m > 0 ? Math.max(0, m - a.v * 1.1 * dt) / m : 0;
         a.blend[0] *= k;
@@ -1038,6 +1130,14 @@ export function createLife(ctx) {
       a.check = (a.check || 0) - dt;
       if (a.check <= 0) {
         a.check = 0.6;
+        // A wall within 2.5 ft on the building side (the glass of a shop front): step in toward the kerb.
+        a.check = 0.25;
+        if (movement && movement.inside && !a.inRoad) {
+          const s = Math.sign(a.off) || 1, ox = Math.cos(p.heading) * s, oy = -Math.sin(p.heading) * s;
+          const near = movement.inside(p.x + ox * 2.5, p.y + oy * 2.5) || movement.inside(p.x, p.y);
+          if (near) a.pull = Math.min(6, (a.pull || 0) + 1.5);
+          else if (a.pull && !movement.inside(p.x + ox * 4, p.y + oy * 4)) a.pull = Math.max(0, a.pull - 0.5);
+        }
         // Walking into a building: turn back on the same sidewalk.
         if (movement && movement.inside && movement.inside(p.x + Math.sin(p.heading) * 2, p.y + Math.cos(p.heading) * 2)) {
           a.dir = -a.dir;
@@ -1071,9 +1171,15 @@ export function createLife(ctx) {
       }
       a.dodge = (a.dodge || 0) + (want - (a.dodge || 0)) * Math.min(1, dt * 2.5);
       if (slow < Infinity) a.s -= Math.max(0, a.v - slow) * dt;
+      if (a.at) {
+        const mx = p.x - a.at.x, my = p.y - a.at.y, ml = Math.hypot(mx, my);
+        if (ml > 0.01) a.move = [mx / ml, my / ml];
+      }
+      // Out in the carriageway, crossing: traffic stops for this person (driveCars).
+      a.inRoad = !!a.blend && onRoad(plan.g, p.x, p.y, 0.5);
       a.at = p;
       a.shown = a.shown === undefined ? p.heading : a.shown + wrap(p.heading - a.shown) * Math.min(1, dt * 4);
-      a.phase += (a.v * dt) / 5.3;
+      if (!hold) a.phase += (a.v * dt) / 5.3;
       const d = Math.hypot(p.x - x, p.y - y);
       // Far people step less often: the stride rewrites the mesh.
       const phase = d < 160 || !ctx.phone() ? a.phase : Math.floor(a.phase * 4) / 4;
@@ -1686,10 +1792,13 @@ export function createLife(ctx) {
     near: (x, y, r) => plan ? {
       lamps: plan.lamper.box(x - r, y - r, x + r, y + r),
       signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
-      cars: cars.filter(c => c.at && Math.hypot(c.at.x - x, c.at.y - y) < r).map(c => ({x: Math.round(c.at.x), y: Math.round(c.at.y), v: Math.round(c.v), kind: c.kind})),
+      cars: cars.filter(c => c.at && Math.hypot(c.at.x - x, c.at.y - y) < r).map(c => ({x: Math.round(c.at.x), y: Math.round(c.at.y), v: Math.round(c.v), kind: c.kind,
+        h: +(c.shown ?? 0).toFixed(3), fx: +c.at.x.toFixed(1), fy: +c.at.y.toFixed(1)})),
+      parked: parkedDrawn.filter(q => Math.hypot(q.x - x, q.y - y) < r),
       buses: [...buses, ...(liveOn ? [...liveNow.values()].filter(o => o.kind === "bus") : [])].filter(b => b.at && Math.hypot(b.at[0] - x, b.at[1] - y) < r)
         .map(b => ({x: Math.round(b.at[0]), y: Math.round(b.at[1]), heading: +b.at[2].toFixed(3), live: !!b.row})),
       people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
+      walkers: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).map(a => ({x: +a.at.x.toFixed(1), y: +a.at.y.toFixed(1), road: !!a.inRoad, wait: !!a.waiting, blend: !!a.blend, pull: a.pull || 0, off: +a.off.toFixed(1), e: a.e.id})),
       stalls: plan.parked.filter(p => p.stall && Math.hypot(p.x - x, p.y - y) < r).map(p => [Math.round(p.x), Math.round(p.y)]),
       edges: (() => {
         const list = [];

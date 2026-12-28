@@ -648,20 +648,34 @@ export function furniturePlan(g, {avoid = [], drives = null, signals = [], walks
  * the traffic on its side. Returns [{x, y, h, seed}] like furniturePlan's parked list.
  */
 export function stallPlan(g, ticks, {fill = 0.85} = {}) {
-  const marks = [];
+  const marks = [], angled = [];
   const p = {x: 0, y: 0, dx: 1, dy: 0};
   for (const [x0, y0, x1, y1] of ticks) {
     const len = Math.hypot(x1 - x0, y1 - y0);
-    if (len < 5.5 || len > 9.5) continue;
+    if (len < 5.5 || len > 22) continue;
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
     const hit = nearestEdge(g, mx, my, 70, e => e.rank >= 1);
     if (!hit) continue;
     along(hit.e, hit.s, p);
-    // Square to the street, and out at the kerb side of it, not a lane line down the middle.
-    if (Math.abs(((x1 - x0) * p.dx + (y1 - y0) * p.dy) / len) > 0.35) continue;
     const lat = (mx - p.x) * p.dy - (my - p.y) * p.dx; // right of the edge's a-to-b direction: > 0
     if (Math.abs(lat) < 8) continue;
-    marks.push({x: mx, y: my, dx: p.dx, dy: p.dy, e: hit.e, side: Math.sign(lat)});
+    const cos = Math.abs(((x1 - x0) * p.dx + (y1 - y0) * p.dy) / len);
+    // Square to the street, and out at the kerb side of it, not a lane line down the middle: a parallel
+    // stall's end mark.
+    if (len <= 9.5 && cos <= 0.35) {
+      marks.push({x: mx, y: my, dx: p.dx, dy: p.dy, e: hit.e, side: Math.sign(lat)});
+      continue;
+    }
+    // A long line at an angle to the street, out at the kerb: the side of an angled stall.
+    if (len >= 12 && cos > 0.3 && cos < 0.95) {
+      // Pointing in toward the kerb, the way a car noses into the stall.
+      let ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+      if ((ux * p.dy - uy * p.dx) * Math.sign(lat) < 0) {
+        ux = -ux;
+        uy = -uy;
+      }
+      angled.push({x: mx, y: my, ux, uy, dx: p.dx, dy: p.dy});
+    }
   }
   // A stall is the gap between a line and the next one along the kerb (the edge it falls on may change
   // between them).
@@ -685,6 +699,26 @@ export function stallPlan(g, ticks, {fill = 0.85} = {}) {
     // Facing the way traffic runs on that side (on the right of a one-way street, its own way).
     const dir = e.oneway ? e.oneway : m.side > 0 ? 1 : -1;
     out.push({x, y, h: Math.atan2(m.dx * dir, m.dy * dir) + (hash(x, y, 5) - 0.5) * 0.03, seed: Math.floor(hash(x, y, 9) * 1e6), stall: true});
+  }
+  // An angled stall is the gap between two of its side lines, about a car's width apart along the kerb
+  // and drawn the same way. The car sits between them, nose to the kerb, along the lines.
+  const aidx = grid(60);
+  for (const m of angled) aidx.add(m, m.x, m.y, m.x, m.y);
+  for (const m of angled) {
+    let next = null, best = Infinity;
+    aidx.near(m.x, m.y, 20, o => {
+      if (o === m) return;
+      const fwd = (o.x - m.x) * m.dx + (o.y - m.y) * m.dy, off = Math.abs((o.x - m.x) * m.dy - (o.y - m.y) * m.dx);
+      if (fwd >= 7 && fwd <= 16 && off < 4 && o.ux * m.ux + o.uy * m.uy > 0.95 && fwd < best) {
+        best = fwd;
+        next = o;
+      }
+    });
+    if (!next || hash(Math.round(m.x), Math.round(m.y), 31) > fill) continue;
+    // The car's middle a little toward the kerb from the lines' middles: its nose near the line ends.
+    const x = (m.x + next.x) / 2 + m.ux * 0.8, y = (m.y + next.y) / 2 + m.uy * 0.8;
+    if (out.some(o => Math.abs(o.x - x) < 5 && Math.abs(o.y - y) < 5)) continue;
+    out.push({x, y, h: Math.atan2(m.ux, m.uy) + (hash(x, y, 5) - 0.5) * 0.04, seed: Math.floor(hash(x, y, 9) * 1e6), stall: true, angled: true});
   }
   return out;
 }
