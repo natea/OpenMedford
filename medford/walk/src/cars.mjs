@@ -1,15 +1,15 @@
 // Detailed cars, vans and trucks for the Medford Walk street life: the three CC0 vehicle meshes of the
 // Central Square study, a cargo van from the same source, and a box truck and a flatbed built on that van's
-// cab, with a street sweeper on the same chassis (tour/traffic/README.md has their source, licence and measurements), finished the way
+// cab, with a street sweeper and a refuse truck on the same chassis (tour/traffic/README.md has their source, licence and measurements), finished the way
 // tour/traffic.mjs and the Memorial Drive ride finish them. Illustration only: no vehicle, colour, plate
 // or lettering is a record of a real vehicle, and the liveries are of no real company.
 //
 // loadCars(THREE) resolves to a fleet or rejects; life.mjs keeps its simple vehicles.js cars if it rejects.
-//   fleet.moving(seed, truck, sweeper)  one moving vehicle, or null when no detailed truck loaded
+//   fleet.moving(seed, truck, works)  one moving vehicle, or null when no detailed truck loaded; works is "sweeper" or "garbage"
 //   fleet.parked({car, van, truck})  instanced sets [{key, truck, cap, meshes, set(i, matrix, paint), count(n)}]
 //   fleet.choose(seed, truck)    {key, paint}: the parked set and paint a seed draws, or null
 //   fleet.trucks                 whether any detailed truck loaded (else the simple box truck stays)
-//   fleet.sweeper                whether the street sweeper loaded; it only ever moves, never parks
+//   fleet.sweeper, fleet.garbage whether the street sweeper and the refuse truck loaded; they only ever move, never park
 // The van and each truck load on their own: one that fails is left out and the rest still draw.
 // Models face -Z in metres; everything returned here is in feet.
 import {GLTFLoader} from "../../../viewer/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
@@ -38,6 +38,10 @@ export const FLATBED = {...TRUCK, source: "../../tour/traffic/flatbed75.glb", si
 export const SWEEPER = {...TRUCK, source: "../../tour/traffic/sweeper75.glb", side: null};
 /** Public works paint of the sweeper: its cab, tank and hopper. */
 export const SWEEPER_PAINT = 0xe2a51d;
+/** The refuse truck: the same cab, chassis and length with a hopper, a lift arm on the kerb side, a packer body and a tailgate. */
+export const GARBAGE = {...TRUCK, source: "../../tour/traffic/garbage75.glb", side: null};
+/** The refuse truck's cab (white), its body (green) and its lift arm and sign band (yellow). No name or mark is drawn. */
+export const GARBAGE_PAINT = 0xeeeae1, REFUSE_GREEN = 0x1c6a3a, ARM_YELLOW = 0xe9b61c;
 /** The whole cargo van, drawn among the cars. `side` is its blind load bay. */
 export const VAN = {source: "../../tour/traffic/fullvan75.glb", tireM: 0.36, lengthM: 5.1, seat: [-0.54, 0.38, -1.0],
   side: [[-0.3, 2.25], [0.78, 2.02]]};
@@ -226,6 +230,10 @@ export async function loadCars(THREE) {
     clearcoatRoughness: 0.4, envMap: env, envMapIntensity: 0.3});
   panel.name = "box";
   const wood = solid("wood", 0x8a6a45, 0.85), cargo = solid("cargo", 0xb9a27e, 0.7), bristle = solid("bristle", 0x23261f, 1);
+  const refuse = new THREE.MeshPhysicalMaterial({color: REFUSE_GREEN, roughness: 0.42, metalness: 0.05, clearcoat: 0.3,
+    clearcoatRoughness: 0.4, envMap: env, envMapIntensity: 0.3});
+  refuse.name = "refuse";
+  const arm = solid("arm", ARM_YELLOW, 0.55);
   let haulShade = null;
   // The van and the trucks built on it: finished as the utility is, then every tyre (finish() reaches only
   // the steered pair's), the box, deck and load, and the faces a livery is laid on.
@@ -239,6 +247,8 @@ export async function loadCars(THREE) {
       else if (name === "wood") o.material = wood;
       else if (name === "cargo") o.material = cargo;
       else if (name === "bristle") o.material = bristle;
+      else if (name === "refuse") o.material = refuse;
+      else if (name === "arm") o.material = arm;
       if (spec.side && name === liveried) sideUV(THREE, o, spec.side);
       let pivot = o.parent;
       while (pivot && !pivot.name.includes("wheel")) pivot = pivot.parent;
@@ -262,7 +272,8 @@ export async function loadCars(THREE) {
   });
   const extras = Promise.all([hauler(VAN, ["cargo van", "cargo vans"], "paint", false),
     hauler(TRUCK, ["box truck", "box trucks"], "box", true), hauler(FLATBED, ["flatbed truck", "flatbed trucks"], null, true),
-    hauler(SWEEPER, ["street sweeper", "street sweepers"], null, true)]);
+    hauler(SWEEPER, ["street sweeper", "street sweepers"], null, true),
+    hauler(GARBAGE, ["refuse truck", "refuse trucks"], null, true)]);
   const cars = await Promise.all(SOURCES.map(async (url, type) => {
     const {scene: model} = await load(url);
     if (type !== 1) {
@@ -273,8 +284,8 @@ export async function loadCars(THREE) {
     dim(model);
     return {model, shadow: roadLight(THREE, type === 1), radiusFt: TIRE_M[type] * FT_PER_M, names: NAMES[type], contact: carContact, crew: type};
   }));
-  const [van, box, flatbed, sweeper] = await extras;
-  const types = {car0: cars[0], car1: cars[1], car2: cars[2], van, box, flatbed, sweeper};
+  const [van, box, flatbed, sweeper, garbage] = await extras;
+  const types = {car0: cars[0], car1: cars[1], car2: cars[2], van, box, flatbed, sweeper, garbage};
 
   /** What a seed draws: {type, livery, paint, plate, key} with `key` its parked set, or null (no detailed truck). */
   function select(seed, truck) {
@@ -330,9 +341,10 @@ export async function loadCars(THREE) {
   };
 
   /** One moving vehicle: {object, pose(x, y, heading, elevation, travelledFt)}. Shared buffers carry userData.keep. */
-  function moving(seed, truck = false, sweeping = false) {
-    const sel = sweeping && sweeper ? {type: "sweeper", livery: null, paint: SWEEPER_PAINT, plate: 100 + (Math.abs(Math.floor(seed)) * 59) % 900}
-      : select(seed, truck);
+  function moving(seed, truck = false, works = null) {
+    const works59 = 100 + (Math.abs(Math.floor(seed)) * 59) % 900;
+    const sel = works === "sweeper" && sweeper ? {type: "sweeper", livery: null, paint: SWEEPER_PAINT, plate: works59}
+      : works === "garbage" && garbage ? {type: "garbage", livery: null, paint: GARBAGE_PAINT, plate: works59} : select(seed, truck);
     if (!sel) return null;
     const {type, livery, paint, plate} = sel, t = types[type];
     const object = t.model.clone(), wheels = [];
@@ -452,7 +464,7 @@ export async function loadCars(THREE) {
     return sets;
   }
 
-  return {moving, parked, liftFt: LIFT_FT, trucks: !!(box || flatbed), sweeper: !!sweeper,
+  return {moving, parked, liftFt: LIFT_FT, trucks: !!(box || flatbed), sweeper: !!sweeper, garbage: !!garbage,
     choose(seed, truck) {
       const sel = select(seed, truck);
       return sel && {key: sel.key, paint: sel.paint};

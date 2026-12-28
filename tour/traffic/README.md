@@ -10,6 +10,7 @@ These vehicle meshes are [CC0 1.0](https://creativecommons.org/publicdomain/zero
 | boxtruck75.glb | Box truck on a 1970s full-size van cab | 7.62 m | 4.57 m | 0.36 m |
 | flatbed75.glb | Flatbed truck on the same cab and chassis | 7.62 m | 4.57 m | 0.36 m |
 | sweeper75.glb | Street sweeper on the same cab and chassis | 7.62 m | 4.57 m | 0.36 m |
+| garbage75.glb | Refuse truck (automated side loader) on the same cab and chassis | 7.62 m | 4.57 m | 0.36 m |
 | fullvan75.glb | 1970s full-size cargo van | 5.10 m | 3.14 m | 0.36 m |
 
 These are rounded measurements of the meshes. Vehicles, plates and timings are illustrative. No individual vehicle or traffic count was surveyed.
@@ -20,18 +21,19 @@ For browser use, static parts were combined, unused dashboard details and textur
 
 ## Van and trucks
 
-These four are drawn by the [Medford Walk](../../medford/walk/README.md) only, near the walker: the van among the cars, the trucks in place of its simple box truck, and the sweeper, one at a time, moving slowly along the kerb. The sweeper never parks.
+These five are drawn by the [Medford Walk](../../medford/walk/README.md) only, near the walker: the van among the cars, the trucks in place of its simple box truck, and the sweeper and the refuse truck, one of each at a time, moving slowly along the kerb. Neither parks. The refuse truck is out only on a collection day of the City of Medford's calendar ([waste.mjs](../../medford/walk/src/waste.mjs)).
 
 `fullvan75.glb` is the upstream `fullvan75` (a mid-1970s American full-size cargo van) built unchanged from the same pinned source with Blender 5.2.1. Only the dashboard needles were removed and the parts regrouped, as for the cars.
 
-`boxtruck75.glb`, `flatbed75.glb` and `sweeper75.glb` keep that van's cab, cut 0.36 m ahead of the middle of the van, just behind the cab doors. The load bay and its doors were removed. Everything behind the cab was made for Open Cambridge and is not from upstream:
+`boxtruck75.glb`, `flatbed75.glb`, `sweeper75.glb` and `garbage75.glb` keep that van's cab, cut 0.36 m ahead of the middle of the van, just behind the cab doors. The load bay and its doors were removed. Everything behind the cab was made for Open Cambridge and is not from upstream:
 
-- all three: frame rails, floor bearers, axle, drive shaft, fuel tank, battery box, exhaust, mud flaps, a step bumper, marker lamps, a rear plate and towing mirrors on the cab doors. The van's rear wheels were moved back 1.43 m and doubled.
+- all four: frame rails, floor bearers, axle, drive shaft, fuel tank, battery box, exhaust, mud flaps, a step bumper, marker lamps, a rear plate and towing mirrors on the cab doors. The van's rear wheels were moved back 1.43 m and doubled.
 - box truck: a 5.39 m cargo box 2.5 m wide and 3.5 m tall with corner posts, rails, panel seams and a six-slat roll-up door.
 - flatbed: a plank deck with a headboard, stake sides and a tail board, carrying a strapped stack of lumber and two wrapped pallets.
 - sweeper: a water tank behind the cab, a ribbed hopper with inspection doors and roof hatches, a gutter broom on an arm at each side, a main broom across the back under its hood, dust skirts, a conveyor housing and an amber beacon bar on the cab roof. It is painted public works yellow and carries no city's name or seal.
+- refuse truck: an open-topped hopper behind the cab, a lift arm with its gripper stowed against the hopper on the kerb side (the right), a ribbed packer body, a taller top-hinged tailgate with its lift cylinders, conspicuity tape, and amber beacons on the cab roof and the tailgate. The Walk paints the body green, the arm and a band yellow and the cab white, with a blank white sign panel on each side: the colours of the green trucks the City's hauler shows on its residential page (https://www.wm.com/us/en/home/residential-waste-recycling-pickup, seen 2026-12-28), with no name, logo or lettering. Those trucks have a cab-over cab, three axles and a larger body; this one keeps the generic van cab and two axles of the other trucks, so it is a likeness in colour and kind only.
 
-All three are generic, of no make, and 25 ft long like the simple truck they replace. No sweeper route or sweeping day was surveyed.
+All four are generic, of no make, and 25 ft long like the simple truck they replace. No sweeper route or sweeping day was surveyed, and no refuse route or hour: the collection day is the only record the refuse truck follows.
 
 Each file was then simplified to about 70,000 triangles and compressed with gltfpack 1.3 like the cars. Each keeps four wheel pivots; on the trucks each rear pivot turns both of its wheels. The Walk adds the driver, tire surfaces, plates, paint and contact shading.
 

@@ -20,6 +20,7 @@ import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
 import {RIDES, createRider} from "./riders.mjs";
+import {collection, dayNumber, service, streetDay} from "./waste.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
 import {BODY_CLEAR, LIFE_ILLUSTRATIONS, along, bodyGap, byTile, driveGraph, drivewayIndex, frontage, furniturePlan, hash, kerbsidePlan, measure,
   lampPlanner, nearestEdge, onRoad, polygonIndex, signalPhase, signalPlan, stallPlan, clearance} from "./life-streets.mjs";
@@ -113,6 +114,18 @@ export function createLife(ctx) {
   let parkedAt = null, parkedMeshes = null;
   const cars = [], people = [], buses = [], trains = [];
   let clock = 0, blobs = null;
+  // The collection day (waste.mjs): today's date in Medford, or `?day=YYYY-MM-DD` to look at another.
+  // Read again every ten minutes, so a page left open follows the date. The asked day is read once, here:
+  // the page rewrites its address as the walker moves.
+  let wasteRead = -Infinity, wasteDay = null, roundTried = 0;
+  const askedDay = typeof location === "object" ? dayNumber(new URLSearchParams(location.search).get("day") || "") : null;
+  const today = () => {
+    if (clock - wasteRead > 600) {
+      wasteRead = clock;
+      wasteDay = askedDay ?? dayNumber(new Date());
+    }
+    return wasteDay;
+  };
   // Detailed car models (cars.mjs). Until they load, or if they fail, the simple vehicles.js cars stay.
   // carDetail: "auto" (detailed until frames run slow), "detailed" or "simple" (setCarDetail).
   // Nothing is fetched until the page calls setCarDetail, so tests and Geometry-only use load no models.
@@ -320,7 +333,7 @@ export function createLife(ctx) {
       signalsByTile: byTile(signals, key), lamper, namesByTile: byTile(f.names, key),
       stopsByTile: byTile(placed, key), fittingsByTile: byTile(fittings, key),
       parked, parkedCells: cells, busLines, railLines, tracks,
-      counts: {signals: signals.length, lamps: 0, parked: parked.length, stalls: stalls.length, names: f.names.length, kerbside: 0},
+      counts: {signals: signals.length, lamps: 0, parked: parked.length, stalls: stalls.length, names: f.names.length, kerbside: 0, carts: 0},
     };
   }
 
@@ -424,15 +437,16 @@ export function createLife(ctx) {
   // ---------- kerbside furniture along shop and office frontage ----------
   // Built per tile once the buildings piece has that tile's records: the assessor use class says which
   // structures are shops or offices (fronts.mjs); the frontage they face gets the kerbside furniture.
-  const fronts = new Map(); // tile key -> {tries, group, slots}
+  const fronts = new Map(); // tile key -> {tries, group, slots, carts}
   function dropFronts(key) {
     const f = fronts.get(key);
     if (!f) return;
     hider.drop("front " + key);
-    if (f.group) {
-      near.remove(f.group);
-      f.group.traverse(o => o.geometry && o.geometry.dispose());
+    for (const group of [f.group, f.carts]) if (group) {
+      near.remove(group);
+      group.traverse(o => o.geometry && o.geometry.dispose());
     }
+    hider.drop("carts " + key);
     if (plan) for (const s of f.slots || []) plan.taken.delete(s);
     fronts.delete(key);
   }
@@ -466,6 +480,24 @@ export function createLife(ctx) {
         else if (it.kind === "rack") it.detail = it.seed % 2 === 0;
       }
       plan.counts.kerbside += items.length;
+      // Collection day: on a street the City's list gives a day, and on that day, most houses of four units
+      // or fewer (house and three-decker by assessed use) have their carts at the kerb.
+      const n = today(), homes = recs.filter(r => r.front && (r.front.cls === "house" || r.front.cls === "threedecker"));
+      const out = [...frontage(plan.g, homes.flatMap(r => r.rings.map(poly => poly[0].map(v => v / 10)))).values()]
+        .filter(sd => collection(sd.e.name, n)?.trash);
+      if (out.length) {
+        const carts = kerbsidePlan(plan.g, out, {avoid: [...plan.kerbAvoid, ...lampsNear.map(o => [o.x, o.y, 3.5]), ...items.map(o => [o.x, o.y, 7])],
+          drives: plan.drives, walks: plan.walks, clear: plan.clear, taken: plan.taken, added: f.slots, step: 44, kinds: ["carts"], tag: "c"})
+          .filter(it => it.seed % 7 !== 0);
+        for (const it of carts) it.detail = collection(nearestEdge(plan.g, it.x, it.y, 60, e => !!streetDay(e.name))?.e.name, n) || {trash: true};
+        plan.counts.carts += carts.length;
+        f.carts = fittingMeshes(THREE, carts, ground, ctx.phone(), LIFE_ILLUSTRATIONS.carts);
+        if (f.carts) {
+          f.carts.name = "collection day carts " + t.key;
+          near.add(f.carts);
+          hider.register("carts " + t.key, f.carts);
+        }
+      }
       f.group = fittingMeshes(THREE, items, ground, ctx.phone(), LIFE_ILLUSTRATIONS.kerbside);
       if (f.group) {
         f.group.name = "kerbside furniture " + t.key;
@@ -823,11 +855,15 @@ export function createLife(ctx) {
 
   // `foreground`: a car for the street in view, out of sight now (behind the walker or well up the street) and
   // headed toward the walker, so traffic keeps passing through the foreground.
-  function addCar(x, y, min, bike = false, foreground = false) {
-    const r = foreground ? NEAR_TRAFFIC.spawn : ctx.phone() ? 440 : 620;
+  // `round`: the refuse truck of a street whose listed collection day is today, headed toward the walker.
+  function addCar(x, y, min, bike = false, foreground = false, round = false) {
+    const due = round ? service(today()) : null;
+    if (round && !(due && due.weekday !== null)) return;
+    const r = round ? (ctx.phone() ? 440 : 620) : foreground ? NEAR_TRAFFIC.spawn : ctx.phone() ? 440 : 620;
     let at = null, dir = Math.random() < 0.5 ? 1 : -1;
     for (let tries = 0; tries < (foreground ? 8 : 1) && !at; tries++) {
-      at = spawnEdge(x, y, r, min, e => e.rank >= (foreground ? 2 : 1) && e.len > 30 && (!bike || e.rank <= 4), min < 100);
+      at = spawnEdge(x, y, r, min, round ? e => e.len > 30 && streetDay(e.name)?.weekday === due.weekday
+        : e => e.rank >= (foreground ? 2 : 1) && e.len > 30 && (!bike || e.rank <= 4), min < 100);
       if (!at || !foreground) break;
       // The way along the edge that closes on the walker, not on top of a car already there.
       const p0 = along(at.e, Math.max(0, at.s - 10)), p1 = along(at.e, Math.min(at.e.len, at.s + 10)), p = along(at.e, at.s);
@@ -835,32 +871,38 @@ export function createLife(ctx) {
       if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)
         || busesAt.some(b => Math.hypot(b[0] - p.x, b[1] - p.y) < 45)) at = null;
     }
-    if (foreground) fgTries++;
+    if (foreground && !round) fgTries++;
     // No car appears on top of a bus.
     if (at) {
       const p = along(at.e, at.s);
       if (busesAt.some(b => Math.hypot(b[0] - p.x, b[1] - p.y) < 45)) at = null;
     }
     if (!at) return;
-    if (foreground) fgMade++;
+    if (foreground && !round) fgMade++;
     const e = at.e;
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
     // Of the motor traffic about one in twelve is a truck, one in thirty a motorcycle and one in forty a
     // moped (riders.mjs); of the riders at the kerb about three in ten stand on a scooter.
     const roll = Math.random();
-    const kind = bike ? "bike" : roll < 0.08 ? "truck" : roll < 0.14 ? "moto" : "car";
+    // A refuse truck works only on a collection day of the City's calendar (waste.mjs), one at a time and where
+    // the detailed trucks are drawn: on a street the list gives today, most motor arrivals until one is out;
+    // on a street it gives another day, none; on a street with no listed day, now and then.
+    const w = bike || !fineOn() || !fleet.garbage || cars.some(c => c.garbage) ? null : service(today());
+    const listed = w && w.weekday !== null ? streetDay(e.name) : null;
+    const garbage = round || (!!w && w.weekday !== null && (listed ? listed.weekday === w.weekday && roll < 0.6 : roll < 0.02));
+    const kind = bike ? "bike" : garbage || roll < 0.08 ? "truck" : roll < 0.14 ? "moto" : "car";
     const ride = bike ? (roll < 0.3 ? "kick" : null) : kind === "moto" ? (roll < 0.115 ? "motorcycle" : "moped") : null;
     const rider = ride ? createRider(THREE, ride, id, vertexLambert(THREE)) : null;
     const actor = dress(rider ? rider.object : createActor(kind, id), kind);
     // One street sweeper at a time, where the detailed trucks are drawn: slow, along the right kerb.
-    const sweeper = kind === "truck" && fineOn() && fleet.sweeper && !cars.some(c => c.sweeper) && Math.random() < 0.2;
-    const vmax = sweeper ? 12 + Math.random() * 3 : bike ? 14 + Math.random() * 5
+    const sweeper = kind === "truck" && !garbage && fineOn() && fleet.sweeper && !cars.some(c => c.sweeper) && Math.random() < 0.2;
+    const vmax = garbage ? 10 + Math.random() * 2 : sweeper ? 12 + Math.random() * 3 : bike ? 14 + Math.random() * 5
       : (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3) * (ride === "moped" ? 0.85 : 1);
-    const lane = bike ? bikeLane : sweeper ? e => Math.max(laneFor(e), e.width / 2 - 5.4) : laneFor;
+    const lane = bike ? bikeLane : sweeper || garbage ? e => Math.max(laneFor(e), e.width / 2 - 5.4) : laneFor;
     const len = ride ? RIDES[ride].len : kind === "truck" ? 25 : bike ? 6 : 15.5;
     cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
-      len, halfW: ride ? RIDES[ride].halfW : bike ? 1.2 : len > 20 ? 4.2 : 3.6, slim: bike || kind === "moto", bike, ride, rider, sweeper,
+      len, halfW: ride ? RIDES[ride].halfW : bike ? 1.2 : len > 20 ? 4.2 : 3.6, slim: bike || kind === "moto", bike, ride, rider, sweeper, garbage, pause: garbage ? 3 : 0, nextStop: garbage ? 50 : Infinity,
       id, model: null, travelled: 0});
   }
   function dress(actor, kind) {
@@ -880,7 +922,7 @@ export function createLife(ctx) {
     if (c.slim || !fineOn() || (c.kind === "truck" && !fleet.trucks)) return;
     const reach = DETAIL.ft[ctx.phone() ? 1 : 0];
     if (!c.model && d < reach && detailed < DETAIL.moving[ctx.phone() ? 1 : 0]) {
-      c.model = fleet.moving(c.id, c.kind === "truck", c.sweeper);
+      c.model = fleet.moving(c.id, c.kind === "truck", c.sweeper ? "sweeper" : c.garbage ? "garbage" : null);
       dress(c.model.object, c.kind);
       detailed++;
     } else if (c.model && d > reach + 40) unDetail(c);
@@ -1072,7 +1114,17 @@ export function createLife(ctx) {
       }
       const stop = signalStop(c, 160);
       const room = Math.min(gap - 6, stop);
-      const target = room < Infinity ? Math.max(0, Math.min(c.vmax, Math.sqrt(Math.max(0, 2 * 9 * room)))) : c.vmax;
+      let target = room < Infinity ? Math.max(0, Math.min(c.vmax, Math.sqrt(Math.max(0, 2 * 9 * room)))) : c.vmax;
+      // A refuse truck stops every house or two for a few seconds, as its arm would empty a cart.
+      if (c.garbage) {
+        if (c.pause > 0) {
+          target = 0;
+          if (c.v < 0.05) c.pause -= dt;
+        } else if (c.travelled > c.nextStop) {
+          c.pause = 3.5 + (c.id % 5) * 0.4;
+          c.nextStop = c.travelled + 44 + (c.id % 3) * 22;
+        }
+      }
       c.v += Math.max(-20 * dt, Math.min(7 * dt, target - c.v));
       if (c.v < 0.05 && target < 0.05) c.v = 0;
       advance(c, c.v * dt, drivable);
@@ -1771,6 +1823,11 @@ export function createLife(ctx) {
       const first = cars.length === 0 && people.length === 0;
       // At the start fill the street at once; later, new arrivals appear out of the near view.
       const want = phone ? [10, 16] : [22, 34];
+      // On a street whose collection day is today the refuse truck comes by, one at a time.
+      if (fineOn() && fleet.garbage && !cars.some(c => c.garbage) && clock - roundTried > 2) {
+        roundTried = clock;
+        addCar(x, y, 90, false, true, true);
+      }
       for (let k = 0; k < (first ? want[0] : 1) && cars.length < want[0]; k++) addCar(x, y, first ? 80 : 260, riders() < (phone ? 1 : 3));
       // The street in view keeps its own traffic: a few cars always within reach of the walker.
       const close = cars.reduce((n, c) => n + (c.at && Math.hypot(c.at.x - x, c.at.y - y) < NEAR_TRAFFIC.within ? 1 : 0), 0);
@@ -1859,9 +1916,9 @@ export function createLife(ctx) {
     stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
-      plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0,
-        sweeper: cars.some(c => c.sweeper && c.model),
+        sweeper: cars.some(c => c.sweeper && c.model), garbage: cars.some(c => c.garbage && c.model),
         trucks: fleet.trucks && {moving: cars.reduce((n, c) => n + (c.model && c.kind === "truck" ? 1 : 0), 0), parked: parkedMeshes ? parkedMeshes.filter(s => s.fine && s.truck).reduce((a, s) => a + s.meshes[0].count, 0) : 0}} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
     // For probes and tests: the planned furniture within r feet of (x, y).
     near: (x, y, r) => plan ? {

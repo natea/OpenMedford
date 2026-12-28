@@ -1401,9 +1401,61 @@ test("detailed cars: the three CC0 models are in the repository, credited, and e
     assert.deepEqual([...types].sort(), [0, 1, 2]);
   });
 
+test("collection days: the City booklet's calendar, its holiday delays and the sample street list", async () => {
+  const {COVERS, LISTED, collection, dayNumber, service, streetDay} = await import("./src/waste.mjs");
+  const on = d => service(dayNumber(d));
+  // The booklet covers 1 July 2026 to 30 June 2027 and nothing else.
+  assert.equal(on("2026-06-30"), null);
+  assert.equal(on("2027-07-01"), null);
+  assert.deepEqual(COVERS, [dayNumber("2026-07-01"), dayNumber("2027-06-30")]);
+  assert.equal(dayNumber("28 December"), null);
+  assert.equal(service(null), null);
+  // Recycling weeks as the calendar colours them.
+  for (const [d, week] of [["2026-07-01", "blue"], ["2026-07-06", "green"], ["2026-07-13", "blue"], ["2026-08-31", "green"], ["2026-10-01", "green"],
+    ["2026-12-21", "green"], ["2026-12-28", "blue"], ["2027-01-04", "green"], ["2027-03-29", "green"], ["2027-06-28", "blue"]])
+    assert.equal(on(d).week, week, d);
+  // A weekday is its own collection day; nothing on a weekend of an ordinary week.
+  assert.deepEqual([28, 29, 30, 31].map(d => on("2026-12-" + d).weekday), [0, 1, 2, 3]);
+  assert.equal(on("2026-07-04").weekday, null); // Independence Day 2026 is a Saturday: no delay that week
+  assert.equal(on("2026-07-03").weekday, 4);
+  assert.equal(on("2026-07-05").weekday, null);
+  // Each delay holiday: no collection that day, each later day served one day on, Friday's streets on Saturday.
+  for (const h of ["2026-09-07", "2026-11-26", "2026-12-25", "2027-01-01", "2027-05-31"]) {
+    const n = dayNumber(h), dow = (n + 3) % 7, monday = n - dow;
+    assert.equal(service(n).weekday, null, h);
+    assert.ok(service(n).holiday);
+    for (let k = 0; k < dow; k++) assert.equal(service(monday + k).weekday, k, h + " before");
+    for (let k = dow + 1; k <= 5; k++) assert.equal(service(monday + k).weekday, k - 1, h + " after");
+    assert.equal(service(monday + 6).weekday, null);
+    // Every usual day is served exactly once that week.
+    assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(k => service(monday + k).weekday).filter(v => v !== null), [0, 1, 2, 3, 4]);
+  }
+  // Yard and leaves: 1 July to 18 December 2026 and 29 March to 30 June 2027.
+  assert.deepEqual(["2026-07-01", "2026-12-18", "2026-12-19", "2027-03-28", "2027-03-29", "2027-06-30"].map(d => on(d).yard), [true, true, false, false, true, true]);
+  // The sample list: names as OpenStreetMap writes them and as the City abbreviates them.
+  assert.equal(LISTED, 25);
+  assert.deepEqual(streetDay("Fountain Street"), {weekday: 1, lid: "blue", code: "BT"});
+  assert.deepEqual(streetDay("Fountain St."), streetDay("fountain street"));
+  assert.equal(streetDay("Franklin Ave").code, "GW");
+  assert.equal(streetDay("Fairfield Street").weekday, 3);
+  // Streets the City splits by house number or stretch, and streets on other lists, have no day here.
+  for (const name of ["Forest Street", "Fulton Street", "Fellsway", "High Street", "", undefined]) assert.equal(streetDay(name), null, String(name));
+  // A Green Monday street: trash every Monday, recycling on Green weeks, yard and leaves on Blue weeks in season.
+  assert.deepEqual(collection("Franklin Street", dayNumber("2026-12-21")), {trash: true, recycling: true, yard: false, compost: true, lid: "green"});
+  assert.deepEqual(collection("Franklin Street", dayNumber("2026-12-28")), {trash: true, recycling: false, yard: false, compost: true, lid: "green"});
+  assert.deepEqual(collection("Franklin Street", dayNumber("2026-12-29")), {trash: false, recycling: false, yard: false, compost: false, lid: "green"});
+  assert.deepEqual(collection("Franklin Street", dayNumber("2026-10-05")), {trash: true, recycling: false, yard: true, compost: true, lid: "green"});
+  assert.deepEqual(collection("Franklin Street", dayNumber("2026-10-12")), {trash: true, recycling: true, yard: false, compost: true, lid: "green"});
+  // Labor Day week: Monday's streets are served on Tuesday.
+  assert.equal(collection("Franklin Street", dayNumber("2026-09-07")).trash, false);
+  assert.equal(collection("Franklin Street", dayNumber("2026-09-08")).trash, true);
+  assert.equal(collection("High Street", dayNumber("2026-12-28")), null);
+  assert.equal(collection("Franklin Street", dayNumber("2027-07-05")), null);
+});
+
 test("detailed trucks and vans: the models are in the repository, credited, sized as the street life expects, and every seed draws one",
   {skip: !THREE && "three is not installed"}, async () => {
-    const {TRUCK, FLATBED, SWEEPER, VAN, TRUCK_PAINT, VAN_PAINT, LIVERIES, FT_PER_M, pickTruck, pickVan} = await import("./src/cars.mjs");
+    const {TRUCK, FLATBED, SWEEPER, GARBAGE, VAN, TRUCK_PAINT, VAN_PAINT, LIVERIES, FT_PER_M, pickTruck, pickVan} = await import("./src/cars.mjs");
     const {ACTOR_SIZE} = await import("../../viewer/vehicles.js");
     const readme = readFileSync(resolve(root, "tour/traffic/README.md"), "utf8");
     const open = spec => {
@@ -1417,9 +1469,12 @@ test("detailed trucks and vans: the models are in the repository, credited, size
     assert.match(open(TRUCK).asset.copyright, /^CC0-1\.0 \| Cab: Mike C\. Fletcher, blender-vehicles \(fullvan75\)/);
     assert.match(open(FLATBED).asset.copyright, /^CC0-1\.0 \| Cab: Mike C\. Fletcher, blender-vehicles \(fullvan75\)/);
     assert.match(open(SWEEPER).asset.copyright, /^CC0-1\.0 \| Cab: Mike C\. Fletcher, blender-vehicles \(fullvan75\).*Sweeper body/);
+    assert.match(open(GARBAGE).asset.copyright, /^CC0-1\.0 \| Cab: Mike C\. Fletcher, blender-vehicles \(fullvan75\).*Refuse body/);
+    // The refuse truck's body, arm and blank sign panel are separate materials, so the walk can colour them.
+    for (const name of ["refuse", "arm", "box", "paint"]) assert.ok(open(GARBAGE).materials.some(m => m.name === name), name);
     assert.match(open(VAN).asset.copyright, /^CC0-1\.0 \| Mike C\. Fletcher, blender-vehicles /);
     // The street life spaces, queues and parks a truck as 25 ft long, placed by its middle; a van stands in a car's place.
-    for (const spec of [TRUCK, FLATBED, SWEEPER]) {
+    for (const spec of [TRUCK, FLATBED, SWEEPER, GARBAGE]) {
       assert.ok(Math.abs(spec.lengthM * FT_PER_M - ACTOR_SIZE.truck[0]) < 0.05);
       const wheels = open(spec).nodes.filter(n => /wheel\.(front|rear)\.(left|right)(\.steer)?$/.test(n.name || "") && n.translation);
       assert.equal(wheels.length, 4);
