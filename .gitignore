@@ -25,3 +25,5 @@ proposal.md
 
 # Staged site for wrangler deploy (deploy/stage.sh)
 deploy/site/
+deploy/.wrangler/
+.wrangler/

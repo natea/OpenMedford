@@ -1,5 +1,5 @@
 {
-  // The openmedford.org site: static assets plus one Worker route for the contact form.
+  // The openmedford.org site: static assets plus Worker routes for the contact form and Markdown pages.
   // Stage the files first with deploy/stage.sh, then run `wrangler deploy --config deploy/wrangler.jsonc`.
   "$schema": "../viewer/node_modules/wrangler/config-schema.json",
   "name": "openmedford",
@@ -8,7 +8,7 @@
   "assets": {
     "directory": "./site",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/*.md", "/*.MD"],
     "not_found_handling": "404-page"
   },
   // The contact form's email. Where it goes is the secret CONTACT_TO (wrangler secret put CONTACT_TO), not written here.

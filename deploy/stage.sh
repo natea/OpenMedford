@@ -21,4 +21,6 @@ cat > "$out"/_redirects <<'EOF'
 /qa /medford/qa/ 301
 /qa/ /medford/qa/ 301
 EOF
+# The Worker bundles marked (deploy/markdown.js) to render .md files as pages.
+npm ci --prefix deploy --ignore-scripts --no-audit --no-fund --silent
 printf 'Staged %s files (%s) from %s\n' "$(find "$out" -type f | wc -l | tr -d ' ')" "$(du -sh "$out" | cut -f1)" "$(git rev-parse --short HEAD)"

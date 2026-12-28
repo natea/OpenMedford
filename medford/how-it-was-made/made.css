@@ -27,3 +27,16 @@
 .colophon{margin-top:48px!important;padding-top:16px;border-top:1.5px solid #1d2a1f30;font:500 15px/1.45 var(--sign);letter-spacing:.02em;color:var(--ink-soft);max-width:none!important}
 @media (max-width:720px){.pair{grid-template-columns:1fr}.strip{grid-template-columns:repeat(4,1fr)}
 .made table,.made tbody,.made tr,.made td{display:revert}.made thead{display:revert}.made .table-wrap{overflow-x:auto}}
+/* The Excalidraw system map: a link-styled button that opens a popover, no script needed. */
+.linkish{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-decoration-color:var(--wood);text-decoration-thickness:2px;text-underline-offset:.2em}
+.linkish:hover{text-decoration-color:var(--b-yellow);text-decoration-thickness:5px}
+.linkish:focus-visible{outline:3px solid var(--b-yellow);outline-offset:2px}
+.arch-pop{width:min(96vw,1200px);max-height:92vh;padding:0;border:var(--frame) solid var(--wood);background:#fbfaf6;overflow:auto;box-shadow:0 10px 40px #3d271466}
+.arch-pop::backdrop{background:#1d2a1fb3}
+.arch-head{position:sticky;top:0;background:#fbfaf6;border-bottom:2px solid #1d2a1f30;padding:14px 56px 10px 20px}
+.arch-head p{margin:0 0 4px;max-width:none}
+.arch-links{font-size:15px}.arch-links span{color:var(--ink-soft)}
+.arch-close{position:absolute;top:8px;right:10px;width:40px;height:40px;border:0;background:var(--wood);color:var(--routed);font:700 26px/1 sans-serif;cursor:pointer}
+.arch-close:hover{background:var(--wood-dark);color:var(--b-yellow)}
+.arch-img{display:block;padding:12px}
+.arch-img img{display:block;width:100%;height:auto}

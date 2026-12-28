@@ -70,7 +70,7 @@
   <li><span class="t">11:36 to 11:49 AM</span><br>Down the rabbit hole: the Central Square walk, the bike mode, the atlas, a parcel page on Magazine Street, the Reddit thread ("ridiculously detailed new open source 3D model of Cambridge"), the GitHub repo and the project Discord.</li>
   <li><span class="t">11:59 AM</span><br>I draft a note to a local tech group: "Check out this new initiative from the mayor of Cambridge."</li>
   <li class="big"><span class="t">8:27 PM</span><br><b>git clone.</b> First question to Claude: "what would it take to modify this but for Medford, MA instead of Cambridge, MA?"</li>
-  <li><span class="t">10:00 PM</span><br>The port becomes an OpenSpec change with seven stages, run as an Orca swarm: Fable plans, Opus 5.5 workers build, each in its own worktree, reporting to one coordinator. An Excalidraw map of the whole system comes out of the same hour.</li>
+  <li><span class="t">10:00 PM</span><br>The port becomes an OpenSpec change with seven stages, run as an Orca swarm: Fable plans, Opus 5.5 workers build, each in its own worktree, reporting to one coordinator. <button type="button" class="linkish" popovertarget="arch">An Excalidraw map of the whole system</button> comes out of the same hour.</li>
   <li><span class="t">10:10 to 11:22 PM</span><br><b>Stage 2: make the code city-agnostic.</b> Every Cambridge-specific value moves out of the shared scripts into <code>cities/cambridge.py</code>, one script per commit, with every Cambridge output checked byte-for-byte against a baseline. A new project check fails if a city value creeps back into shared code.</li>
   <li class="big"><span class="t">11:05 PM</span><br><b>Stage 1: the Medford data audit lands</b> (more below). Nineteen sources registered with publisher, edition date, row counts and terms.</li>
   <li><span class="t">11:42 PM to 12:12 AM</span><br>Stage 3: the Medford profile, MassGIS parcels reprojected, the footprint table, building/parcel overlaps, City heights joined in, and the first offline Medford atlas.</li>
@@ -168,5 +168,13 @@
 <p>© OpenStreetMap contributors. City of Medford GIS: reuse terms unconfirmed.</p>
 </div>
 </footer>
+<div id="arch" class="arch-pop" popover>
+<div class="arch-head">
+<p><b>How Open Medford fits together</b>: the repository, the public sources it reads and the services it runs on, drawn on 26 December 2026.</p>
+<p class="arch-links"><a href="../../docs/medford/architecture.svg">Open full size</a> · <a href="../../docs/medford/architecture.excalidraw" download>Download the Excalidraw file</a> <span>(drop it on <a href="https://excalidraw.com/">excalidraw.com</a> to edit)</span></p>
+<button type="button" class="arch-close" popovertarget="arch" popovertargetaction="hide" aria-label="Close">×</button>
+</div>
+<a class="arch-img" href="../../docs/medford/architecture.svg"><img src="../../docs/medford/architecture.svg" width="2080" height="2040" alt="Diagram of Open Medford: external sources such as MassGIS, the City of Medford GIS, OpenStreetMap and the MBTA feed the build scripts in the repository, which write the data and pages served on Cloudflare."></a>
+</div>
 </body>
 </html>

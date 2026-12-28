@@ -5,7 +5,12 @@
 //   writer as Reply-To. Nothing is stored. "website" is a hidden field a person never fills: when it
 //   has a value the Worker answers as if it worked and sends nothing.
 //
+// GET /anything.md renders the committed Markdown file as a page with the site header (deploy/markdown.js).
+//   /anything.md?raw returns the file itself as plain text.
+//
 // Everything else (pages, data, _redirects) is the static assets in deploy/site/, staged by deploy/stage.sh.
+
+import { page } from "./markdown.js";
 
 const FROM = "contact@openmedford.org";
 const TOPICS = new Set(["A question", "A correction or a source", "The Walk", "Helping out", "Something else"]);
@@ -17,9 +22,30 @@ export default {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
       return contact(request, env);
     }
+    if (url.pathname.toLowerCase().endsWith(".md") && (request.method === "GET" || request.method === "HEAD")) {
+      return markdown(request, env, url);
+    }
     return env.ASSETS.fetch(request);
   },
 };
+
+async function markdown(request, env, url) {
+  const res = await env.ASSETS.fetch(request);
+  if (!res.ok) return res;
+  if (url.searchParams.has("raw")) {
+    const h = new Headers(res.headers);
+    h.set("content-type", "text/plain; charset=utf-8");
+    return new Response(res.body, { status: res.status, headers: h });
+  }
+  const html = page(url.pathname, await res.text());
+  return new Response(request.method === "HEAD" ? null : html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=300",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
 
 function json(body, status, headers = {}) {
   return new Response(JSON.stringify(body), {

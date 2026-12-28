@@ -125,6 +125,7 @@ th{font:700 14px/1.2 var(--sign);text-transform:uppercase;letter-spacing:.06em;c
 .close .inline-links a{color:var(--b-yellow)}
 footer{background:var(--wood-dark);color:#e6dccb;font-size:15px;padding:22px 0 30px}
 footer a{color:#fff;text-decoration-color:var(--b-yellow)}
+footer a:hover,footer a:focus-visible{color:var(--b-yellow)}
 footer p+p{margin-top:8px}
 
 @media (max-width:1020px){
