@@ -1047,8 +1047,9 @@ export function createLife(ctx) {
     const mesh = new THREE.Mesh(busShape, vertexLambert(THREE));
     mesh.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
     mesh.name = live ? "MBTA bus (live position)" : "MBTA bus (illustration)";
-    // A live vehicle answers a tap (its card offers Ride along, ride-panel.mjs); an illustrated one lets it through.
-    if (!live) mesh.raycast = () => {};
+    // Both answer a tap: a live bus's card offers Ride along (ride-panel.mjs); an illustrated one's says
+    // it cannot be ridden and how to see the live ones (userData.transit).
+    if (!live) mesh.userData.transit = "bus";
     const sign = live ? liveBusSign(live) : line && line.route && busSign(line);
     if (sign) {
       // Panels in the bus model's own frame (front toward +z): over the windscreen, on the door side
@@ -1112,7 +1113,7 @@ export function createLife(ctx) {
       mesh.userData = live ? {live, keep: true} : {illustration: LIFE_ILLUSTRATIONS.transit, keep: true};
       mesh.name = line.route + (live ? " train (live position)" : " train (illustration)");
       mesh.castShadow = !ctx.phone();
-      if (!live) mesh.raycast = () => {};
+      if (!live) mesh.userData.transit = "train";
       // The sign box on each cab end (viewer/fleet-detail.mjs railGeometry: a 3.73 by 0.68 ft recess).
       const sign = live ? liveText && liveTexture(liveText) : railSign(line), tram = !!spec.pantograph;
       const half = (variant === "loco" ? spec.lead.length : spec.length) / 2, top = variant === "loco" ? 14.1 : tram ? 10.55 : 11.93;

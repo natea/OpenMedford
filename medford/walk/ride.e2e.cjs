@@ -121,6 +121,34 @@ async function check(browser, phone) {
   assert.equal(await page.locator("#ride").isVisible(), false);
   assert.equal(await page.evaluate(() => window.medfordWalk.ride.on), false);
   assert.deepEqual(asked, [], "no MBTA request before Live vehicles is on");
+  // An illustrated bus cannot be ridden: its card says so and offers Live MBTA vehicles (when one comes by).
+  const illustrated = await page.evaluate(async () => {
+    const W = window.medfordWalk, T = W.ctx.THREE, find = () => {
+      let m = null;
+      W.scene.traverseVisible(o => o.name === "MBTA bus (illustration)" && (m = o));
+      return m;
+    };
+    for (let k = 0; k < 40 && !find(); k++) await new Promise(r => setTimeout(r, 500));
+    let m = find();
+    if (!m) return null;
+    const h = Math.atan2(m.position.x - W.ctx.state.x, -m.position.z - W.ctx.state.y) * 180 / Math.PI;
+    W.goTo(W.ctx.state.x, W.ctx.state.y, (h + 360) % 360);
+    await new Promise(r => setTimeout(r, 500));
+    if (!(m = find())) return null;
+    W.ctx.world.updateMatrixWorld();
+    const v = new T.Vector3(m.position.x, m.position.y + 5, m.position.z).project(W.camera);
+    W.pick((v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight);
+    return document.getElementById("info").innerText;
+  });
+  if (illustrated) {
+    assert.match(illustrated, /Illustrated bus[\s\S]*cannot be ridden[\s\S]*Show live MBTA vehicles/);
+    assert.equal(await page.locator("#info [data-ride]").count(), 0, "no Ride along on an illustrated bus");
+    assert.deepEqual(asked, [], "the card itself asks nothing");
+    await shot("illustrated-card");
+    out.illustrated = "card checked";
+  } else out.illustrated = "no illustrated bus came by";
+  await page.evaluate(() => window.medfordWalk.goTo(...location.hash.slice(1).split(",").map(Number)));
+  await page.evaluate(() => document.getElementById("info").hidden = true);
   await page.locator("#display > summary").click();
   await page.locator("#live").check();
   await page.locator("#display > summary").click();

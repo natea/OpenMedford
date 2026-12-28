@@ -148,6 +148,17 @@ export function createRide(ctx) {
       <p class="small">Illustration: the ${rail ? "train body and its car count" : "bus body and its lane offset"}, and the easing between reports. Riding asks the MBTA nothing more; it follows the Live vehicles reports, every 10 seconds.</p>`;
   }
 
+  /** The card for a tapped illustrated bus or train: it is not a real vehicle, so it cannot be ridden. */
+  function illustratedCard(kind) {
+    const it = kind === "train" ? "train" : "bus", l = live();
+    const geometry = ctx.state.mode === "geometry";
+    const action = l && l.on ? `<p>Live MBTA vehicles is on: this one is left from before and will go. Tap a live ${it} to ride it.</p>`
+      : geometry ? "" : `<p class="act"><button type="button" class="pine" data-live-on>Show live MBTA vehicles</button></p>
+      <p class="small">Your browser then asks the MBTA where its buses and trains are, every 10 seconds. Tap one of those and press Ride along.</p>`;
+    return `<h2>Illustrated ${it}</h2>
+      <p>Drawn on a real MBTA route, but not a real vehicle: it cannot be ridden.</p>${action}`;
+  }
+
   viewButton.onclick = () => {
     if (!ride) return;
     ride = toggleView(ride);
@@ -170,6 +181,7 @@ export function createRide(ctx) {
     start,
     end,
     card,
+    illustratedCard,
     available,
     get on() {
       return !!ride;
