@@ -638,6 +638,10 @@ export function createMovement(ctx) {
   // ---------- each frame ----------
 
   function frame(dt) {
+    // While a ride runs the camera is the ride's (ride-panel.mjs): leave it where the last frame put it,
+    // so the street block, structures, trees and tiles, which build round the camera, follow the ride
+    // rather than staying where the walker boarded.
+    if (ride()) return;
     if (held.has("ArrowLeft") || held.has("q")) yaw -= 1.25 * dt;
     if (held.has("ArrowRight") || held.has("e")) yaw += 1.25 * dt;
     if (held.has("ArrowLeft") || held.has("q") || held.has("ArrowRight") || held.has("e")) shownYaw = yaw;
