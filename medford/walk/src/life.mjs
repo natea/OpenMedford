@@ -1506,7 +1506,10 @@ export function createLife(ctx) {
     const out = {vehicles: [], trains: [], people: []};
     if (!illustrated() || !plan) return out;
     const close = (px, py) => Math.hypot(px - x, py - y) < range;
-    if (near.visible) {
+    // Seen in the scene: the Street life switch hides a parent group, not `near` itself.
+    let shown = true;
+    for (let o = near; o; o = o.parent) if (!o.visible) shown = false;
+    if (shown) {
       for (const c of cars)
         if (c.at && !c.bike && close(c.at.x, c.at.y)) out.vehicles.push({id: sid(c), x: c.at.x, y: c.at.y, yaw: c.at.heading, speed: Math.max(0, c.v), bus: false});
       for (const b of buses)

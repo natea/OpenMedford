@@ -288,7 +288,9 @@ export function createSound(ctx, opts = {}) {
     const heard = life && life.audible ? life.audible(x, y, HEARING_FT) : {vehicles: [], trains: [], people: []};
     engine.update({player: {x, y, vx, vy}, vehicles: heard.vehicles, trains: heard.trains});
     for (const f of footfalls(heard.people, x, y, span, phase)) engine.step(f.x, f.y, f.gain);
-    if ((birdWait -= span) <= 0) birdWait = birds(x, y);
+    // Birds are street life: the Street life switch silences them with the people and traffic.
+    const lifeShown = ctx.world && ctx.world.getObjectByName("street life");
+    if ((birdWait -= span) <= 0) birdWait = !lifeShown || lifeShown.visible ? birds(x, y) : 3;
     waterSounds(x, y, Math.hypot(vx, vy), span, riding);
   }
 
