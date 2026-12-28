@@ -618,16 +618,27 @@ export function createLife(ctx) {
 
   // `foreground`: a car for the street in view, out of sight now (behind the walker or well up the street) and
   // headed toward the walker, so traffic keeps passing through the foreground.
+  let carUid = 0;
   function addCar(x, y, min, bike = false, foreground = false) {
     const r = foreground ? NEAR_TRAFFIC.spawn : ctx.phone() ? 440 : 620;
     let at = null, dir = Math.random() < 0.5 ? 1 : -1;
     for (let tries = 0; tries < (foreground ? 8 : 1) && !at; tries++) {
       at = spawnEdge(x, y, r, min, e => e.rank >= (foreground ? 2 : 1) && e.len > 30 && (!bike || e.rank <= 4), min < 100);
-      if (!at || !foreground) break;
+      if (!at) break;
+      // Never on top of a car or bus already there.
+      {
+        const p = along(at.e, at.s);
+        // (A car added this frame has no drawn place yet: where it stands on its street.)
+        if (cars.some(c => { const q = c.at || place(c, {}); return Math.hypot(q.x - p.x, q.y - p.y) < 30; }) || buses.some(b => b.at && Math.hypot(b.at[0] - p.x, b.at[1] - p.y) < 40)) {
+          at = null;
+          continue;
+        }
+      }
+      if (!foreground) break;
       // The way along the edge that closes on the walker, not on top of a car already there.
       const p0 = along(at.e, Math.max(0, at.s - 10)), p1 = along(at.e, Math.min(at.e.len, at.s + 10)), p = along(at.e, at.s);
       dir = Math.hypot(p1.x - x, p1.y - y) < Math.hypot(p0.x - x, p0.y - y) ? 1 : -1;
-      if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)) at = null;
+      if (at.e.oneway && at.e.oneway !== dir) at = null;
     }
     if (foreground) fgTries++;
     if (!at) return;
@@ -646,7 +657,7 @@ export function createLife(ctx) {
     near.add(actor);
     const vmax = bike ? 14 + Math.random() * 5 : (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3);
     const lane = bike ? bikeLane : laneFor;
-    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
+    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null, uid: ++carUid,
       len: kind === "truck" ? 25 : bike ? 6 : 15.5, bike});
   }
 
@@ -734,6 +745,30 @@ export function createLife(ctx) {
     return line < ahead ? line : Infinity;
   }
 
+  // A car (pose a, length la) about to run into another (pose b, length lb) that is not simply ahead in
+  // its lane: one crossing a junction or turning in across its front. Returns the clear distance ahead,
+  // or Infinity when b is not in a's way. A car coming the other way keeps to its own lane and is not.
+  function carConflict(a, la, b, lb) {
+    const hx = Math.sin(a.heading), hy = Math.cos(a.heading), dx = b.x - a.x, dy = b.y - a.y;
+    const fwd = dx * hx + dy * hy, side = Math.abs(dx * hy - dy * hx);
+    const c = Math.cos(b.heading - a.heading);
+    if (c < -0.5 || fwd <= 0) return Infinity;
+    // The other body's reach across and along this car's path.
+    const s = Math.abs(Math.sin(b.heading - a.heading)), across = 3.2 * Math.abs(c) + (lb / 2) * s, depth = (lb / 2) * Math.abs(c) + 3.2 * s;
+    if (side > 3.2 + across + 1.5 || fwd > la / 2 + depth + 22) return Infinity;
+    return fwd - la / 2 - depth - 2;
+  }
+
+  // When, within two seconds, two cars held to their headings and speeds first come close enough to
+  // touch: their centres nearer than their half-lengths' mean plus a car's width. Infinity if not.
+  function carsMeet(a, va, la, b, vb, lb) {
+    const ax = Math.sin(a.heading) * va, ay = Math.cos(a.heading) * va, bx = Math.sin(b.heading) * vb, by = Math.cos(b.heading) * vb;
+    const near = (la + lb) / 4 + 6.4;
+    for (let t = 0; t <= 2; t += 0.2)
+      if (Math.hypot(b.x + bx * t - a.x - ax * t, b.y + by * t - a.y - ay * t) < near) return t;
+    return Infinity;
+  }
+
   // Whether a car of length len centred at (x, y) overlaps a bus body [x, y, heading].
   function overlapsBus(b, x, y, len) {
     const dx = x - b[0], dy = y - b[1], hx = Math.sin(b[2]), hy = Math.cos(b[2]);
@@ -742,14 +777,17 @@ export function createLife(ctx) {
 
   function driveCars(dt) {
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
-    const pos = cars.map(c => place(c, {}));
+    // Where each car is drawn (after a corner its drawn place eases in from the last one: c.blend).
+    const pos = cars.map(c => c.at || place(c, {}));
     // Bus bodies [x, y, heading]: the illustrated ones and the live ones drawn.
     const busBoxes = buses.filter(b => b.at).map(b => b.at), liveBoxes = [];
     for (const o of liveNow.values()) if (o.kind === "bus" && o.at) liveBoxes.push(o.at);
     busBoxes.push(...liveBoxes);
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
-      // Follow the car ahead on the same street and side.
+      let waitFor = 0;
+      // Follow the car ahead on the same street and side, and give way to one crossing or turning into
+      // the path just ahead (carConflict; of two that block each other, the later one waits).
       let gap = Infinity;
       for (let j = 0; j < cars.length; j++) {
         if (i === j) continue;
@@ -758,9 +796,20 @@ export function createLife(ctx) {
         const fwd = dx * Math.sin(pos[i].heading) + dy * Math.cos(pos[i].heading);
         const side = Math.abs(dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading));
         // Cars pass riders who keep to the edge.
-        const width = o.bike !== c.bike ? 2.6 : 4.5;
+        const width = o.bike !== c.bike ? 2.6 : 5.8;
         if (fwd > 0 && side < width && Math.cos(pos[j].heading - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + o.len) / 2);
+        else if (o.bike === c.bike && Math.cos(pos[j].heading - pos[i].heading) > -0.5) {
+          // Crossing or turning in: will the two meet in the next two seconds, each held to its course?
+          // Of two that would, the later one waits, unless the other is already waiting for it.
+          const t = carsMeet(pos[i], c.v, c.len, pos[j], o.v, o.len);
+          const g = Math.min(carConflict(pos[i], c.len, pos[j], o.len), t < Infinity ? c.v * t - 3 : Infinity);
+          if (g < Infinity && o.waitFor !== c.uid && (c.uid > o.uid || o.v < 0.5 || carConflict(pos[j], o.len, pos[i], c.len) === Infinity)) {
+            if (g < gap) waitFor = o.uid;
+            gap = Math.min(gap, g);
+          }
+        }
       }
+      c.waitFor = waitFor;
       // A bus ahead in the same direction, illustrated or live, is followed like a car.
       for (const b of busBoxes) {
         const dx = b[0] - pos[i].x, dy = b[1] - pos[i].y;
