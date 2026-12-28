@@ -1,6 +1,6 @@
 # Buildings already studied in Open Cambridge
 
-Checked December 27, 2026 against snapshot `cambridge-2026-12-23`. [Open the row ledger](landmarks.csv) or [look up a footprint](../../verify/). The ledger includes **2,734 buildings and 88 related structures**. The [City aerial](https://gisserver.cambridgema.gov/arcgis/rest/services/Images/Cambridge_2026/MapServer) links frame each footprint in its surroundings. The service name gives a year. It does not supply a flight date for each location. **47 aerial views** were inspected. They cover the five comparisons below, seven height discrepancies, 16 house models, five waterfront buildings, six river shelters and eight commercial roofs with solar features. The rest are links for follow-up.
+Reviewed December 27, 2026 against snapshot `cambridge-2026-12-23`. The offline checks include the MIT area schedules as of December 28. [Open the row ledger](landmarks.csv) or [look up a footprint](../../verify/). The ledger includes **3,051 buildings and 90 related structures**. The [City aerial](https://gisserver.cambridgema.gov/arcgis/rest/services/Images/Cambridge_2026/MapServer) links frame each footprint in its surroundings. The service name gives a year. It does not supply a flight date for each location. **47 aerial views in the earlier review** were inspected. They cover the five comparisons below, seven height discrepancies, 16 house models, five waterfront buildings, six river shelters and eight commercial roofs with solar features. See the separate [civic building notes](../../walk/CIVIC.md) for the school, library, worship and recreation sites reviewed since then. The [higher education notes](../../viewer/higher-ed/SOURCES.md) describe the 38 campus drawings and two sites where the evidence was insufficient for a drawing.
 
 [Roof heights](#seven-large-height-discrepancies) · [Houses](#sixteen-house-models) · [Solar and equipment](#roof-equipment-and-solar) · [Planned construction](#planned-construction) · [Waterfront](#waterfront-buildings-and-shelters) · [Recheck](#reproduce-the-review)
 
@@ -16,17 +16,49 @@ Checked December 27, 2026 against snapshot `cambridge-2026-12-23`. [Open the row
 
 The [Sciarappa certificates](../../walk.html#F_769307_2961179~row-7085) now give both dates. [City records 100859 and 144067](https://data.cambridgema.gov/resource/qwvv-deed.json?$select=id,full_address,mbl,issue_date,status&$where=id%20in%28%27100859%27,%27144067%27%29) cover 11 Sciarappa on June 11, 2021 and 13 Sciarappa on December 7, 2022. Summing units could double-count the shared footprint. The [Huron profile](../../walk.html#F_753175_2964062~row-9848) now explains why a parcel labeled 433 links to [431–433 Huron](https://www.cambridgema.gov/assess/PropertyDatabase/234-113). City address IDs 7938 and 14954 both match 199-54 on 234-113.
 
+## Recent exterior drawings
+
+Five additions to the [architecture tour](../../walk/DISTRICTS.md) account for three new ledger rows. The Sheraton Commander already had a Circuit drawing, and the house by Downey Square already had a deck study. Photographs of Christ Church and First Church update two existing rows.
+
+Four Garden Street addresses in the photo records differ from the primary parcel labels. The [City address points](../../data/addresses.csv) match each building ID and primary lot. The ledger retains the parcel labels.
+
+| Drawing | Row | City address | Address ID | Primary parcel label |
+| --- | ---: | --- | ---: | --- |
+| Taylor Square Firehouse | 11030 | 113 Garden St | 209 | 109 Garden St |
+| Longy School of Music | 9242 | 27 Garden St | 248 | 1 Follen St |
+| Christ Church | 7934 | 0 Garden St | 315 | 19 Farwell Pl |
+| First Church | 8513 | 11 Garden St | 319 | 10 Garden St |
+
+Four more drawings use 14 photographs. The ledger already covered [Weld Boathouse](../../walk/weld-boathouse.md), [Cambridge Boat Club](../../walk/cambridge-boat-club.md) and the [Society of Saint John the Evangelist](../../walk/society-of-st-john.md) in its waterfront studies. [Cambridge Skating Club](../../walk/skating-club.md) adds one row.
+
+The [parcel overlaps](../../data/building-parcel-overlaps.csv) and [City address points](../../data/addresses.csv) distinguish the parcel labels from the addresses attached to each building.
+
+| Drawing | Row | Primary parcel label | City address check |
+| --- | ---: | --- | --- |
+| Weld Boathouse | 5365 | Memorial Dr | No address point links to building 437-11 on 274-1H. The [entrance photograph](../../evidence/photos/weld-boathouse-front.jpg) shows the posted address, 971 Memorial Drive. Address ID 31946 identifies a park on 164-7 and gives no building ID. |
+| Cambridge Boat Club | 6729 | 1025 Memorial Dr | ID 27937 links 2 Gerrys Lndg to building 383-1 on 242B-998. |
+| Society of Saint John the Evangelist | 6831 | 980 Memorial Dr | ID 11161 confirms 980 Memorial Dr for building 356-38 on 165-24. |
+| Cambridge Skating Club | 7713 | 177 Mt Auburn St | ID 26433 links 40 Willard St to building 305-1 on 219-37. |
+
+Three photographs add a [Longfellow House drawing](../../walk/longfellow-house.md) to row 8639, which already had an exterior note. City address ID 223 matches 105 Brattle St, building 288-1 on 217-11.
+
+The ledger now identifies 156 [commercial drawings](../../walk/SHOPFRONTS.md) as `shopfront` and 120 [residential elevations](../../viewer/homes/README.md) as `residential-front`. 40 of the commercial buildings already had another study. These drawings add 236 distinct rows. The exterior work does not expand the online research or the 47 aerial inspections described above.
+
+The [civic drawings](../../walk/CIVIC.md) cover 40 rows, including the O’Connell Branch on row 5885, which already had a profile. The other 39 are new to this ledger. The [laser sections](civic_sections.py) cover 28 rows. The fit checks use 2021 returns and cannot verify later construction. Row 12179 has a spatial match only. Its school parcel also contains the larger building on Sherman Street.
+
+The [saved model collection](../../building-models/README.md) also contains estimates. Only the 16 houses individually reviewed below carry the `house` label. Check both the model collection and the [building work board](https://github.com/burhanazeem/open-cambridge/issues/173) before starting a drawing. Estimated finishes alone do not reserve a row.
+
 ## How much has been checked?
 
-**High confidence in the snapshot joins.** The [offline check](landmarks.py) pins the Walk snapshot hash and compares IDs, feature types, model dates, primary lots, all linked lots and overlap shares against the [City crosswalk](../../data/building-parcel-overlaps.csv). Three exterior addresses differ from the parcel label. The kiosk, Lampoon and Oliver Hastings House all match [City address points](../../data/addresses.csv) by building ID and lot. This check covers all 2,822 rows in the ledger, including 64 outbuildings, 19 overhead walkways, four mobile structures and one gas station.
+**High confidence in the snapshot joins.** The [offline check](landmarks.py) pins the Walk snapshot hash and compares IDs, feature types, model dates, primary lots, all linked lots and overlap shares against the [City crosswalk](../../data/building-parcel-overlaps.csv). Three addresses in the nine exterior notes differ from the parcel label. The kiosk, Lampoon and Oliver Hastings House all match [City address points](../../data/addresses.csv) by building ID and lot. This check covers all 3,141 rows in the ledger, including 66 outbuildings, 19 overhead walkways, four mobile structures and one gas station.
 
 **High confidence in the specific City fields rechecked online.** [The read-only comparison](city_notes.py) matched all 591 existing FY2027 assessor profiles by address or confirmed address range, map-lot, roll and story count. It also compared 89 explicit year-built statements. It used 537 property IDs and 54 single-result lot lookups in the [City’s assessment API](https://data.cambridgema.gov/resource/4xjz-zvc9.json?$select=pid,map_lot,yearofassessment,exterior_numstories&pid=4655). The year on a card is an assessor attribute. It may predate occupancy or reflect an alteration.
 
 The same check located 109 permit, occupancy and appeal records for 108 existing history notes, including both Sciarappa certificates. Dates and street addresses matched, using [address points](../../data/addresses.csv) where a record gives a single door on a range. It checked map-lots where available and compared explicit status words. The returned cases comprised 43 active, 63 complete and three granted. This verifies selected fields only. Permit descriptions, individual wall finishes and work completion dates still require separate evidence.
 
-**Lower confidence in current geometry.** Of 2,822 rows, 2,366 have a City model matched by ID and shape. Eighteen rely on spatial matching alone, including [52–70 Linnaean](../../verify/?q=%2310487) and [27 Berkshire](../../verify/?q=%2317817). Another 438 lack an accepted mesh. The 1,950 models based on 2010 imagery present a substantial time gap. On 421 rows the two recorded peaks differ by at least five feet. On 90 rows the primary lot covers less than 85% of the footprint. There are 776 multi-lot rows and four rows with no matched parcel. The flags overlap and do not establish errors. See [the baseline method](../../BASELINE.md).
+**Lower confidence in current geometry.** Of 3,141 rows, 2,668 have a City model matched by ID and shape. 26 rely on spatial matching alone, including [52–70 Linnaean](../../verify/?q=%2310487) and [27 Berkshire](../../verify/?q=%2317817). Another 447 lack an accepted mesh. The 2,202 models based on 2010 imagery present a substantial time gap. On 469 rows the two recorded peaks differ by at least five feet. On 93 rows the primary lot covers less than 85% of the footprint. There are 876 multi-lot rows and four rows with no matched parcel. The flags overlap and do not establish errors. See [the baseline method](../../BASELINE.md).
 
-**Fifteen buildings lack both a footprint peak and an accepted Walk mesh.** Six architecture studies below use project-specific estimates. For the other nine, review pilot rows 17126 and 17127 at 850 Cambridge, [the shared Carleton model](../../walk/memorial-buildings.md) on rows 18211 and 18213, and the five remaining waterfront peer estimates on rows 17184, 17791, 17930, 17979 and 17981. A dated section showing height above local grade or a post-construction survey could resolve these.
+**Sixteen buildings lack both a footprint peak and an accepted Walk mesh.** Seven architecture studies in this review use project-specific estimates. For the other nine, review pilot rows 17126 and 17127 at 850 Cambridge, [the shared Carleton model](../../walk/memorial-buildings.md) on rows 18211 and 18213, and the five remaining waterfront peer estimates on rows 17184, 17791, 17930, 17979 and 17981. A dated section showing height above local grade or a post-construction survey could resolve these.
 
 | Other architecture study | What the source supports | Illustration |
 | --- | --- | --- |
@@ -34,6 +66,7 @@ The same check located 109 permit, occupancy and appeal records for 108 existing
 | 30 Hampshire · 17891 | [Balance Architects’ exterior gallery and project numbers](https://www.balance-architects.com/projects/30-hampshire) give four stories and 15 ft floor spacing. | 60 ft is an approximation. The 125 ft figure refers to an exhaust stack. |
 | 220 Binney · 17209 | The [Volpe Center](https://www.volpe.dot.gov/news/thank-you-and-farewell-anne-aylward) dates opening to September 2023. Compare the [exterior photograph](https://www.volpe.dot.gov/news/us-dot-volpe-center-achieves-leed-platinum-certification). | [The 207 ft study](../../walk/NEIGHBORHOOD-EAST.md#17209--591-6--220-binney-volpe-center) includes an assumed mechanical band. |
 | 15 Hovey · 17963 | The [Fire Department’s photographs](https://www.cambridgema.gov/cfd/aboutus/firehousesandapparatus/hoveyavenue) document temporary quarters in 2024. Address ID 35379 links them to the parcel labeled 1591 Cambridge. | The [19.54 ft apparatus hall](../../walk/NEIGHBORHOOD-MID.md) is an image-based approximation. Subsequent use is unverified. |
+| Tobin and Darby Vassall · 18016 | The [project drawings and photographs](../../walk/CIVIC.md#tobin-montessori-and-darby-vassall-upper-schools) support a stepped roof with elevated solar equipment. | The illustrated roofs range from 42 to 56.875 ft, with the highest rack estimated at 70.5 ft. |
 
 ## Exterior references
 
@@ -47,7 +80,7 @@ The nine [exterior notes](../../data/exterior-observations.json) were checked ag
 
 ## Seven large height discrepancies
 
-The [tile index](../../walk/tiles/models.csv) confirms the City model ID, date, tile, match method, overlap score and both height fields wherever a mesh exists. **2,352 rows have both heights.** Of the 421 differences of 5 ft or more, 57 involve a footprint peak repeated on another feature with the same primary lot. This happens in 14 of the 28 differences of at least 20 ft and five of the seven at least 30 ft apart. Repetition alone cannot tell us which height belongs to a particular tower.
+The [tile index](../../walk/tiles/models.csv) confirms the City model ID, date, tile, match method, overlap score and both height fields wherever a mesh exists. **2,662 rows have both heights.** Of the 469 differences of 5 ft or more, 59 involve a footprint peak repeated on another feature with the same primary lot. This happens in 14 of the 29 differences of at least 20 ft and five of the seven at least 30 ft apart. Repetition alone cannot tell us which height belongs to a particular tower.
 
 For those seven, [the independent comparison](landmarks_lidar.py) used [USGS 2021 Central Eastern Massachusetts lidar](https://www.fisheries.noaa.gov/inport/item/69417), collected March 20 to April 24. Across the seven footprints it found 211,718 first returns classified as building, inset 2 ft from the edges. For each site it subtracted median ground elevation in a band 3–30 ft outside the footprint. The 99th percentile and maximum capture different features of the height distribution. The last column counts returns above the midpoint between the two City heights. All heights are US survey feet above their respective ground references.
 
@@ -67,7 +100,7 @@ The few high returns at Memorial Church span only 5.9 by 3.5 ft in plan, consist
 
 ## Sixteen house models
 
-This comparison covers the 16 specifications available when we checked the aerials on December 27. The 816 models added in [#170](https://github.com/burhanazeem/open-cambridge/pull/170) fall outside that sample. Both the offline and online checks use the same 16 rows.
+This comparison covers the 16 specifications available when we checked the aerials on December 27. The 816 models in [#170](https://github.com/burhanazeem/open-cambridge/pull/170) and 918 in [#196](https://github.com/burhanazeem/open-cambridge/pull/196) fall outside that sample. Both the offline and online checks use the same 16 rows.
 
 [House comparison](landmarks-houses.csv) · [Saved specifications](../../building-models/specs/) · [What the score measures](../../building-models/check.py)
 
@@ -136,9 +169,13 @@ Six permit images were compared directly with their earlier public renderings. T
 
 ## Reproduce the review
 
-The [ledger](landmarks.csv) includes 1,474 distinct rows across [architecture](../../walk/DISTRICTS.md), Mass Ave, the pilot, Harvard Square, campus, Circuit and individual waterfront studies. The 16 [house models](landmarks-houses.csv) and six [river shelters](../../walk/river-basin.md) bring that to 1,496. The architecture schedules cover 238 district and 536 neighborhood rows. The full selection also includes 656 [deck selections](../../viewer/neighborhoods/README.md), 374 [commercial roofs](../../viewer/commercial-roofs.md) and existing individual source notes. The [planned view](landmarks-plans.csv) tracks 53 proposals covering 66 permits separately. Schedules overlap. The selection excludes buildings with only automatic citywide finishes or generic waterfront shells. An illustration entry does not guarantee visibility from a particular camera.
+The [ledger](landmarks.csv) includes 1,838 distinct rows across [architecture](../../walk/DISTRICTS.md), Mass Ave, the pilot, Harvard Square, campus, Circuit, individual waterfront studies, [shopfronts](../../walk/SHOPFRONTS.md) and [home drawings](../../viewer/homes/README.md). The 16 [house models](landmarks-houses.csv) and six [river shelters](../../walk/river-basin.md) bring that to 1,860. The drawing schedules include 286 district, 576 neighborhood, 156 shopfront and 120 residential front rows.
 
-Use the row number **with the snapshot**. The ledger retains separate footprint and model heights in US survey feet. The architecture or Avenue column records explicit height choices for district, neighborhood and Avenue studies only. The last column gives the portal IDs of [permits](../../data/building-permits.csv) on any overlapping parcel. These are leads for checking the site. A blank indicates no such value. Pipe-separated record names refer to JSON files in [evidence/records](../../evidence/records/). A source link in the ledger may still need individual review. Every City aerial URL is computed from the outer ring bounds in EPSG:2249 with context around the feature. Aerials can help locate roof edges but cannot establish elevation, facade condition or open entrances.
+**Check the scope of each study.** A roof, deck or street elevation can have its own entry. A side or rear wall may still need inspection. The 97 [MIT and Kendall](../../viewer/campus/EAST.md) and 45 [West Campus](../../viewer/campus/WEST.md) entries include both individual designs and repeated window patterns. The table records every applicable schedule. [Walk chooses one drawing](../../viewer/campus/walk-priority.mjs) where these overlap earlier district work. Campus display heights stay in their own schedules.
+
+The full selection also includes 656 [deck selections](../../viewer/neighborhoods/README.md), 374 [commercial roofs](../../viewer/commercial-roofs.md) and existing individual source notes. The [planned view](landmarks-plans.csv) tracks 53 proposals covering 66 permits separately. Schedules overlap. The selection excludes buildings with only automatic citywide finishes or generic waterfront shells. An illustration entry does not guarantee visibility from a particular camera.
+
+Use the row number **with the snapshot**. The ledger retains separate footprint and model heights in US survey feet. The architecture or Avenue column records height estimates for district, neighborhood and Avenue studies. It also includes the 31 ft shopfront estimate for [155 Fawcett Street](../../walk/SHOPFRONTS.md) on row 16835. The last column gives the portal IDs of [permits](../../data/building-permits.csv) on any overlapping parcel. These are leads for checking the site. A blank indicates no such value. Pipe-separated record names refer to JSON files in [evidence/records](../../evidence/records/). A source link in the ledger may still need individual review. Every City aerial URL is computed from the outer ring bounds in EPSG:2249 with context around the feature. Aerials can help locate roof edges but cannot establish elevation, facade condition or open entrances.
 
 From the repository root with Python 3.13, Node 24 and the installed viewer dependencies, run the offline comparison. The optional online mode requests only the listed public fields from City APIs and reports discrepancies without changing records.
 

@@ -8,6 +8,8 @@ Use a Python 3.13 environment with `building-models/requirements.txt` (`PY` belo
 
 ## 1. Gather
 
+Look up the [footprint and existing drawings](https://burhanazeem.github.io/open-cambridge/buildings/) and check [current work](https://github.com/burhanazeem/open-cambridge/issues/173). Match the snapshot, row, building ID and parcel. If the row already has a spec, read it first and preserve its sources. Pick a part, such as a missing side porch, or compare an existing measurement with another view.
+
 ```sh
 PY building-models/model.py start <link | address | row:N> --assessor-dir DIR_WITH_SAVED_PAGES
 ```
@@ -52,7 +54,7 @@ Any model that can read pixel positions from an image will do. A small one can r
 
 ## 6. Hand over
 
-Say what is measured, what is read from the photo and what is guessed, with the scores for the model and for Walk's Geometry view. Ask the person what the photo could not show, and record their answers as `reported`. Files are in `DIR/package`.
+Say what is measured, what is read from the photo and what is guessed, with the scores for the model and for the City's shape. Ask the person what the photo could not show, and record their answers as `reported`. Files are in `DIR/package`.
 
 ## Keeping it cheap
 

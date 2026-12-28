@@ -58,6 +58,7 @@ def main():
         worker.write_bytes(('/*! ' + notice + ' */\n').encode() + worker.read_bytes())
         return hashlib.sha256(worker.read_bytes()).hexdigest()[:12]
 
+    ground_version = bundle_worker('ground-worker.js', ['THREE-LICENSE'], '--alias:three=three/src/Three.Core.js')
     worker_version = bundle_worker('tree-worker.js', ['THREE-LICENSE'])
     finish_version = bundle_worker('finish-worker.js', ['THREE-LICENSE'], '--alias:three=three/src/Three.Core.js')
     stata_version = bundle_worker('stata-worker.js', ['THREE-LICENSE'], '--alias:three=three/src/Three.Core.js')
@@ -66,10 +67,22 @@ def main():
                                       '--alias:three=three/src/Three.Core.js')
     # Reuse the two existing Carleton studies at the Kendall station without
     # loading the whole river inventory inland or duplicating their heights.
-    carleton = [b for b in json.loads((output/'memorial-buildings.json').read_bytes())
-                if b[0] in city.walk_studies]
+    bank = json.loads((output/'memorial-buildings.json').read_bytes())
+    carleton = [b for b in bank if b[0] in city.walk_studies]
+    # Walk already has the registered tile meshes. Keep the exceptions
+    # (extrusions and reviewed studies) intact and reference the rest by row.
+    compact = [b[:5]+[None, None, b[7]] if b[4] else b for b in bank]
+    cache = gzip.compress(json.dumps(compact, separators=(',', ':')).encode(), compresslevel=6, mtime=0)
+    (output/'waterfront.json.gz').write_bytes(cache)
+    # In the illustration the older waterfront studies can have different
+    # heights from the catalog. Keep their silhouettes on the horizon too.
+    # Limit this to matching IDs with no registered survey mesh.
+    missing = {b[4]: b[0] for b in atlas['b'] if not b[6]}
+    peaks = [[b[0], max(b[5][2::3]) / 10] for b in bank if missing.get(b[0]) == b[7]]
     subprocess.run([str(viewer/'node_modules/.bin/esbuild'), 'walk.js', '--minify',
                     '--bundle', '--platform=browser', '--outfile=../walk/app.js',
+                    '--define:OC_BANK_PEAKS=' + json.dumps(peaks),
+                    '--define:OC_BANK_ROWS=' + json.dumps([b[0] for b in bank]),
                     '--define:OC_CARLETON=' + json.dumps(carleton, separators=(',', ':'))],
                    cwd=viewer, check=True)
     sites_version = hashlib.sha256((output/'sites.dat').read_bytes()).hexdigest()[:12]
@@ -79,8 +92,10 @@ def main():
     bundle.write_bytes(('/*! '+license_text+' */\n').encode()+bundle.read_bytes())
     bundle.write_bytes(bundle.read_bytes().replace(b'@@SITES@@',sites_version.encode())
         .replace(b'@@WORKER@@',worker_version.encode())
+        .replace(b'@@GROUND@@',ground_version.encode())
         .replace(b'@@FINISH@@',finish_version.encode())
         .replace(b'@@STATA@@',stata_version.encode())
+        .replace(b'@@WATERFRONT@@',hashlib.sha256(cache).hexdigest()[:12].encode())
         .replace(b'@@MEMORIAL@@',hashlib.sha256((output/'memorial-buildings.json').read_bytes()).hexdigest()[:12].encode())
         .replace(b'@@BUILDINGS@@',buildings_version.encode())
         .replace(b'@@PERMITS@@',hashlib.sha256((output/'permits.json.gz').read_bytes()).hexdigest()[:12].encode())
