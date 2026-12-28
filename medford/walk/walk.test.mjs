@@ -1401,8 +1401,8 @@ test("detailed cars: the three CC0 models are in the repository, credited, and e
     assert.deepEqual([...types].sort(), [0, 1, 2]);
   });
 
-test("collection days: the City booklet's calendar, its holiday delays and the sample street list", async () => {
-  const {COVERS, LISTED, collection, dayNumber, service, streetDay} = await import("./src/waste.mjs");
+test("collection days: the City booklet's calendar, its holiday delays and the street lists", async () => {
+  const {COVERS, LISTED, ROWS_READ, UNRESOLVED, collection, dayNumber, service, streetDay} = await import("./src/waste.mjs");
   const on = d => service(dayNumber(d));
   // The booklet covers 1 July 2026 to 30 June 2027 and nothing else.
   assert.equal(on("2026-06-30"), null);
@@ -1432,14 +1432,22 @@ test("collection days: the City booklet's calendar, its holiday delays and the s
   }
   // Yard and leaves: 1 July to 18 December 2026 and 29 March to 30 June 2027.
   assert.deepEqual(["2026-07-01", "2026-12-18", "2026-12-19", "2027-03-28", "2027-03-29", "2027-06-30"].map(d => on(d).yard), [true, true, false, false, true, true]);
-  // The sample list: names as OpenStreetMap writes them and as the City abbreviates them.
-  assert.equal(LISTED, 25);
+  // The City's sixteen street lists: names as OpenStreetMap writes them and as the City abbreviates them.
+  assert.equal(ROWS_READ, 680);
+  assert.equal(LISTED, 633);
+  assert.equal(UNRESOLVED.length, 23);
+  assert.ok(UNRESOLVED.includes("forest street") && UNRESOLVED.includes("commerical street"));
+  assert.equal(streetDay("Saint Mary Street").code, "GM"); // "St. Mary St"
+  assert.equal(streetDay("Powder House Road").code, "GW"); // "Powderhouse Rd"
+  assert.equal(streetDay("Daniels Street").code, "BM"); // the City prints "Dainels St"
+  assert.equal(streetDay("Mystic Street").code, "BW"); // two stretches, one day
+  assert.equal(streetDay("Main Street").code, "BF");
   assert.deepEqual(streetDay("Fountain Street"), {weekday: 1, lid: "blue", code: "BT"});
   assert.deepEqual(streetDay("Fountain St."), streetDay("fountain street"));
   assert.equal(streetDay("Franklin Ave").code, "GW");
   assert.equal(streetDay("Fairfield Street").weekday, 3);
-  // Streets the City splits by house number or stretch, and streets on other lists, have no day here.
-  for (const name of ["Forest Street", "Fulton Street", "Fellsway", "High Street", "", undefined]) assert.equal(streetDay(name), null, String(name));
+  // Streets the City splits between two days by house number or stretch, and unlisted names, have no day here.
+  for (const name of ["Forest Street", "Fulton Street", "Fellsway", "High Street", "Myrtle Street", "Commercial Street", "Nowhere Street", "", undefined]) assert.equal(streetDay(name), null, String(name));
   // A Green Monday street: trash every Monday, recycling on Green weeks, yard and leaves on Blue weeks in season.
   assert.deepEqual(collection("Franklin Street", dayNumber("2026-12-21")), {trash: true, recycling: true, yard: false, compost: true, lid: "green"});
   assert.deepEqual(collection("Franklin Street", dayNumber("2026-12-28")), {trash: true, recycling: false, yard: false, compost: true, lid: "green"});
