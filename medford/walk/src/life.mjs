@@ -17,6 +17,7 @@
 // Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(),
 // parkedAround(x, y, r), setLive(on), liveUpdate(vehicles), liveHold(), livePose(id), liveDrawn(), audible(x, y, range)
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
+import {createNPC, NPC_SPEED} from "../../../viewer/street-people.mjs";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
 import {inRings, tileKey, tileOf, tilesNear} from "./geo.mjs";
@@ -837,10 +838,12 @@ export function createLife(ctx) {
     if (e.oneway) dir = e.oneway;
     const id = Math.floor(Math.random() * 1e6);
     const kind = bike ? "bike" : Math.random() < 0.08 ? "truck" : "car";
-    const actor = dress(createActor(kind, id), kind);
+    // A cyclist is a rigged street person on a bicycle (viewer/street-people.mjs).
+    const npc = bike ? createNPC("bike", id) : null;
+    const actor = dress(npc ? npc.object : createActor(kind, id), kind);
     const vmax = bike ? 14 + Math.random() * 5 : (e.rank >= 3 ? 34 : e.rank >= 2 ? 30 : 24) * (0.85 + Math.random() * 0.3);
     const lane = bike ? bikeLane : laneFor;
-    cars.push({actor, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
+    cars.push({actor, npc, e, dir, s: dir > 0 ? at.s : e.len - at.s, off: lane(e), lane, v: vmax * 0.7, vmax, kind, blend: null,
       len: kind === "truck" ? 25 : bike ? 6 : 15.5, bike, id, model: null, travelled: 0});
   }
   function dress(actor, kind) {
@@ -900,7 +903,10 @@ export function createLife(ctx) {
     }
     if (!at) return;
     const e = at.e;
-    const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: 3.9 + Math.random() * 1.3, phase: Math.random(), blend: null, trim: true};
+    // About one in ten is out for a jog.
+    const run = Math.random() < 0.1;
+    const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: run ? NPC_SPEED.run[0] + Math.random() * 2.5 : 3.9 + Math.random() * 1.3,
+      phase: Math.random(), blend: null, trim: true, run};
     // Each person keeps a line of their own across the sidewalk, so a block does not walk in single file.
     a.j = (Math.random() - 0.5) * 2.6;
     a.lane = o => a.side * Math.max(8, o.width / 2 + (sidewalkOn(o, a.side * a.dir) || 3.6) + a.j);
@@ -912,7 +918,8 @@ export function createLife(ctx) {
     if (onRoad(plan.g, p.x, p.y, 0.5) && !(plan.walks && plan.walks.hit(p.x, p.y, 0.5))) return;
     const movement = ctx.get("movement");
     if (movement && movement.inside && movement.inside(p.x, p.y)) return;
-    a.actor = createActor("ped", Math.floor(Math.random() * 1e6));
+    a.npc = createNPC(a.run ? "run" : "walk", Math.floor(Math.random() * 1e6));
+    a.actor = a.npc.object;
     a.actor.traverse(o => {
       o.castShadow = !ctx.phone();
       o.userData.illustration = LIFE_ILLUSTRATIONS.people;
@@ -925,7 +932,8 @@ export function createLife(ctx) {
   function drop(list, i) {
     const a = list[i];
     if (a.model) unDetail(a);
-    if (a.actor) {
+    if (a.npc) a.npc.dispose();
+    else if (a.actor) {
       near.remove(a.actor);
       a.actor.traverse(o => o.geometry && !o.userData.keep && o.geometry.dispose());
     }
@@ -1072,7 +1080,11 @@ export function createLife(ctx) {
       if (c.model) c.model.pose(p.x, p.y, c.shown, ground(p.x, p.y) + ROAD_Z, c.travelled, onSlope(c.model.tilt, p.x, p.y, c.shown));
       // viewer/vehicles.js turns a bicycle's wheels, cranks and the rider's legs backwards as its phase
       // grows (the foot at the bottom of the stroke moves toward the front wheel), so a bike counts down.
-      else poseActor(c.actor, {x: p.x, y: p.y, heading: c.shown, elevation: ground(p.x, p.y) + ROAD_Z}, c.bike ? -c.wheel : c.wheel);
+      else if (c.npc) {
+        const steer = wrap(p.heading - c.shown); // easing round a corner: the bars turn into it, the rider leans
+        c.npc.place(p.x, p.y, c.shown, ground(p.x, p.y) + ROAD_Z)
+          .update(dt, {speed: c.v, steer: clamp(-steer * 2, -0.4, 0.4), lean: clamp(steer * 0.8, -0.25, 0.25), look: ctx.camera.position});
+      } else poseActor(c.actor, {x: p.x, y: p.y, heading: c.shown, elevation: ground(p.x, p.y) + ROAD_Z}, c.bike ? -c.wheel : c.wheel);
       // A car the walker is about to stand inside (the walker walks the street line) is not drawn through
       // the camera: hidden within BODY_CLEAR ft of its body, shown again a foot further off. Beside it, or
       // in front of or behind it in a queue, it stays in view.
@@ -1181,9 +1193,12 @@ export function createLife(ctx) {
       a.shown = a.shown === undefined ? p.heading : a.shown + wrap(p.heading - a.shown) * Math.min(1, dt * 4);
       if (!hold) a.phase += (a.v * dt) / 5.3;
       const d = Math.hypot(p.x - x, p.y - y);
-      // Far people step less often: the stride rewrites the mesh.
-      const phase = d < 160 || !ctx.phone() ? a.phase : Math.floor(a.phase * 4) / 4;
-      poseActor(a.actor, {x: p.x, y: p.y, heading: a.shown, elevation: ground(p.x, p.y) + WALK_Z}, phase);
+      // The skeleton poses on the GPU; far people on a phone update at a lower rate.
+      a.lag = (a.lag || 0) + dt;
+      if (d < 160 || !ctx.phone() || a.lag > 0.12) {
+        a.npc.place(p.x, p.y, a.shown, ground(p.x, p.y) + WALK_Z).update(a.lag, {speed: a.v, look: ctx.camera.position});
+        a.lag = 0;
+      }
       if (d > (ctx.phone() ? 330 : 440)) drop(people, i);
     }
   }
@@ -1862,4 +1877,5 @@ export function createLife(ctx) {
 }
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export {label};
