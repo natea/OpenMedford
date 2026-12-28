@@ -31,6 +31,7 @@ import {createLive} from "./live.mjs";
 import {createReports} from "./reports.mjs";
 import {medfordLocal} from "../../../seeclickfix/scf.mjs";
 import {createRide} from "./ride-panel.mjs";
+import {createSound} from "./sound.mjs";
 import {HERE_HASH, HERE_NOTICES, askPosition, hereTarget} from "./here.mjs";
 
 const $ = s => document.querySelector(s);
@@ -270,12 +271,15 @@ async function start() {
   modules.life = createLife(ctx);
   // Ride along runs after the street life has moved the live vehicles and before the light renders.
   modules.ride = W.ride = createRide(ctx);
+  // Street sound effects follow the moved camera and street life; silent until a gesture (sound.mjs).
+  modules.sound = W.sound = createSound(ctx);
   modules.ui = createUI(ctx);
   // --- light builder: the distance beyond the loaded range (distance.mjs) ---
   modules.distance = createDistance(ctx);
   // --- end light builder ---
   modules.light = createLight(ctx);
   modules.ui.wire();
+  modules.sound.wire();
   // "Open in the Walk" from the parcel map or the atlas: stand on the nearest street, facing the spot, as
   // an address search does. The streets come with the layers, so a link that arrives first waits for them.
   let layersIn = false, target = readTarget(location.hash);

@@ -15,7 +15,7 @@
 // the actors are viewer/vehicles.js and viewer/fleet-detail.mjs.
 //
 // Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(),
-// parkedAround(x, y, r), setLive(on), liveUpdate(vehicles), liveHold(), livePose(id), liveDrawn()
+// parkedAround(x, y, r), setLive(on), liveUpdate(vehicles), liveHold(), livePose(id), liveDrawn(), audible(x, y, range)
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
@@ -1655,6 +1655,56 @@ export function createLife(ctx) {
   const liveDrawn = () => liveOn && illustrated() ? [...liveNow.values()].map(o => ({id: o.id, route: o.row.route, trip: o.row.trip || "",
     headsign: o.row.headsign, kind: o.kind})) : [];
 
+  // For the sound effects (sound.mjs): what is drawn and moving within `range` ft of (x, y), read only.
+  // Road vehicles {id, x, y, yaw, speed, bus}, trains {id, x, y, heading, speed, underground} at the middle
+  // of the consist, and people {id, x, y, speed}; speeds in ft/s, headings radians clockwise from north.
+  // Riders make no engine sound and are left out. Every rail line the Medford Walk draws (the Orange Line
+  // from Wellington to Oak Grove, the Green Line extension and the Lowell Line) runs on the surface or in
+  // an open cut, so no train is underground. Nothing in Geometry, and no illustrated life while the
+  // Street life switch hides it; live vehicles are drawn without it and stay audible.
+  const soundIds = new WeakMap();
+  let soundNext = 0;
+  const sid = o => {
+    if (!soundIds.has(o)) soundIds.set(o, ++soundNext);
+    return soundIds.get(o);
+  };
+  function consistMiddle(line, front, track) {
+    const spec = CONSISTS[line.route], cars = spec ? spec.cars : 1, length = spec ? spec.length + 3 : 60;
+    const q = along(line, Math.max(0, front - (cars * length) / 2), {});
+    return {x: q.x + q.dy * track, y: q.y - q.dx * track, heading: Math.atan2(q.dx, q.dy)};
+  }
+  function audible(x, y, range) {
+    const out = {vehicles: [], trains: [], people: []};
+    if (!illustrated() || !plan) return out;
+    const close = (px, py) => Math.hypot(px - x, py - y) < range;
+    // Seen in the scene: the Street life switch hides a parent group, not `near` itself.
+    let shown = true;
+    for (let o = near; o; o = o.parent) if (!o.visible) shown = false;
+    if (shown) {
+      for (const c of cars)
+        if (c.at && !c.bike && close(c.at.x, c.at.y)) out.vehicles.push({id: sid(c), x: c.at.x, y: c.at.y, yaw: c.at.heading, speed: Math.max(0, c.v), bus: false});
+      for (const b of buses)
+        if (b.at && close(b.at[0], b.at[1])) out.vehicles.push({id: sid(b), x: b.at[0], y: b.at[1], yaw: b.at[2], speed: Math.max(0, b.v), bus: true});
+      for (const t of trains) {
+        const m = consistMiddle(t.line, t.s, t.track || 0);
+        if (close(m.x, m.y)) out.trains.push({id: sid(t), ...m, speed: Math.max(0, t.v), underground: false});
+      }
+      for (const a of people) if (a.at && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v});
+    }
+    if (liveOn && liveGroup.visible)
+      for (const o of liveNow.values()) {
+        if (!o.v) continue;
+        const speed = o.v.status === "STOPPED_AT" || o.v.s === o.v.target ? 0 : o.v.speed;
+        if (o.kind === "bus") {
+          if (o.at && close(o.at[0], o.at[1])) out.vehicles.push({id: "live " + o.id, x: o.at[0], y: o.at[1], yaw: o.at[2], speed, bus: true});
+        } else {
+          const m = consistMiddle(o.v.shape, o.v.s, TRACK.spacing / 2);
+          if (close(m.x, m.y)) out.trains.push({id: "live " + o.id, ...m, speed, underground: false});
+        }
+      }
+    return out;
+  }
+
   let spawnTimer = 0, liners = 0, frontsTimer = 0;
   const riders = () => cars.reduce((n, c) => n + (c.bike ? 1 : 0), 0);
   function frame(dt, now = performance.now()) {
@@ -1783,7 +1833,8 @@ export function createLife(ctx) {
     liveHold,
     livePose,
     liveDrawn,
-    stats: () => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
+    audible,
+    stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
       plan: plan && plan.counts, cars: cars.length, people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,

@@ -1637,3 +1637,225 @@ test("#here reports a refusal, a missing API and a fix", async () => {
     {lon: -71.1, lat: 42.42});
   for (const k of ["outside", "denied", "unavailable"]) assert.ok(HERE_NOTICES[k].includes("Medford Square"));
 });
+
+// ---------- sound effects (sound.mjs on viewer/street-sound.mjs) ----------
+import {CLIP_BASE, RATE, birdKind, createSound, edgeIndex, footfalls} from "./src/sound.mjs";
+import {CLIP_FILES, SFX_KEY} from "../../viewer/street-sound.mjs";
+
+// A fake AudioContext as in viewer/street-sound.test.mjs: every node exists, nothing makes sound.
+function fakeAudio() {
+  const made = {contexts: 0, nodes: 0};
+  const param = (value = 0) => ({value, setTargetAtTime(v) {
+    if (!Number.isFinite(v)) throw new TypeError("non-finite");
+    this.value = v;
+  }, setValueAtTime(v) {
+    this.value = v;
+  }, linearRampToValueAtTime(v) {
+    this.value = v;
+  }, exponentialRampToValueAtTime(v) {
+    this.value = v;
+  }});
+  const params = ["gain", "frequency", "Q", "pan", "playbackRate", "threshold", "ratio", "positionX", "positionY", "positionZ"];
+  function node(kind) {
+    made.nodes++;
+    const out = {kind, connect: next => next, start() {}, stop() {}, getChannelData: () => new Float32Array(16)};
+    for (const p of params) out[p] = param(p === "gain" || p === "playbackRate" ? 1 : 0);
+    return out;
+  }
+  class Ctx {
+    constructor() {
+      made.contexts++;
+      made.ctx = this;
+      this.state = "suspended";
+      this.currentTime = 0;
+      this.sampleRate = 8;
+      this.destination = node("destination");
+      this.listener = node("listener");
+      for (const k of ["forwardX", "forwardY", "forwardZ", "upX", "upY", "upZ"]) this.listener[k] = param();
+    }
+    async resume() {
+      this.state = "running";
+    }
+    async suspend() {
+      this.state = "suspended";
+    }
+    createBuffer() {
+      return node("buffer");
+    }
+    createBufferSource() {
+      return node("source");
+    }
+    async decodeAudioData() {
+      return {duration: 2};
+    }
+  }
+  for (const m of ["createGain", "createBiquadFilter", "createStereoPanner", "createPanner", "createOscillator", "createDynamicsCompressor"])
+    Ctx.prototype[m] = () => node(m.slice(6));
+  const fetched = [];
+  const fetch = async url => {
+    fetched.push(url);
+    return {ok: true, arrayBuffer: async () => new ArrayBuffer(4)};
+  };
+  const items = new Map();
+  const storage = {getItem: k => items.get(k) ?? null, setItem: (k, v) => items.set(k, v)};
+  return {made, Ctx, fetch, fetched, storage, items};
+}
+
+// The walk as the sound module sees it: a camera, the movement and life modules, the street areas.
+function soundWalk({mode = "illustrated", reduced = false, on = null, life = null} = {}) {
+  const audio = fakeAudio();
+  if (on !== null) audio.items.set(SFX_KEY, JSON.stringify({on}));
+  const handlers = {}, button = {attrs: {}, classes: new Set(), title: "", handlers: {},
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    }, classList: {toggle: (c, yes) => (yes ? button.classes.add(c) : button.classes.delete(c))},
+    addEventListener(t, fn) {
+      this.handlers[t] = fn;
+    }};
+  const doc = {hidden: false, getElementById: id => (id === "sfx" ? button : null), addEventListener() {}};
+  const win = {addEventListener: (t, fn) => (handlers[t] = fn), matchMedia: () => ({matches: reduced})};
+  // A pond 100 by 100 ft east of the walker, in tenths of a foot as streets.mjs gives it.
+  const pond = [[[500, -500, 1500, -500, 1500, 500, 500, 500]]];
+  const heard = life || {vehicles: [{id: 1, x: 0, y: 60, yaw: Math.PI, speed: 30, bus: false}, {id: 2, x: -30, y: 0, yaw: 0, speed: 0, bus: true}],
+    trains: [{id: 3, x: 200, y: 0, heading: 0, speed: 40, underground: false}], people: [{id: 4, x: 5, y: 3, speed: 4.5}]};
+  const mods = {movement: {view: () => "street", riding: () => false}, life: {audible: () => heard}};
+  const ctx = {state: {mode}, phone: () => false, W: {}, get: n => mods[n],
+    camera: {position: {x: 0, y: 5.5, z: 0}, rotation: {y: 0}},
+    data: {streets: {water: pond, pools: [], lawns: []}, nav: null}};
+  const sound = createSound(ctx, {doc, win, storage: audio.storage, AudioContext: audio.Ctx, fetch: audio.fetch});
+  sound.wire();
+  const tap = () => handlers.click({isTrusted: true, type: "click", target: {closest: () => null, tagName: "CANVAS"}});
+  return {audio, sound, ctx, button, tap, doc};
+}
+const settle = () => new Promise(r => setTimeout(r, 0));
+
+test("sound: nothing is created or fetched before the first gesture, then each clip once from audio/sfx", async () => {
+  const w = soundWalk();
+  for (let i = 0; i < 10; i++) w.sound.frame(0.1);
+  assert.equal(w.audio.made.contexts, 0);
+  assert.equal(w.audio.fetched.length, 0);
+  assert.equal(w.sound.stats().state, "not started");
+  w.tap();
+  await settle();
+  await settle();
+  assert.equal(w.audio.made.ctx.state, "running");
+  assert.deepEqual(w.audio.fetched.sort(), CLIP_FILES.map(n => CLIP_BASE + n + ".mp3").sort());
+  w.tap();
+  await settle();
+  assert.equal(w.audio.fetched.length, CLIP_FILES.length, "a second tap fetches nothing more");
+  // The clips are where the bundle, in medford/walk/, asks for them.
+  for (const n of CLIP_FILES) assert.ok(existsSync(resolve(root, "medford/walk", CLIP_BASE + n + ".mp3")), n);
+});
+
+test("sound: with Sound effects off a gesture creates and fetches nothing, and the switch keeps the choice", async () => {
+  const w = soundWalk({on: false});
+  assert.equal(w.button.attrs["aria-pressed"], "false");
+  w.tap();
+  for (let i = 0; i < 10; i++) w.sound.frame(0.1);
+  await settle();
+  assert.equal(w.audio.made.contexts, 0);
+  assert.equal(w.audio.fetched.length, 0);
+  // Switching on (a click on the switch is a gesture) starts it; off again silences, suspends and is kept.
+  w.button.handlers.click();
+  await settle();
+  assert.equal(w.button.attrs["aria-pressed"], "true");
+  assert.equal(w.audio.made.ctx.state, "running");
+  w.button.handlers.click();
+  assert.deepEqual(JSON.parse(w.audio.items.get(SFX_KEY)), {on: false});
+  assert.equal(w.button.attrs["aria-pressed"], "false");
+  assert.ok(!w.button.classes.has("on"));
+  await new Promise(r => setTimeout(r, 350));
+  assert.equal(w.audio.made.ctx.state, "suspended");
+  const nodes = w.audio.made.nodes, updates = w.sound.stats().updates;
+  for (let i = 0; i < 10; i++) w.sound.frame(0.1);
+  assert.equal(w.audio.made.nodes, nodes, "no audio work while off");
+  assert.equal(w.sound.stats().updates, updates);
+});
+
+test("sound: Geometry and reduced motion start nothing", async () => {
+  for (const opts of [{mode: "geometry"}, {reduced: true}]) {
+    const w = soundWalk(opts);
+    w.tap();
+    w.button.handlers.click(); // off
+    w.button.handlers.click(); // on again: kept, not started
+    await settle();
+    assert.equal(w.audio.made.contexts, 0, JSON.stringify(opts));
+    assert.equal(w.audio.fetched.length, 0);
+    assert.deepEqual(JSON.parse(w.audio.items.get(SFX_KEY)), {on: true});
+  }
+});
+
+test("sound: the walk's vehicles, trains and people get voices; Geometry silences them", async () => {
+  const w = soundWalk();
+  w.tap();
+  await settle();
+  await settle();
+  for (let i = 0; i < 70; i++) w.sound.frame(RATE + 0.001);
+  const s = w.sound.stats();
+  assert.equal(s.vehicleVoices, 2);
+  assert.equal(s.busVoices, 1);
+  assert.equal(s.trainVoices.length, 1);
+  assert.equal(s.voices, 3);
+  assert.ok(s.steps > 0, "footfalls of the passer-by 6 ft off");
+  assert.equal(s.birds, "goose", "water 50 ft off: geese");
+  assert.ok(s.log.some(e => e.name === "slosh"), "lapping from the pond's edge");
+  assert.ok(s.log.every(e => e.name !== "splash"), "standing on land: no splash");
+  w.ctx.state.mode = "geometry";
+  w.sound.mode();
+  w.sound.frame(RATE + 0.001);
+  assert.equal(w.sound.stats().voices, 0);
+});
+
+test("sound: stepping into mapped water away from any street splashes once", async () => {
+  const w = soundWalk({life: {vehicles: [], trains: [], people: []}});
+  w.tap();
+  await settle();
+  w.sound.frame(RATE + 0.001);
+  w.ctx.camera.position.x = 100; // into the pond
+  for (let i = 0; i < 5; i++) w.sound.frame(RATE + 0.001);
+  assert.equal(w.sound.stats().log.filter(e => e.name === "splash").length, 1);
+  assert.ok(w.sound.stats().wet);
+});
+
+test("sound: birds by setting, edges of mapped areas and footfalls by stride", () => {
+  assert.equal(birdKind(true, true), "goose");
+  assert.equal(birdKind(false, true), "song");
+  assert.equal(birdKind(false, false), "crow");
+  assert.equal(birdKind(false, true, true, () => 0.2), "goose", "now and then a goose over the Fells");
+  assert.equal(birdKind(false, true, true, () => 0.5), "song");
+  const pond = edgeIndex([[[500, -500, 1500, -500, 1500, 500, 500, 500]]]);
+  const near = pond.near(0, 0, 100);
+  assert.deepEqual([near.x, near.y, near.d, near.inside], [50, 0, 50, false]);
+  assert.equal(pond.near(0, 0, 40), null);
+  assert.equal(pond.area(near.k), 10000);
+  assert.equal(pond.at(100, 0), 0);
+  assert.equal(pond.at(0, 0), -1);
+  assert.deepEqual(pond.around(0, 0, 60), [0]);
+  assert.deepEqual(pond.around(0, 0, 40), []);
+  assert.deepEqual(pond.around(100, 0, 1), [0], "inside, far from an edge");
+  assert.equal(pond.near(100, 0, 100).inside, true);
+  assert.equal(pond.near(100, 0, 10).d, 0, "in the middle, beyond reach of an edge");
+  assert.equal(edgeIndex([]).near(0, 0, 100), null);
+  // Holes are not water.
+  const ring = edgeIndex([[[0, 0, 1000, 0, 1000, 1000, 0, 1000], [400, 400, 600, 400, 600, 600, 400, 600]]]);
+  assert.equal(ring.inside(50, 50), false);
+  assert.equal(ring.inside(20, 20), true);
+  // A walker at 5 ft/s steps every half second; one beyond reach or standing is not heard.
+  const phase = new Map(), people = [{id: 1, x: 3, y: 0, speed: 5}, {id: 2, x: 90, y: 0, speed: 5}, {id: 3, x: 2, y: 2, speed: 0}];
+  let steps = 0;
+  for (let i = 0; i < 20; i++) steps += footfalls(people, 0, 0, 0.1, phase).length;
+  assert.equal(steps, 4);
+  assert.deepEqual([...phase.keys()], [1]);
+  footfalls([], 0, 0, 0.1, phase);
+  assert.equal(phase.size, 0, "those gone are forgotten");
+});
+
+test("sound: the switch sits beside the controls and the Sources panel cites the clips", () => {
+  const page = readFileSync(resolve(root, "medford/walk/index.html"), "utf8");
+  assert.match(page, /<button id="sfx" type="button"[^>]* aria-pressed="true" aria-label="Sound effects"/);
+  assert.ok(page.indexOf('id="sfx"') > page.indexOf('id="style"') && page.indexOf('id="sfx"') < page.indexOf('id="display"'));
+  const ui = readFileSync(resolve(root, "medford/walk/src/ui.mjs"), "utf8");
+  assert.match(ui, /SFX_SOURCES = "\.\.\/\.\.\/audio\/sfx\/SOURCES\.md"/);
+  assert.ok(existsSync(resolve(root, "medford/walk", "../../audio/sfx/SOURCES.md")));
+  assert.match(ui, /AI-generated clips/);
+});

@@ -44,15 +44,15 @@
 
 ## 7. Medford Walk
 
-- [ ] 7.1 Import the shared engine (`viewer/street-sound.mjs`) and the clips in `audio/sfx/` into the Medford Walk (`medford/walk/src/`) through `medford/walk/bundle.mjs`. Fetch nothing before the first gesture, and nothing at all when sound is off. Verify: a unit test with a fake AudioContext.
-- [ ] 7.2 Add the Sound effects switch to `medford/walk/index.html` beside the existing controls. Use the same `open-cambridge.sfx.v1` setting, an accessible label and a pressed state. Verify: the switch silences within 0.5 s and the choice survives a reload (Playwright).
-- [ ] 7.3 Feed the engine from the Medford Walk's own sources:
+- [x] 7.1 Import the shared engine (`viewer/street-sound.mjs`) and the clips in `audio/sfx/` into the Medford Walk (`medford/walk/src/`) through `medford/walk/bundle.mjs`. Fetch nothing before the first gesture, and nothing at all when sound is off. Verify: a unit test with a fake AudioContext.
+- [x] 7.2 Add the Sound effects switch to `medford/walk/index.html` beside the existing controls. Use the same `open-cambridge.sfx.v1` setting, an accessible label and a pressed state. Verify: the switch silences within 0.5 s and the choice survives a reload (Playwright).
+- [x] 7.3 Feed the engine from the Medford Walk's own sources:
   - illustrated traffic (car loops with Doppler)
   - live MBTA buses and trains, with underground Orange Line track muffled or dropped
   - nearby people
   - birds by setting (crows, geese by the Mystic and the Fells, songbirds in parks)
   - water near mapped water and pools
 
-  Verify: the engine's live voice count is above zero in Medford Square and at Wellington.
-- [ ] 7.4 Skip audio in the Geometry view and in reduced-motion mode. Add no per-frame work when sound is off. Verify: frame time at Medford Square, with sound off, within 1 ms of before.
-- [ ] 7.5 Add the sound sources to the Sources panel, citing `audio/sfx/SOURCES.md`. Run `node --test medford/walk/walk.test.mjs`, `python3 medford/check_pages.py` and `python3 check_project.py`.
+  Verify: the engine's live voice count is above zero in Medford Square and at Wellington. Done in `medford/walk/src/sound.mjs` from `life.mjs` `audible()`. No Medford track is underground (the Orange Line, the Green Line extension and the Lowell Line run on the surface or in an open cut), so no train is muffled. People are synthesized footfalls (no clip; no crowd murmur). No flock is drawn: calls come from a point overhead.
+- [x] 7.4 Skip audio in the Geometry view and in reduced-motion mode. Add no per-frame work when sound is off. Verify: frame time at Medford Square, with sound off, within 1 ms of before.
+- [x] 7.5 Add the sound sources to the Sources panel, citing `audio/sfx/SOURCES.md`. Run `node --test medford/walk/walk.test.mjs`, `python3 medford/check_pages.py` and `python3 check_project.py`.

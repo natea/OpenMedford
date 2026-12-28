@@ -53,6 +53,11 @@ button:active{transform:translateY(1px)}
 #toolbar{display:flex;gap:9px;align-items:center}
 #style button{padding:10px 14px}
 #camView button{padding:10px 14px}
+/* Sound effects switch (sound.mjs): the Cambridge Walk's speaker, on the bar beside Display */
+#sfx{width:50px;height:50px;padding:0;justify-content:center;color:var(--pine)}
+#sfx svg{width:21px;height:21px}
+#sfx.on{background:var(--pine);color:#fff}
+#sfx.on .slash,#sfx:not(.on) .waves{display:none}
 #lightBar{padding:0}
 #lightBar label{display:flex;align-items:center;gap:0;padding:0 4px 0 12px;height:50px;cursor:pointer;font-weight:600;color:var(--ink)}
 #lightBar svg{flex:none;color:#a46a12}
@@ -191,6 +196,7 @@ body:has(#display[open]) #geoKey,body:has(#info:not([hidden])) #geoKey{display:n
   #display>summary:after{display:none}
   #lightBar{order:5}
   #lightBar label{height:38px;padding-left:10px;font-size:13px}
+  #sfx{width:40px;height:40px}
   #lightBar select{padding:10px 28px 10px 6px}
   #geoKey{top:auto;right:10px;left:10px;bottom:calc(var(--foot,24px) + 190px);max-width:none;font-size:11px}
   #display>summary{height:40px;padding:0 13px;font-size:13px}
