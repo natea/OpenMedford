@@ -31,6 +31,7 @@ import {createLive} from "./live.mjs";
 import {createReports} from "./reports.mjs";
 import {medfordLocal} from "../../../seeclickfix/scf.mjs";
 import {createRide} from "./ride-panel.mjs";
+import {HERE_HASH, HERE_NOTICES, askPosition, hereTarget} from "./here.mjs";
 
 const $ = s => document.querySelector(s);
 const phone = () => Math.min(innerWidth, innerHeight) < 640 || matchMedia("(pointer: coarse)").matches;
@@ -250,6 +251,8 @@ Object.assign(W, {setMode, setCity, camera, scene, ctx, modules,
 
 async function start() {
   resize();
+  // #here (the home page's "Start where I am"): ask now, so the browser's prompt shows while the walk loads.
+  const here = location.hash === HERE_HASH ? askPosition(navigator.geolocation) : null;
   await data.load();
   const m = data.manifest;
   W.manifest = m;
@@ -283,6 +286,13 @@ async function start() {
   requestAnimationFrame(frame);
   await data.loadLayers(ctx.state.city);
   ctx.emit("layers");
+  if (here) here.then(fix => {
+    const area = new Set(m.tiles.map(t => tileKey(...t.tile)));
+    const at = fix.error ? null : hereTarget(fix.lon, fix.lat, area);
+    // Stand on the nearest street, facing the spot, as an address search does.
+    if (at && !at.outside) return modules.movement.goAddress(at.x, at.y);
+    modules.ui.notice(HERE_NOTICES[fix.error || "outside"], 6000);
+  });
   // Opt-in: the board asks the MBTA only while it is open, Live vehicles only while it is on. Nothing is
   // requested here. The two share one request budget.
   W.budget = createBudget();

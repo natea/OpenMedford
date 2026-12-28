@@ -18,5 +18,7 @@ cat > "$out"/_redirects <<'EOF'
 /how-it-was-made/ /medford/how-it-was-made/ 301
 /contact /medford/contact/ 301
 /contact/ /medford/contact/ 301
+/qa /medford/qa/ 301
+/qa/ /medford/qa/ 301
 EOF
 printf 'Staged %s files (%s) from %s\n' "$(find "$out" -type f | wc -l | tr -d ' ')" "$(du -sh "$out" | cut -f1)" "$(git rev-parse --short HEAD)"

@@ -1606,3 +1606,27 @@ test("ride along: the pure module asks nothing and keeps nothing; the panel stor
   // The board offers Ride only through its rideable check.
   assert.match(src("board.mjs"), /const v = rideable\(row\.tripId\);\n\s+if \(v\) \{/);
 });
+
+// ---------- #here: start where the visitor is ----------
+import {askPosition, hereTarget, HERE_NOTICES} from "./src/here.mjs";
+import {unproject as hereUnproject} from "./src/vehicles.mjs";
+
+test("#here lands a fix inside the drawn tiles and refuses one outside", () => {
+  const area = new Set(manifest.tiles.map(t => tileKey(...t.tile)));
+  const sq = manifest.places.find(p => p.key === "medford-square");
+  const [lon, lat] = hereUnproject(sq.point[0] / 10, sq.point[1] / 10);
+  const at = hereTarget(lon, lat, area);
+  assert.ok(!at.outside);
+  assert.ok(Math.hypot(at.x - sq.point[0] / 10, at.y - sq.point[1] / 10) < 0.5);
+  assert.deepEqual(hereTarget(-71.0589, 42.3601, area), {outside: true}); // Boston City Hall
+  assert.deepEqual(hereTarget(NaN, 42.4, area), {outside: true});
+});
+
+test("#here reports a refusal, a missing API and a fix", async () => {
+  assert.deepEqual(await askPosition(null), {error: "unavailable"});
+  assert.deepEqual(await askPosition({getCurrentPosition: (ok, no) => no({code: 1})}), {error: "denied"});
+  assert.deepEqual(await askPosition({getCurrentPosition: (ok, no) => no({code: 3})}), {error: "unavailable"});
+  assert.deepEqual(await askPosition({getCurrentPosition: ok => ok({coords: {longitude: -71.1, latitude: 42.42}})}),
+    {lon: -71.1, lat: 42.42});
+  for (const k of ["outside", "denied", "unavailable"]) assert.ok(HERE_NOTICES[k].includes("Medford Square"));
+});
