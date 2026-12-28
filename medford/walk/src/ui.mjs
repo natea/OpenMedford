@@ -18,6 +18,8 @@ import {turnLabel} from "../../../viewer/walking.mjs";
 
 // The parcel map, relative to medford/walk/ where the bundle runs.
 const MAP = "../map/";
+// The sound effect sources (sound.mjs), from the same place.
+const SFX_SOURCES = "../../audio/sfx/SOURCES.md";
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 
@@ -561,6 +563,9 @@ export function createUI(ctx) {
       requestAnimationFrame(() => $("#sources").scrollIntoView({block: "nearest"}));
     };
     $("#sources").textContent = "Sources: " + all.join(" · ");
+    // The sound effects (sound.mjs): illustration, with the clips' model, licence and prompts listed.
+    $("#sources").insertAdjacentHTML("beforeend", " · Sound effects: AI-generated clips (Stable Audio 3 Small SFX) and sounds " +
+      `synthesized in the browser, illustration, not recordings of Medford; <a href="${SFX_SOURCES}">sound sources and licence</a>`);
     $("#city").checked = !!city;
     $("#city").disabled = !m.city;
     $("#city-label").title = m.city ? m.city.notice : "This build has no City of Medford layer (--no-city).";
