@@ -383,15 +383,75 @@ export function createLife(ctx) {
     }
     return !l.inside;
   }
+  // A signal post that would stand inside a mapped structure (the City sidewalk runs under a building's
+  // front at a corner) slides toward the junction until it is out on the sidewalk; its arm and head move
+  // with it. With no such spot within 20 ft that head is left out, so no arm comes out of a wall.
+  function signalClear(s) {
+    // The walls the walker is kept out of (movement.mjs); the lamp check's records miss some buildings.
+    const mv = ctx.get("movement");
+    const free = (x, y) => [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].every(([dx, dy]) =>
+      mv && mv.inside ? !mv.inside(x + dx, y + dy) : standing({x: x + dx, y: y + dy}));
+    const keep = [];
+    for (const a of s.approaches) {
+      if (free(a.post[0], a.post[1])) {
+        keep.push(a);
+        continue;
+      }
+      const dx = s.x - a.post[0], dy = s.y - a.post[1], L = Math.hypot(dx, dy) || 1;
+      for (let d = 1.5; d <= 20; d += 1.5) {
+        const x = a.post[0] + (dx / L) * d, y = a.post[1] + (dy / L) * d;
+        if (onRoad(plan.g, x, y, -1) || !free(x, y)) continue;
+        keep.push({...a, post: [x, y], head: [a.head[0] + (dx / L) * d, a.head[1] + (dy / L) * d]});
+        break;
+      }
+    }
+    const out = {...s, approaches: keep};
+    out.key = keep.map(a => a.post.map(v => v.toFixed(1)).join(",")).join(";");
+    return out;
+  }
+  // The walls arrive a little after the street furniture of a tile: recheck each signal every 2 s for its
+  // first 30 s, and redraw it if a post turns out to stand in a wall.
+  const signalChecks = [];
+  let signalCheckWait = 2;
+  function recheckSignals(dt) {
+    if ((signalCheckWait -= dt) > 0 || !signalChecks.length) return;
+    signalCheckWait = 2;
+    for (let i = signalChecks.length - 1; i >= 0; i--) {
+      const c = signalChecks[i];
+      if (++c.n > 15 || !c.tile.parent) {
+        signalChecks.splice(i, 1);
+        continue;
+      }
+      const s = signalClear(c.s0);
+      if (s.key === c.key) continue;
+      c.tile.remove(c.m.group);
+      const sets = signalSets.get(c.tileKey) || [];
+      const at = sets.indexOf(c.m);
+      c.key = s.key;
+      if (!s.approaches.length) {
+        if (at >= 0) sets.splice(at, 1);
+        continue;
+      }
+      c.m = signalMeshes(THREE, s, ground, ctx.phone());
+      c.tile.add(c.m.group);
+      if (at >= 0) sets[at] = c.m;
+      else sets.push(c.m);
+      signalSets.set(c.tileKey, sets);
+    }
+  }
   function tileGroup(t) {
     const group = new THREE.Group();
     group.name = "street furniture " + t.key;
     const phone = ctx.phone();
     const sets = [];
-    for (const s of plan.signalsByTile.get(t.key) || []) {
-      const m = signalMeshes(THREE, s, ground, phone);
-      group.add(m.group);
-      sets.push(m);
+    for (const s0 of plan.signalsByTile.get(t.key) || []) {
+      const s = signalClear(s0);
+      const c = {s0, key: s.key, tile: group, tileKey: t.key, n: 0, m: {group: new THREE.Group(), set() {}}};
+      signalChecks.push(c);
+      if (!s.approaches.length) continue;
+      c.m = signalMeshes(THREE, s, ground, phone);
+      group.add(c.m.group);
+      sets.push(c.m);
     }
     if (sets.length) signalSets.set(t.key, sets);
     const lampList = lampsIn(t.i, t.j);
@@ -1730,6 +1790,7 @@ export function createLife(ctx) {
     const dusk = !!(light && light.look && DUSK_LOOKS.has(light.look()));
     if (dusk !== lit) setNight((lit = dusk));
     const cx = ctx.camera.position.x, cy = -ctx.camera.position.z;
+    recheckSignals(dt);
     for (const sets of signalSets.values()) for (const s of sets) s.set(clock, cx, cy);
     hiddenNow = hider.update(cx, cy);
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
@@ -1807,6 +1868,7 @@ export function createLife(ctx) {
     clearFronts();
     plan = null;
     signalSets.clear();
+    signalChecks.length = 0;
     clearDynamic();
     // The live vehicles were placed on the old plan's lines: place the last report again on the new one.
     const last = [...liveNow.values()].map(o => o.item).filter(Boolean);
@@ -1822,6 +1884,7 @@ export function createLife(ctx) {
     parkedAround,
     mode() {
       signalSets.clear();
+      signalChecks.length = 0;
       clearDynamic();
       clearFronts();
       clearLive();
