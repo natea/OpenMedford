@@ -52,29 +52,36 @@ def area(ring):
 
 
 def box(points):
-    """Smallest-area enclosing rectangle by hull edge directions: (cx, cy, half_long, half_short, turn_deg)."""
+    """Smallest-area enclosing rectangle by hull edge directions: (cx, cy, half_long, half_short, turn_deg).
+
+    Edge directions come from sqrt and division only, which IEEE 754 rounds the same way on every
+    platform, so the file rebuilds byte for byte on macOS and Linux. Trig (libm) differs between
+    platforms in the last bit, so it is used once, for the reported angle, after rounding.
+    """
     h = hull(points)
     if len(h) < 3:
         return None
     best = None
     for i in range(len(h)):
         (x0, y0), (x1, y1) = h[i - 1], h[i]
-        a = math.atan2(y1 - y0, x1 - x0)
-        c, s = math.cos(a), math.sin(a)
+        dx, dy = x1 - x0, y1 - y0
+        n = math.sqrt(dx * dx + dy * dy)
+        if n == 0:
+            continue
+        c, s = dx / n, dy / n
         us = [x * c + y * s for x, y in h]
         vs = [-x * s + y * c for x, y in h]
         u0, u1, v0, v1 = min(us), max(us), min(vs), max(vs)
         size = (u1 - u0) * (v1 - v0)
         if best is None or size < best[0] - 1e-9:
-            best = (size, a, u0, u1, v0, v1)
-    _, a, u0, u1, v0, v1 = best
-    c, s = math.cos(a), math.sin(a)
+            best = (size, c, s, u0, u1, v0, v1)
+    _, c, s, u0, u1, v0, v1 = best
     um, vm = (u0 + u1) / 2, (v0 + v1) / 2
     cx, cy = um * c - vm * s, um * s + vm * c
     hl, hw = (u1 - u0) / 2, (v1 - v0) / 2
     if hw > hl:
-        hl, hw, a = hw, hl, a + math.pi / 2
-    return cx, cy, hl, hw, math.degrees(a) % 180
+        hl, hw, c, s = hw, hl, -s, c
+    return cx, cy, hl, hw, round(math.degrees(math.atan2(s, c)), 6) % 180
 
 
 def assemble():
