@@ -402,7 +402,7 @@ async function check(browser, phone) {
   const credits = await page.locator("#credits").innerText();
   assert.match(credits, /\(c\) OpenStreetMap contributors/);
   assert.match(credits, /City of Medford GIS: reuse terms unconfirmed/);
-  assert.equal(await page.locator("#place option").count(), 9, "eight places and a prompt");
+  assert.equal(await page.locator("#placeList button").count(), 8, "eight places");
   assert.equal(await page.locator('a.back[href="../index.html"]').count(), 1);
   let s = await page.evaluate(() => window.medfordWalk.stats());
   assert.equal(s.mode, "illustrated");
@@ -491,7 +491,7 @@ async function check(browser, phone) {
 
   // The place menu moves the camera to the nearest street at the place.
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "west-medford");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "west-medford");
   await settle(page);
   const [px, py] = page.url().split("#")[1].split(",").map(Number);
   assert.ok(Math.hypot(px + 7627.1, py - 829.6) < 300, "West Medford, on its nearest street");
@@ -502,7 +502,7 @@ async function check(browser, phone) {
   await page.goto(base + VIEW);
   await settle(page);
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "medford-square");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "medford-square");
   await settle(page);
 
   // Collisions: walk straight at the nearest structure for six seconds; the walker never ends inside it.
@@ -533,7 +533,7 @@ async function check(browser, phone) {
   // [gauntlet feel r3] Walk at 4x from Medford Square: the walked line keeps within a few feet of the
   // centreline, the view turns smoothly (no jink at the polyline's vertices), and the link follows.
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "medford-square");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "medford-square");
   await settle(page);
   const hash0 = page.url().split("#")[1];
   const track = await page.evaluate(async () => {
@@ -591,7 +591,7 @@ async function check(browser, phone) {
   await page.evaluate(() => window.medfordWalk.ctx.get("movement").goStreet(1032, 197));
   assert.ok(await page.locator("#turns").isHidden(), "a jump closes the Turn card");
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "medford-square");
+  await page.evaluate(k => document.querySelector(`#placeList [data-key="${k}"]`).click(), "medford-square");
   await settle(page);
 
   const {frame, work, build} = await measure(page, 4000);

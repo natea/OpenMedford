@@ -47,9 +47,6 @@ export function createUI(ctx) {
 
   function wirePlaces() {
     const m = data.manifest;
-    const sel = $("#place");
-    sel.innerHTML = `<option value="">Go to a place…</option>` +
-      m.places.map(p => `<option value="${p.key}">${esc(p.name)}</option>`).join("");
     const go = key => {
       const p = m.places.find(q => q.key === key);
       if (!p) return;
@@ -57,11 +54,6 @@ export function createUI(ctx) {
       closeMenus();
       hideInfo();
     };
-    sel.addEventListener("change", () => {
-      go(sel.value);
-      sel.value = "";
-      sel.blur();
-    });
     $("#placeList").replaceChildren(...m.places.map(p => {
       const b = document.createElement("button");
       b.type = "button";

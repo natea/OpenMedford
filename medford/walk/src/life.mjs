@@ -697,12 +697,40 @@ export function createLife(ctx) {
     return Math.min(e.len * 0.35, w / 2 + 2);
   }
 
+  // The City curb on each side of a stretch of street (feet from the centreline, to the right and to the left
+  // of the direction of travel), worked out once per 15 ft stretch: the first sidewalk point out from the
+  // centreline. Where the City maps no sidewalk, the street's illustrated half width.
+  const kerbs = new Map();
+  function kerbsHere(e, param, dir, p) {
+    const k = Math.floor(param / 15), key = e.id * 2 + (dir > 0 ? 1 : 0) + "|" + k;
+    let v = kerbs.get(key);
+    if (v) return v;
+    if (kerbs.size > 4000) kerbs.clear();
+    const tx = p.dx * dir, ty = p.dy * dir;
+    const side = sign => {
+      if (!plan.walks) return e.width / 2;
+      for (let off = Math.max(5, e.width * 0.22); off <= e.width / 2 + 2; off += 1)
+        if (plan.walks.hit(p.x + ty * sign * off, p.y - tx * sign * off, 0)) return off;
+      return e.width / 2;
+    };
+    v = [side(1), side(-1)];
+    kerbs.set(key, v);
+    return v;
+  }
+  // A car or rider keeps its body this far inside the curb (half a car's width and a little).
+  const KERB_KEEP = {car: 4.4, truck: 4.8, bike: 1.8};
+
   // An agent travels edge e in direction dir (1: a to b), at distance s from its entry end.
   function place(a, out) {
     const e = a.e, param = a.dir > 0 ? a.s : e.len - a.s;
     const p = along(e, param, a.tmp || (a.tmp = {}));
     const tx = p.dx * a.dir, ty = p.dy * a.dir;
-    const off = a.off + (a.dodge || 0);
+    let off = a.off + (a.dodge || 0);
+    const keep = KERB_KEEP[a.kind];
+    if (keep && !a.blend) {
+      const [right, left] = kerbsHere(e, param, a.dir, p);
+      off = Math.max(-(left - keep), Math.min(right - keep, off));
+    }
     out.x = p.x + ty * off;
     out.y = p.y - tx * off;
     out.heading = Math.atan2(tx, ty);
@@ -759,9 +787,15 @@ export function createLife(ctx) {
       // The way along the edge that closes on the walker, not on top of a car already there.
       const p0 = along(at.e, Math.max(0, at.s - 10)), p1 = along(at.e, Math.min(at.e.len, at.s + 10)), p = along(at.e, at.s);
       dir = Math.hypot(p1.x - x, p1.y - y) < Math.hypot(p0.x - x, p0.y - y) ? 1 : -1;
-      if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)) at = null;
+      if ((at.e.oneway && at.e.oneway !== dir) || cars.some(c => c.at && Math.hypot(c.at.x - p.x, c.at.y - p.y) < 30)
+        || busesAt.some(b => Math.hypot(b[0] - p.x, b[1] - p.y) < 45)) at = null;
     }
     if (foreground) fgTries++;
+    // No car appears on top of a bus.
+    if (at) {
+      const p = along(at.e, at.s);
+      if (busesAt.some(b => Math.hypot(b[0] - p.x, b[1] - p.y) < 45)) at = null;
+    }
     if (!at) return;
     if (foreground) fgMade++;
     const e = at.e;
@@ -888,9 +922,13 @@ export function createLife(ctx) {
     return line < ahead ? line : Infinity;
   }
 
+  const BUS_LEN = 40, busesAt = [];
   function driveCars(dt) {
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
     const pos = cars.map(c => place(c, {}));
+    busesAt.length = 0;
+    for (const b of buses) if (b.at) busesAt.push(b.at);
+    if (liveOn) for (const o of liveNow.values()) if (o.kind === "bus" && o.at) busesAt.push(o.at);
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       // Follow the car ahead on the same street and side.
@@ -904,6 +942,14 @@ export function createLife(ctx) {
         // Cars pass riders who keep to the edge.
         const width = o.bike !== c.bike ? 2.6 : 4.5;
         if (fwd > 0 && side < width && Math.cos(pos[j].heading - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + o.len) / 2);
+      }
+      // Buses ahead on the same side, the illustrated ones and the live MBTA ones: a car queues behind
+      // the bus (40 ft long) as it would behind a car.
+      for (const at of busesAt) {
+        const dx = at[0] - pos[i].x, dy = at[1] - pos[i].y;
+        const fwd = dx * Math.sin(pos[i].heading) + dy * Math.cos(pos[i].heading);
+        const side = Math.abs(dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading));
+        if (fwd > 0 && side < (c.bike ? 6.5 : 7) && Math.cos(at[2] - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + BUS_LEN) / 2 - 4);
       }
       // The walker is an obstacle too. A driver eases over to pass the walker at a distance where the
       // street is wide enough, and otherwise stops well short, so no car pulls up into the walker's view.
@@ -1152,6 +1198,13 @@ export function createLife(ctx) {
         const cam = ctx.camera.position, dx = cam.x - b.at[0], dy = -cam.z - b.at[1];
         const fwd = dx * Math.sin(b.at[2]) + dy * Math.cos(b.at[2]), side = Math.abs(dx * Math.cos(b.at[2]) - dy * Math.sin(b.at[2]));
         if (fwd > 0 && side < 10) b.block = fwd - 20 - 18;
+        // ... and behind a car ahead on its side of the street.
+        for (const c of cars) {
+          if (!c.at || c.bike) continue;
+          const ex = c.at.x - b.at[0], ey = c.at.y - b.at[1];
+          const ahead = ex * Math.sin(b.at[2]) + ey * Math.cos(b.at[2]), off = Math.abs(ex * Math.cos(b.at[2]) - ey * Math.sin(b.at[2]));
+          if (ahead > 0 && off < 7 && Math.cos(c.at.heading - b.at[2]) > 0.5) b.block = Math.min(b.block, ahead - (BUS_LEN + c.len) / 2 - 4);
+        }
       }
       runLiner(b, dt, 40, 0, 4);
       const [x, y, h] = poseOn(b.meshes[0], b.line, b.s, 20, 5.5, ROAD_Z);
@@ -1456,8 +1509,20 @@ export function createLife(ctx) {
     // A report older than the age limit is removed, also while the MBTA cannot be reached.
     const now = Date.now();
     for (const o of [...liveNow.values()]) if (now - o.row.updated > MAX_AGE_MS) dropLive(o.id);
-    for (const o of liveNow.values()) o.v = stepVehicle(o.v, dt);
+    // A live bus holds back behind a car stopped ahead of it on its side, then catches up to its report
+    // (it never passes the report).
+    for (const o of liveNow.values()) if (!(o.kind === "bus" && carAhead(o.at))) o.v = stepVehicle(o.v, dt);
     poseLive();
+  }
+  function carAhead(at) {
+    if (!at) return false;
+    for (const c of cars) {
+      if (!c.at || c.bike) continue;
+      const ex = c.at.x - at[0], ey = c.at.y - at[1];
+      const ahead = ex * Math.sin(at[2]) + ey * Math.cos(at[2]), off = Math.abs(ex * Math.cos(at[2]) - ey * Math.sin(at[2]));
+      if (ahead > 0 && ahead < (BUS_LEN + c.len) / 2 + 6 && off < 7 && Math.cos(c.at.heading - at[2]) > 0.5) return true;
+    }
+    return false;
   }
 
   // For ride along (ride-panel.mjs): where a drawn live vehicle is now, as drawn, so a ride never runs
@@ -1622,6 +1687,8 @@ export function createLife(ctx) {
       lamps: plan.lamper.box(x - r, y - r, x + r, y + r),
       signals: plan.signals.filter(s => Math.hypot(s.x - x, s.y - y) < r),
       cars: cars.filter(c => c.at && Math.hypot(c.at.x - x, c.at.y - y) < r).map(c => ({x: Math.round(c.at.x), y: Math.round(c.at.y), v: Math.round(c.v), kind: c.kind})),
+      buses: [...buses, ...(liveOn ? [...liveNow.values()].filter(o => o.kind === "bus") : [])].filter(b => b.at && Math.hypot(b.at[0] - x, b.at[1] - y) < r)
+        .map(b => ({x: Math.round(b.at[0]), y: Math.round(b.at[1]), heading: +b.at[2].toFixed(3), live: !!b.row})),
       people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
       stalls: plan.parked.filter(p => p.stall && Math.hypot(p.x - x, p.y - y) < r).map(p => [Math.round(p.x), Math.round(p.y)]),
       edges: (() => {
