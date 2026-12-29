@@ -2,12 +2,12 @@
 
 OpenMedford is a 3D model of Medford, Massachusetts, built from public records. You can walk Medford Square at eye height, among buildings at the City's recorded heights. You also see the City's 10,151 street trees and live MBTA buses and trains, and you can click any structure or parcel to see the record behind it and how old that record is.
 
-**Live site: [openmedford.org](https://openmedford.org)** (for now at [openmedford.pages.dev](https://openmedford.pages.dev)).
+**Live site: [openmedford.org](https://openmedford.org)**.
 
-- [Medford Walk](https://openmedford.pages.dev/medford/walk/): the street-level 3D view
-- [How it was made](https://openmedford.pages.dev/medford/how-it-was-made/): the first 27 hours, from the first clone to round four of the Walk
-- [Specs](https://openmedford.pages.dev/specs/): every OpenSpec plan and change behind the site
-- [Contact](https://openmedford.pages.dev/medford/contact/): write to us
+- [Medford Walk](https://openmedford.org/medford/walk/): the street-level 3D view
+- [How it was made](https://openmedford.org/medford/how-it-was-made/): the first 27 hours, from the first clone to round four of the Walk
+- [Specs](https://openmedford.org/specs/): every OpenSpec plan and change behind the site
+- [Contact](https://openmedford.org/medford/contact/): write to us
 
 OpenMedford is a fork of [Open Cambridge](https://github.com/burhanazeem/open-cambridge), started by [@burhanazeem](https://github.com/burhanazeem). The Cambridge model, its tools and its README are still here, unchanged. That README is now [README-Cambridge.md](README-Cambridge.md). The project rules in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md) apply to both cities.
 
@@ -22,7 +22,7 @@ The shared code serves both cities. Medford's own files live in these folders.
 | [medford_walk/](medford_walk/) | Python builders for the Walk's data. They cut the 17,942 MassGIS structure outlines and 14,823 parcels into 1,000 ft tiles, and build the ground, canopy, storefront, sign and distant skyline layers. `python3 -m medford_walk.check` verifies every tile against its manifest using only the standard library. |
 | [docs/medford/](docs/medford/) | Notes and audits. The [data audit](docs/medford/AUDIT.md) of every source we looked at, the City GIS and history source notes, sidewalk and OpenStreetMap coverage, the zoning status, the photo-facade gate, the LiDAR and robot notes, and the [guide for Medford contributors](docs/medford/CONTRIBUTING.md). |
 | [data/medford/](data/medford/) | The data itself, as of snapshot `medford-2026-12-27`. Parcels, structures, assessor plans, the source-date register, City of Medford GIS layers (heights, trees, streetscape), transit, terrain, the OpenStreetMap extract, the City's tree-planting files and the Walk tiles. The [data notes](data/medford/README.md) give the command behind every count. Raw source layers are kept as published. |
-| [openspec/](openspec/) | The plans. Every larger change starts here as an [OpenSpec](https://github.com/Fission-AI/OpenSpec) proposal with a design, specs and a task list, and is reviewed before work starts. The port itself is `port-to-medford`. Others cover zoning, LiDAR heights, photo facades and simulated robots. Read them on the site at [/specs](https://openmedford.pages.dev/specs/). |
+| [openspec/](openspec/) | The plans. Every larger change starts here as an [OpenSpec](https://github.com/Fission-AI/OpenSpec) proposal with a design, specs and a task list, and is reviewed before work starts. The port itself is `port-to-medford`. Others cover zoning, LiDAR heights, photo facades and simulated robots. Read them on the site at [/specs](https://openmedford.org/specs/). |
 | [cities/medford.py](cities/medford.py) | Medford's city profile: the map origin and every source layer with its URL, date, expected rows and SHA-256. The shared build scripts read it with `--city medford`. To add your own city, read [cities/README.md](cities/README.md) first. It explains what a profile holds and the steps to add one. |
 
 ## Run it locally

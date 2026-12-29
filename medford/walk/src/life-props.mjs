@@ -231,7 +231,11 @@ export function signalMeshes(THREE, s, ground, phone = false) {
   const base = ground(s.x, s.y);
   const objects = s.approaches.map((a, k) => ["signal", a.head[0] * 10, a.head[1] * 10,
     [k + 1, a.post[0] * 10, a.post[1] * 10, Math.atan2(a.d[1], a.d[0]), true, bladeName(a.cross)], k]);
-  drawFurniture(group, objects, s.x, s.y, {solid: {mat: solid(THREE)}}, {avenue: true, mobile: phone, main: "green"});
+  // The shared furniture's crossing icons are fixed (Cambridge's avenue lights there are fixed): Medford's
+  // change with the phase, so the shared ones are left off ("main" not green) and drawn below.
+  drawFurniture(group, objects, s.x, s.y, {solid: {mat: solid(THREE)}}, {avenue: true, mobile: phone, main: "phased"});
+  const icons = crossingIcons(THREE, s.approaches);
+  if (icons) group.add(icons.walk, icons.hand);
   group.position.y = base + 0.2;
   let lenses = null;
   const blades = [];
@@ -307,6 +311,7 @@ export function signalMeshes(THREE, s, ground, phone = false) {
     lenses.instanceColor.needsUpdate = true;
     if (col) {
       // Walk (white) while the street the crossing runs beside has green, the hand (orange) otherwise.
+      if (icons) icons.show(s.approaches.map(a => signalPhase(a.group, t, offset) === "green"));
       s.approaches.forEach((a, k) => {
         if (front[k] !== "1") color.setRGB(0, 0, 0);
         else if (signalPhase(a.group, t, offset) === "green") color.setHex(0xfff3d6).multiplyScalar(0.75);
@@ -318,6 +323,73 @@ export function signalMeshes(THREE, s, ground, phone = false) {
   }
   set(0);
   return {group: label(group, LIFE_ILLUSTRATIONS.signals), set, offset};
+}
+
+// The pedestrian display's face: a white walking figure or an orange raised hand, one quad per approach on
+// the front of the display (7.6 ft up, facing the approach's direction d), shown by the phase.
+let iconTex = null;
+function iconTextures(THREE) {
+  if (iconTex) return iconTex;
+  const draw = paint => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    paint(g);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  iconTex = {
+    walk: draw(g => {
+      g.strokeStyle = g.fillStyle = "#fff7dd";
+      g.lineCap = "round";
+      g.lineWidth = 6;
+      g.beginPath(); g.arc(34, 12, 6, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(32, 21); g.lineTo(29, 38); // body
+      g.moveTo(31, 24); g.lineTo(21, 32); g.moveTo(31, 24); g.lineTo(41, 31); // arms
+      g.moveTo(29, 38); g.lineTo(20, 56); g.moveTo(29, 38); g.lineTo(39, 56); // legs
+      g.stroke();
+    }),
+    hand: draw(g => {
+      g.fillStyle = "#ff5e17";
+      g.beginPath(); g.roundRect(18, 30, 28, 26, 6); g.fill(); // palm
+      for (const [x, top] of [[20, 14], [27, 9], [34, 9], [41, 13]]) { g.beginPath(); g.roundRect(x - 3, top, 6, 34 - top, 3); g.fill(); }
+      g.beginPath(); g.roundRect(8, 30, 14, 6, 3); g.fill(); // thumb
+    }),
+  };
+  return iconTex;
+}
+function crossingIcons(THREE, approaches) {
+  if (typeof document === "undefined" || !approaches.length) return null;
+  const tex = iconTextures(THREE), geo = new THREE.PlaneGeometry(0.95, 0.95);
+  const make = (map, name) => {
+    const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({map, transparent: true, toneMapped: false, depthWrite: false}), approaches.length);
+    m.name = name;
+    m.frustumCulled = false;
+    return m;
+  };
+  const walk = make(tex.walk, "crossing walk icons"), hand = make(tex.hand, "crossing hand icons");
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3();
+  const one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(0, 0, 0);
+  const place = (k, on) => {
+    const a = approaches[k];
+    q.setFromAxisAngle(up, Math.atan2(a.d[0], -a.d[1]));
+    p.set(a.post[0] + a.d[0] * 0.87, 7.6, -(a.post[1] + a.d[1] * 0.87));
+    return m.compose(p, q, on ? one : none);
+  };
+  const shown = [];
+  function show(green) {
+    if (green.join() === shown.join()) return;
+    green.forEach((g, k) => {
+      walk.setMatrixAt(k, place(k, g));
+      hand.setMatrixAt(k, place(k, !g));
+      shown[k] = g;
+    });
+    shown.length = green.length;
+    walk.instanceMatrix.needsUpdate = hand.instanceMatrix.needsUpdate = true;
+  }
+  show(approaches.map(() => false));
+  return {walk, hand, show};
 }
 
 let glowTex = null;

@@ -20,6 +20,7 @@ const STATUS = {STOPPED_AT: "Stopped at a stop", INCOMING_AT: "Arriving at a sto
 export function createRide(ctx) {
   const {camera, data} = ctx;
   const panel = $("ride"), title = $("ride-title"), meta = $("ride-meta"), stops = $("ride-stops"), viewButton = $("ride-view");
+  const brief = $("ride-brief"), more = $("ride-more");
   let ride = null, panelAt = 0, stopIndex = null, routeNames = null, lastEnd = "";
   const life = () => ctx.get("life");
   const live = () => ctx.W.live;
@@ -57,7 +58,11 @@ export function createRide(ctx) {
     document.body.dataset.riding = ride.kind;
     $("info").hidden = true;
     // On a narrow screen the board and the ride panel would share the bottom: the ride wins.
-    if (matchMedia("(max-width:790px)").matches && ctx.W.board) ctx.W.board.close();
+    if (matchMedia("(max-width:790px),(max-width:1000px) and (max-height:530px)").matches && ctx.W.board) {
+      ctx.W.board.close();
+      if (ctx.W.reports) ctx.W.reports.close();
+    }
+    expand(false);
     panel.hidden = false;
     panelAt = 0;
     render(pose);
@@ -105,6 +110,11 @@ export function createRide(ctx) {
       items.push(li);
     }
     stops.replaceChildren(...items);
+    // The phone's bar: the status, the report's time and the next stop on two short lines.
+    const line = document.createElement("span"), next = document.createElement("span");
+    line.textContent = ["Live MBTA", STATUS[row.status] || "", clock(row.updated) + " ET"].filter(Boolean).join(" · ");
+    next.textContent = ahead.length ? "Next in " + distanceText(ahead[0].ahead) + ": " + ahead[0].name : "No more mapped stops in Medford";
+    brief.replaceChildren(line, next);
     viewButton.textContent = r.view === "chase" ? "Seat view" : "Chase view";
     viewButton.setAttribute("aria-label", r.view === "chase" ? "Switch to the seat view at the front" : "Switch to the chase view behind");
   }
@@ -148,6 +158,25 @@ export function createRide(ctx) {
       <p class="small">Illustration: the ${rail ? "train body and its car count" : "bus body and its lane offset"}, and the easing between reports. Riding asks the MBTA nothing more; it follows the Live vehicles reports, every 10 seconds.</p>`;
   }
 
+  /** The card for a tapped illustrated bus or train: it is not a real vehicle, so it cannot be ridden. */
+  function illustratedCard(kind) {
+    const it = kind === "train" ? "train" : "bus", l = live();
+    const geometry = ctx.state.mode === "geometry";
+    const action = l && l.on ? `<p>Live MBTA vehicles is on: this one is left from before and will go. Tap a live ${it} to ride it.</p>`
+      : geometry ? "" : `<p class="act"><button type="button" class="pine" data-live-on>Show live MBTA vehicles</button></p>
+      <p class="small">Your browser then asks the MBTA where its buses and trains are, every 10 seconds. Tap one of those and press Ride along.</p>`;
+    return `<h2>Illustrated ${it}</h2>
+      <p>Drawn on a real MBTA route, but not a real vehicle: it cannot be ridden.</p>${action}`;
+  }
+
+  // On a phone the panel is a bar; a tap on it opens the stops, the view button and the note.
+  function expand(open) {
+    panel.classList.toggle("open", open);
+    more.setAttribute("aria-expanded", String(open));
+    more.setAttribute("aria-label", open ? "Hide ride details" : "Show ride details");
+  }
+  more.onclick = () => expand(!panel.classList.contains("open"));
+
   viewButton.onclick = () => {
     if (!ride) return;
     ride = toggleView(ride);
@@ -170,6 +199,7 @@ export function createRide(ctx) {
     start,
     end,
     card,
+    illustratedCard,
     available,
     get on() {
       return !!ride;

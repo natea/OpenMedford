@@ -218,8 +218,10 @@ export async function loadCars(THREE) {
   // Medford's daylight is brighter than the Central Square study's: at the study's reflection strength
   // a dark roof mirrors the probe's sky and reads as an open top.
   const dim = model => model.traverse(o => { if (o.material?.name === "paint") o.material.envMapIntensity = PAINT_REFLECTION; });
-  const carContact = new THREE.PlaneGeometry(3.4, 6.2).rotateX(-Math.PI / 2).translate(0, 0.016, 0);
-  const truckContact = new THREE.PlaneGeometry(3.6, 9).rotateX(-Math.PI / 2).translate(0, 0.016, 0);
+  // The contact shade lies on the road, just above it: the body stands LIFT_FT above the road, and a shade
+  // at the body's foot would sit across the bottom of the tyres and read as a car floating over its shadow.
+  const carContact = new THREE.PlaneGeometry(3.4, 6.2).rotateX(-Math.PI / 2).translate(0, (0.02 - LIFT_FT) / FT_PER_M, 0);
+  const truckContact = new THREE.PlaneGeometry(3.6, 9).rotateX(-Math.PI / 2).translate(0, (0.02 - LIFT_FT) / FT_PER_M, 0);
   const NAMES = [["electric sedan", "electric sedans"], ["utility", "utilities"], ["fastback", "fastbacks"]];
   const solid = (name, color, roughness) => {
     const m = new THREE.MeshStandardMaterial({color, roughness});

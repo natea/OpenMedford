@@ -8,6 +8,12 @@
 const {chromium} = require("playwright-core");
 const assert = require("node:assert/strict");
 const base = process.argv[2] && process.argv[2] !== "phone" ? process.argv[2] : "http://127.0.0.1:8000/medford/walk/";
+/** Click a control that sits in the menu's sheet on a phone, opening the sheet when it is closed. */
+async function press(page, selector) {
+  if (!(await page.locator(selector).isVisible())) await page.locator("#display > summary").click();
+  await page.locator(selector).click();
+}
+
 (async () => {
   const phone = process.argv.includes("phone");
   const exe = process.env.CHROME_EXE;
@@ -45,7 +51,7 @@ const base = process.argv[2] && process.argv[2] !== "phone" ? process.argv[2] : 
   assert.equal(sfx.length, 18, "each clip fetched once");
   // Wellington, from the Places menu.
   await page.locator("#views > summary").click();
-  await page.selectOption("#place", "wellington");
+  await page.locator('#placeList [data-key="wellington"]').click();
   await settle();
   // Walk for a while so trains and cars come by.
   let best = {voices: -1};
@@ -59,7 +65,7 @@ const base = process.argv[2] && process.argv[2] !== "phone" ? process.argv[2] : 
   assert.ok(best.voices > 0, "live voices at Wellington");
   // Off: silent within 0.5 s.
   const t0 = Date.now();
-  await page.locator("#sfx").click();
+  await press(page, "#sfx");
   await page.waitForTimeout(450);
   const off = await page.evaluate(() => {
     const W = window.medfordWalk, e = W.sound.engine, s = e.stats();
@@ -82,10 +88,10 @@ const base = process.argv[2] && process.argv[2] !== "phone" ? process.argv[2] : 
   assert.equal(out.reload.pressed, "false");
   assert.equal(out.reload.clips, 0);
   // Geometry: on again, then Geometry is silent.
-  await page.locator("#sfx").click();
+  await press(page, "#sfx");
   await page.waitForTimeout(1500);
   out.onAgain = (await stats()).voices;
-  await page.locator("#mode").click();
+  await press(page, "#mode");
   await page.waitForTimeout(1500);
   s = await stats();
   out.geometry = {voices: s.voices, hearing: s.hearing, trafficGain: s.trafficGain};

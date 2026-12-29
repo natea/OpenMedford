@@ -59,6 +59,12 @@ function predictions() {
   ]};
 }
 
+/** Click a control that sits in the menu's sheet on a phone, opening the sheet when it is closed. */
+async function press(page, selector) {
+  if (!(await page.locator(selector).isVisible())) await page.locator("#display > summary").click();
+  await page.locator(selector).click();
+}
+
 const sleep = (page, ms) => page.evaluate(ms => new Promise(r => setTimeout(r, ms)), ms);
 const rideState = page => page.evaluate(() => window.medfordWalk.ride.state);
 const notice = page => page.evaluate(() => document.getElementById("notice").textContent);
@@ -121,6 +127,34 @@ async function check(browser, phone) {
   assert.equal(await page.locator("#ride").isVisible(), false);
   assert.equal(await page.evaluate(() => window.medfordWalk.ride.on), false);
   assert.deepEqual(asked, [], "no MBTA request before Live vehicles is on");
+  // An illustrated bus cannot be ridden: its card says so and offers Live MBTA vehicles (when one comes by).
+  const illustrated = await page.evaluate(async () => {
+    const W = window.medfordWalk, T = W.ctx.THREE, find = () => {
+      let m = null;
+      W.scene.traverseVisible(o => o.name === "MBTA bus (illustration)" && (m = o));
+      return m;
+    };
+    for (let k = 0; k < 40 && !find(); k++) await new Promise(r => setTimeout(r, 500));
+    let m = find();
+    if (!m) return null;
+    const h = Math.atan2(m.position.x - W.ctx.state.x, -m.position.z - W.ctx.state.y) * 180 / Math.PI;
+    W.goTo(W.ctx.state.x, W.ctx.state.y, (h + 360) % 360);
+    await new Promise(r => setTimeout(r, 500));
+    if (!(m = find())) return null;
+    W.ctx.world.updateMatrixWorld();
+    const v = new T.Vector3(m.position.x, m.position.y + 5, m.position.z).project(W.camera);
+    W.pick((v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight);
+    return document.getElementById("info").innerText;
+  });
+  if (illustrated) {
+    assert.match(illustrated, /Illustrated bus[\s\S]*cannot be ridden[\s\S]*Show live MBTA vehicles/);
+    assert.equal(await page.locator("#info [data-ride]").count(), 0, "no Ride along on an illustrated bus");
+    assert.deepEqual(asked, [], "the card itself asks nothing");
+    await shot("illustrated-card");
+    out.illustrated = "card checked";
+  } else out.illustrated = "no illustrated bus came by";
+  await page.evaluate(() => window.medfordWalk.goTo(...location.hash.slice(1).split(",").map(Number)));
+  await page.evaluate(() => document.getElementById("info").hidden = true);
   await page.locator("#display > summary").click();
   await page.locator("#live").check();
   await page.locator("#display > summary").click();
@@ -196,6 +230,14 @@ async function check(browser, phone) {
     await page.mouse.wheel(0, 300);
     assert.ok(await page.evaluate(() => window.medfordWalk.ride.ride.zoom) > 1, "the wheel goes further");
   }
+  if (phone) {
+    // The bar shows the route, the live status and the next stop; a tap opens the view button and the note.
+    assert.equal(await page.locator("#ride-view").isVisible(), false);
+    assert.ok((await page.locator("#ride").boundingBox()).height < 90, "the ride bar is low");
+    assert.match(await page.locator("#ride-brief").innerText(), /Live MBTA · [\s\S]*(Next in|No more mapped stops)/);
+    await page.locator("#ride-more").tap();
+    assert.equal(await page.locator(".ride-note").isVisible(), true);
+  }
   if (phone) await page.locator("#ride-view").tap();
   else await page.locator("#ride-view").click();
   assert.equal((await rideState(page)).view, "seat");
@@ -241,6 +283,12 @@ async function check(browser, phone) {
   await page.waitForSelector(".board-ride", {timeout: 15000});
   assert.equal(await page.locator(".board-row").count(), 2);
   assert.equal(await page.locator(".board-ride").count(), 1, "only the trip with a drawn vehicle offers Ride");
+  const clear = await page.$eval(".board-list li.rideable", li => {
+    const row = li.querySelector(".board-row").getBoundingClientRect(), ride = li.querySelector(".board-ride").getBoundingClientRect();
+    const info = li.querySelector(".board-info").getBoundingClientRect(), time = li.querySelector(".board-time").getBoundingClientRect();
+    return row.right <= ride.left + 0.5 && info.right <= time.left + 0.5;
+  });
+  assert.ok(clear, "the Ride button sits beside the row's times, and the stop name wraps clear of them");
   await shot("board");
   if (phone) await page.locator(".board-ride").tap();
   else await page.locator(".board-ride").click();
@@ -294,12 +342,12 @@ async function check(browser, phone) {
   await page.evaluate(() => window.medfordWalk.live.set(true));
   await page.waitForFunction(() => window.medfordWalk.ride.available("y1901"), null, {timeout: 15000});
   await page.evaluate(() => window.medfordWalk.ride.start("y1901"));
-  await page.locator("#mode").click();
+  await press(page, "#mode");
   await page.waitForFunction(() => !window.medfordWalk.ride.on && window.medfordWalk.stats().mode === "geometry");
   assert.equal((await rideState(page)).ended, "geometry");
   assert.equal(await notice(page), "Ride ended: Geometry draws no vehicles.");
   assert.equal(await page.evaluate(() => window.medfordWalk.ride.start("y1901")), false, "no ride in Geometry");
-  await page.locator("#art").click();
+  await press(page, "#art");
   await page.waitForFunction(() => window.medfordWalk.stats().mode === "illustrated");
   await sleep(page, 500); // the address is written at most every 150 ms (app.mjs ctx.save)
 
