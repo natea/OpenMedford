@@ -153,7 +153,7 @@ export function createReports({position, heading, goTo, onOpen = () => {}, fetch
     if (open) {
       onOpen();
       collapse(false);
-      if (matchMedia("(max-width:790px)").matches) $("info").hidden = true;
+      if (matchMedia("(max-width:790px),(max-width:1000px) and (max-height:530px)").matches) $("info").hidden = true;
       $("display").open = false;
       locate();
       watch = setInterval(locate, 1000);

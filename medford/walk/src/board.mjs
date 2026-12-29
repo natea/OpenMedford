@@ -41,7 +41,7 @@ export function createBoard({catalog, position, goTo, budget = null, fetcher = (
     $("board-filters").append(b);
   }
 
-  const narrow = () => matchMedia("(max-width:790px)").matches;
+  const narrow = () => matchMedia("(max-width:790px),(max-width:1000px) and (max-height:530px)").matches;
 
   function render() {
     const now = Date.now();
