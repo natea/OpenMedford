@@ -1,7 +1,7 @@
 # city-atlas Specification
 
 ## Purpose
-Presents a city's parcels and structures as a flat-topped 3D atlas and a searchable parcel map that a visitor can open without an account, a key or a network connection.
+Presents a city's parcels and structures as a flat-topped 3D atlas with parcel search that a visitor can open without an account, a key or a network connection.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ The atlas for a city SHALL open from a local file or a static server with no ext
 - **THEN** parcels and structures are drawn
 
 ### Requirement: Search finds a lot
-The parcel map SHALL let a visitor find a lot by address or parcel identifier and SHALL keep the selection in the page address for sharing.
+The atlas SHALL let a visitor find a lot by address or parcel identifier (LOC_ID, map-parcel id or assessor PROP_ID) and SHALL keep the selection in the page address for sharing.
 
 #### Scenario: Search by address
 - **WHEN** a visitor types a Medford street address that exists in the inventory
