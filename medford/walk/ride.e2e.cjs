@@ -59,6 +59,12 @@ function predictions() {
   ]};
 }
 
+/** Click a control that sits in the menu's sheet on a phone, opening the sheet when it is closed. */
+async function press(page, selector) {
+  if (!(await page.locator(selector).isVisible())) await page.locator("#display > summary").click();
+  await page.locator(selector).click();
+}
+
 const sleep = (page, ms) => page.evaluate(ms => new Promise(r => setTimeout(r, ms)), ms);
 const rideState = page => page.evaluate(() => window.medfordWalk.ride.state);
 const notice = page => page.evaluate(() => document.getElementById("notice").textContent);
@@ -224,6 +230,14 @@ async function check(browser, phone) {
     await page.mouse.wheel(0, 300);
     assert.ok(await page.evaluate(() => window.medfordWalk.ride.ride.zoom) > 1, "the wheel goes further");
   }
+  if (phone) {
+    // The bar shows the route, the live status and the next stop; a tap opens the view button and the note.
+    assert.equal(await page.locator("#ride-view").isVisible(), false);
+    assert.ok((await page.locator("#ride").boundingBox()).height < 90, "the ride bar is low");
+    assert.match(await page.locator("#ride-brief").innerText(), /Live MBTA · [\s\S]*(Next in|No more mapped stops)/);
+    await page.locator("#ride-more").tap();
+    assert.equal(await page.locator(".ride-note").isVisible(), true);
+  }
   if (phone) await page.locator("#ride-view").tap();
   else await page.locator("#ride-view").click();
   assert.equal((await rideState(page)).view, "seat");
@@ -328,12 +342,12 @@ async function check(browser, phone) {
   await page.evaluate(() => window.medfordWalk.live.set(true));
   await page.waitForFunction(() => window.medfordWalk.ride.available("y1901"), null, {timeout: 15000});
   await page.evaluate(() => window.medfordWalk.ride.start("y1901"));
-  await page.locator("#mode").click();
+  await press(page, "#mode");
   await page.waitForFunction(() => !window.medfordWalk.ride.on && window.medfordWalk.stats().mode === "geometry");
   assert.equal((await rideState(page)).ended, "geometry");
   assert.equal(await notice(page), "Ride ended: Geometry draws no vehicles.");
   assert.equal(await page.evaluate(() => window.medfordWalk.ride.start("y1901")), false, "no ride in Geometry");
-  await page.locator("#art").click();
+  await press(page, "#art");
   await page.waitForFunction(() => window.medfordWalk.stats().mode === "illustrated");
   await sleep(page, 500); // the address is written at most every 150 ms (app.mjs ctx.save)
 

@@ -43,6 +43,12 @@ function predictions() {
   ]};
 }
 
+/** Click a control that sits in the menu's sheet on a phone, opening the sheet when it is closed. */
+async function press(page, selector) {
+  if (!(await page.locator(selector).isVisible())) await page.locator("#display > summary").click();
+  await page.locator(selector).click();
+}
+
 async function board(page, viewport, outside, shot) {
   assert.deepEqual(outside, [], "no request leaves the server before the board is opened");
   const asked = [];
@@ -62,6 +68,12 @@ async function board(page, viewport, outside, shot) {
   assert.match(rows[0], /E\s+Heath Street\s+Medford\/Tufts\s+3 min late\s+4 min/);
   assert.match(rows[1], /96\s+Harvard <b>\s+Main St @ High St\s+No schedule to compare\s+9 min/);
   assert.equal(await page.locator("#board-list b").count(), 0, "feed text is never read as markup");
+  // On a phone the source note is folded to one line until it is asked for.
+  const more = page.locator("#board .foot-more");
+  if (await more.isVisible()) {
+    assert.match(await page.locator("#board .board-foot").innerText(), /Live MBTA predictions: estimates/);
+    await more.click();
+  }
   assert.match(await page.locator("#board .board-foot").innerText(), /MBTA V3 API.*only while this board is open.*Checked \d+:\d\d[ap] ET/s);
   const here = await page.evaluate(() => window.medfordWalk.board.state.stops);
   assert.ok(asked.length >= 1 && asked.every(u => u.startsWith(MBTA + "/predictions?")));
@@ -339,7 +351,7 @@ async function live(page, viewport, outside, shot, phone) {
   // 5.1: Geometry turns it off and keeps it off; nothing is asked there.
   await page.locator("#live").check();
   await page.waitForFunction(() => window.medfordWalk.live.state.checked > 0, null, {timeout: 15000});
-  await page.locator("#mode").click();
+  await press(page, "#mode");
   await page.waitForFunction(() => window.medfordWalk.stats().mode === "geometry");
   assert.equal(await page.evaluate(() => window.medfordWalk.live.on), false);
   assert.equal(await page.locator("#live").isDisabled(), true, "disabled in Geometry mode");
@@ -348,7 +360,7 @@ async function live(page, viewport, outside, shot, phone) {
   const geo = asked.length;
   await sleep(page, 2500);
   assert.equal(asked.length, geo, "no request in Geometry mode");
-  await page.locator("#art").click();
+  await press(page, "#art");
   await page.waitForFunction(() => window.medfordWalk.stats().mode === "illustrated");
   assert.equal(await page.locator("#live").isChecked(), false, "back in Illustrated, it stays off");
   // 5.1: every minute of the session, board and vehicles together.
@@ -467,7 +479,7 @@ async function check(browser, phone) {
   await shot("geometry");
 
   // The toggle switches back and keeps the camera.
-  await page.locator("#art").click();
+  await press(page, "#art");
   await settle(page);
   assert.match(page.url(), /#-1398\.3,-325\.6,90$/);
   assert.doesNotMatch(page.url(), /mode=geometry/);
@@ -558,7 +570,7 @@ async function check(browser, phone) {
   assert.notEqual(page.url().split("#")[1], hash0, "the link follows the walker");
   // [gauntlet feel r4] Rooftops lifts the view over the walker and Walk still moves it; Bike rides faster
   // and lower; a jump elsewhere closes an open Turn card.
-  await page.locator("#roof").click();
+  await press(page, "#roof");
   const roof = await page.evaluate(async () => {
     const W = window.medfordWalk, m = W.ctx.get("movement"), cam = W.camera.position;
     const over = () => cam.y - W.ctx.data.terrain.surface(cam.x, -cam.z);
@@ -573,7 +585,7 @@ async function check(browser, phone) {
   assert.ok(roof.up > 120 && roof.pitch < -0.4, "Rooftops looks down from above the roofs");
   assert.ok(roof.moved > 5, "Walk moves the walker under the Rooftops view");
   assert.ok(page.url().includes("view=roof"), "the link keeps the Rooftops view");
-  await page.locator("#street").click();
+  await press(page, "#street");
   const ride = await page.evaluate(async () => {
     const W = window.medfordWalk, m = W.ctx.get("movement"), cam = W.camera.position;
     document.getElementById("bike").click();
