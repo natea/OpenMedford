@@ -12,7 +12,8 @@ import {boxOf, buildingMeshes, illustrationsIn} from "./src/meshes.mjs";
 import {STYLES} from "./src/style.mjs";
 import {bays, frontsTable, orientedBox, outlines, plan, streetIndex, frontWall, facing, levelZ, storeyH, COMMERCIAL,
   frontSegments, segBays, SEG_INSET, matchSigns, signRoom, streetWalls, TRADES, ABBREV, tradeOf, tradeSegment,
-  boardText} from "./src/fronts.mjs";
+  boardText, coveredBays, groundAlong, wallRows} from "./src/fronts.mjs";
+import {streetSection} from "./src/streets.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const json = p => JSON.parse(readFileSync(resolve(root, p), "utf8"));
@@ -149,6 +150,41 @@ test("a front door or shopfront goes on a wall that faces a mapped street", () =
   assert.ok(facing(index, p.walls[k]).d < 25);
   const {n, slot, inset} = bays(p.walls[k]);
   assert.ok(n >= 4 && Math.abs(n * slot + 2 * inset - p.walls[k].len) < 1e-9);
+});
+
+test("every street wall in the city meets the ground in front of it", {skip: !heights && "no City heights"}, () => {
+  const read = p => p.endsWith(".gz") ? gz(p) : json(p), raw = {};
+  for (const r of manifest.osm.layers) if (r.key !== "boundary") raw["osm:" + r.key] = read(r.path).features;
+  for (const r of manifest.city.layers) raw["city:" + r.key] = read(r.path).features;
+  const index = streetIndex(streetSection(raw, []).paths), z = ground.surface;
+  let shopfronts = 0, walls = 0;
+  for (const {file} of manifest.tiles)
+    for (const b of gz("data/medford/walk/" + file).b) {
+      const p = plan(b, boxOf(b, heights, z), fronts.get(b[0]), z, index);
+      if (!p || p.shed) continue;
+      p.front = frontWall(p, index);
+      const shops = COMMERCIAL.has(p.cls) || p.trade?.front ? streetWalls(p, index).filter(k => p.walls[k].len >= 8) : [];
+      p.walls.forEach((w, k) => {
+        if (!w.body || w.facet) return;
+        if (shops.includes(k)) {
+          for (const s of frontSegments(p, w, k)) {
+            if (s.shut) continue;
+            const up = groundAlong(z, w, s.u0, s.u1) - s.floor;
+            assert.ok(up <= 1 && up >= -6, `row ${b[0]}: a shopfront is ${up.toFixed(1)} ft under the ground`);
+            shopfronts++;
+          }
+          return;
+        }
+        const {n, slot, inset} = bays(w), {foot, rows} = wallRows(p, w), street = facing(index, w);
+        for (const r of rows)
+          coveredBays(p, w, r.z).forEach((covered, i) => assert.ok(covered || i >= n ||
+            groundAlong(z, w, inset + slot * i, inset + slot * (i + 1)) - r.z <= 3.5, `row ${b[0]}: a window is under the ground`));
+        if (p.look.kind !== "wood" && (k === p.front || (street && street.d < 60)))
+          assert.ok(foot - groundAlong(z, w) <= 6, `row ${b[0]}: tall blank wall under the first windows`);
+        walls++;
+      });
+    }
+  assert.ok(shopfronts > 1000 && walls > 10000, `${shopfronts} shopfronts, ${walls} walls`);
 });
 
 test("a short wall gets no window sliver: whole bays with an end margin, or none", () => {
