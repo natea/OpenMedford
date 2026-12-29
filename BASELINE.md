@@ -129,6 +129,5 @@ To reproduce the snapshot, put the source archives named in [cities/medford.py](
 
 ```sh
 python3 -m massgis.build --city medford
-python3 medford/map/build.py
 python3 medford/check_pages.py --docs
 ```

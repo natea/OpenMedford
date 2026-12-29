@@ -280,7 +280,7 @@ async function start() {
   modules.light = createLight(ctx);
   modules.ui.wire();
   modules.sound.wire();
-  // "Open in the Walk" from the parcel map or the atlas: stand on the nearest street, facing the spot, as
+  // "Open in the Walk" from the atlas: stand on the nearest street, facing the spot, as
   // an address search does. The streets come with the layers, so a link that arrives first waits for them.
   let layersIn = false, target = readTarget(location.hash);
   const faceTarget = () => {

@@ -24,6 +24,7 @@ export const LIFE_ILLUSTRATIONS = {
   transit: "buses and trains on MBTA shapes, signed with the route of the shape (not live positions, not the timetable)",
   fittings: "hydrants, litter bins and bus stop benches",
   track: "rail track along the MBTA line shapes (approximate)",
+  carts: "trash, recycling and compost carts at the kerb on a listed street's collection day (the day and the lid colour are the City's; the carts and their places are illustration)",
   kerbside: "kerbside bins, benches, bike racks, newspaper boxes, parking meters and sign posts on shop, office and civic frontage",
 };
 
@@ -826,10 +827,12 @@ const KERBSIDE = ["bin", "meter", "rack", "newsbox", "bench", "meter", "sign", "
  * Kerbside furniture along shop frontage, one piece every 26 ft or so in the strip behind the kerb:
  * bins, benches, bike racks, newspaper boxes, parking meters and sign posts (illustration). `taken`
  * is a Set of slot keys already filled, so neighbouring tiles never place the same slot twice.
+ * `step`, `kinds` and `tag` let another row share the planner: the carts put out on a collection day
+ * (step 44, kinds ["carts"], tag "c") stand in the same strip, their own slots apart from the furniture's.
  */
-export function kerbsidePlan(g, sides, {avoid = [], drives = null, walks = null, clear: walkClear = () => true, taken = new Set(), added = []} = {}) {
+export function kerbsidePlan(g, sides, {avoid = [], drives = null, walks = null, clear: walkClear = () => true, taken = new Set(), added = [],
+  step: STEP = 26, kinds = KERBSIDE, tag = ""} = {}) {
   const items = [], clear = clearance(avoid), p = {x: 0, y: 0, dx: 1, dy: 0};
-  const STEP = 26;
   for (const {e, side, spans} of sides) {
     const nodeClear = n => {
       const node = g.nodes[n];
@@ -840,17 +843,17 @@ export function kerbsidePlan(g, sides, {avoid = [], drives = null, walks = null,
     const lo = nodeClear(e.a), hi = e.len - nodeClear(e.b);
     for (const [a, b] of spans)
       for (let k = Math.ceil(Math.max(a, lo) / STEP); k * STEP <= Math.min(b, hi); k++) {
-        const slot = e.id + ":" + side + ":" + k;
+        const slot = tag + e.id + ":" + side + ":" + k;
         if (taken.has(slot)) continue;
         taken.add(slot);
         added.push(slot);
-        const kind = KERBSIDE[Math.floor(hash(e.id, k, side, 31) * KERBSIDE.length)];
+        const kind = kinds[Math.floor(hash(e.id, k, side, 31) * kinds.length)];
         // Every slot a little off the grid, so a block does not read as a fence.
         along(e, k * STEP + (hash(e.id, k, 33) - 0.5) * 8, p);
         const nx = p.dy * side, ny = -p.dx * side;
         // The mapped width and the City kerb differ by a few feet: take the first spot behind the
         // drawn carriageway that is on the City sidewalk.
-        const lead = kind === "meter" || kind === "sign" ? 1.4 : 2.3;
+        const lead = kind === "meter" || kind === "sign" || kind === "carts" ? 1.4 : 2.3;
         const kerb = kerbOffset(walks, e, p.x, p.y, nx, ny);
         let x = 0, y = 0, found = false;
         for (const extra of [0, 1.5, 3, 4.5, 6.5, 9, 12]) {

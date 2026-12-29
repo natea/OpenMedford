@@ -683,7 +683,19 @@ export function fittingMeshes(THREE, items, ground, phone = false, what = LIFE_I
 }
 
 // Kerbside pieces furniture.js does not draw: parking meters, newspaper boxes and sign posts.
-const OWN = new Set(["meter", "newsbox", "sign"]);
+const OWN = new Set(["meter", "newsbox", "sign", "carts"]);
+// Collection day carts (illustration). Sizes in feet from the hauler's cart table (width, height, depth):
+// the 64 gallon trash cart and the 96 gallon recycling cart the City's booklet names. The booklet gives the
+// trash cart as green and the recycling lid as blue or green; the recycling cart's body colour is assumed.
+const CART = {trash: [2.0, 3.5, 2.65], recycling: [2.5, 3.6, 2.95]};
+const CART_GREEN = 0x1f6b3a, LID = {trash: 0x1a5a31, blue: 0x1f5fa8, green: 0x3f9a4f};
+function cart(THREE, parts, [X, z, Z], [u, v], ry, [w, h, d], lid) {
+  parts.push(block(THREE, [X, z + 0.3 + h / 2, Z], [d * 0.86, h, w * 0.9], CART_GREEN, ry));
+  parts.push(block(THREE, [X + u * 0.06, z + 0.4 + h, Z - v * 0.06], [d, 0.2, w], lid, ry));
+  // Wheels and handle on the house side: the booklet asks for handles facing the house. (u, v) points to the street.
+  parts.push(block(THREE, [X - u * d * 0.4, z + 0.33, Z + v * d * 0.4], [0.66, 0.66, w + 0.12], 0x1c1d1f, ry));
+  parts.push(block(THREE, [X - u * (d / 2 + 0.08), z + 0.3 + h, Z + v * (d / 2 + 0.08)], [0.12, 0.1, w * 0.72], 0x1c1d1f, ry));
+}
 const BOXES = [0xb3262a, 0x1f5fa8, 0x2f7d4a, 0xe0b52b, 0xe8e6df, 0x3b3f44];
 
 /** One vertex-coloured mesh for the meters, newspaper boxes and sign posts of a tile. */
@@ -705,6 +717,27 @@ function kerbsideMesh(THREE, items, ground) {
       parts.push(block(THREE, [X, z + 2.0, Z], [1.35, 2.6, 1.6], hex, ry));
       parts.push(block(THREE, [X + (it.u ?? 1) * 0.69, z + 2.55, Z - (it.v ?? 0) * 0.69], [0.03, 0.85, 1.2], 0xcfd8dc, ry));
       parts.push(block(THREE, [X, z + 3.33, Z], [1.45, 0.08, 1.7], 0x2c2f31, ry));
+    } else if (it.kind === "carts") {
+      // Along the kerb, 4.5 ft apart: the booklet asks for 3 ft clear on both sides of each cart.
+      const out = it.detail || {trash: true}, ax = -(it.v ?? 0), ay = it.u ?? 1, row = [];
+      if (out.trash) row.push(["trash", LID.trash]);
+      if (out.recycling) row.push(["recycling", LID[out.lid] || LID.blue]);
+      row.forEach(([kind, lid], k) => {
+        const o = (k - (row.length - 1) / 2) * 4.6;
+        cart(THREE, parts, [X + ax * o, z, Z - ay * o], [it.u ?? 1, it.v ?? 0], ry, CART[kind], lid);
+      });
+      // The 12 gallon compost bin of a household that opted in. Which households did is not recorded: about one
+      // in four here. Its colour is not recorded either; the hauler's site shows green buckets.
+      if (out.compost && it.seed % 4 === 1) {
+        const o = -(row.length - 1) / 2 * 4.6 - 3.6;
+        parts.push(block(THREE, [X + ax * o, z + 0.3 + 1.0, Z - ay * o], [1.2, 2.0, 1.2], 0x2f7d3a, ry));
+        parts.push(block(THREE, [X + ax * o, z + 0.3 + 2.06, Z - ay * o], [1.3, 0.14, 1.3], 0x1f5a2a, ry));
+      }
+      // Yard and leaves go out in paper bags, at least 3 ft from the carts.
+      if (out.yard) for (const k of [0, 1]) {
+        const o = (row.length - 1) / 2 * 4.6 + 4.4 + k * 1.5;
+        parts.push(block(THREE, [X + ax * o, z + 1.25, Z - ay * o], [1.25, 2.5, 1.3], k ? 0x9c7c50 : 0xa8875a, ry));
+      }
     } else if (it.kind === "sign") {
       parts.push(rod(THREE, [X, z, Z], [X, z + 8.6, Z], 0.07, 0.07, 0x5b6a60, 6));
       // A parking regulation plate facing along the street (illustration: no regulation is recorded).
@@ -719,7 +752,7 @@ function kerbsideMesh(THREE, items, ground) {
   }
   const mesh = new THREE.Mesh(mergeGeometries(THREE, parts), vertexLambert(THREE));
   mesh.userData.ranges = ranges;
-  mesh.name = "kerbside meters, newspaper boxes and sign posts";
+  mesh.name = items.every(it => it.kind === "carts") ? "collection day carts" : "kerbside meters, newspaper boxes and sign posts";
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }

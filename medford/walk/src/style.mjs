@@ -129,6 +129,7 @@ const ILLUSTRATED = {
     "bus stop poles at MBTA stop points", "buses and trains on MBTA shapes, signed with the route of the shape (not live positions, not the timetable)",
     "hydrants, litter bins and bus stop benches",
     "kerbside bins, benches, bike racks, newspaper boxes, parking meters and sign posts on shop, office and civic frontage",
+    "trash, recycling and compost carts at the kerb on a listed street's collection day (the day and the lid colour are the City's; the carts and their places are illustration)",
     "rail track along the MBTA line shapes (approximate)",
     // --- end street life ---
     // light builder: the distance beyond the walk range (distance.mjs)

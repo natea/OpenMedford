@@ -1,10 +1,10 @@
 # Evidence and photos
 
-Found a detail someone else could check? [Open an issue](https://github.com/burhanazeem/open-cambridge/issues/new?template=evidence.md) with the place, date, observation and a link. A page number, map feature or detail in a photo helps someone find it again. You can stop there.
+Found a detail someone else could check? [Open an issue](https://github.com/natea/OpenMedford/issues/new?template=evidence.md) with the place, date, observation and a link. A page number, map feature or detail in a photo helps someone find it again. You can stop there.
 
 ## Follow a finding
 
-[Open findings](https://github.com/burhanazeem/open-cambridge/issues?q=is%3Aissue+is%3Aopen+label%3Aevidence) are leads. Anyone can check one and reply with what they found. Link the issue in the pull request that adds the record, then link the merged file from the issue and any map change. Keep that trail if a new source changes the interpretation.
+[Open findings](https://github.com/natea/OpenMedford/issues?q=is%3Aissue+is%3Aopen+label%3Aevidence) are leads. Anyone can check one and reply with what they found. Link the issue in the pull request that adds the record, then link the merged file from the issue and any map change. Keep that trail if a new source changes the interpretation.
 
 [Browse records](./) · [Existing data sources](../data/source-dates.csv) · [Building observations](../verify/README.md)
 

@@ -263,8 +263,6 @@ const tags = (flags, warn = []) =>
     ? flags.split("|").map((f) => `<span class="tag${warn.some((w) => f.includes(w)) ? " warn" : ""}">${esc(f.replaceAll("_", " "))}</span>`).join("")
     : "none";
 
-// A link to the same selection in the town's flat parcel map (map/ beside this page), and a copy button.
-const mapHash = ([kind, i]) => (kind === "p" ? "#lot=" + encodeURIComponent(P[i][0]) : "#struct=" + encodeURIComponent(B[i][1]));
 // Where the town has a Walk beside this page (M.walk), a link that stands on the street nearest the
 // selection, facing it: #to=x,y in local feet, the mean of the outline's first ring.
 const walkHash = ([kind, i]) => {
@@ -275,7 +273,7 @@ const walkHash = ([kind, i]) => {
   return "#to=" + (sx / n / 10).toFixed(1) + "," + (sy / n / 10).toFixed(1);
 };
 const share = (sel) =>
-  `<p class="share"><button type="button" id="copy">Copy link</button> <a href="map/${mapHash(sel)}">Open in the parcel map</a>` +
+  `<p class="share"><button type="button" id="copy">Copy link</button>` +
   (M.walk ? ` <a href="${esc(M.walk)}${walkHash(sel)}">Open in the Walk</a>` : "") +
   `</p><p class="note" id="copied" role="status"></p>`;
 function copyLink() {
@@ -291,26 +289,58 @@ function copyLink() {
   };
 }
 
+// The parcel's assessor records (fields in M.assessor_fields order): one record in full, several as a table.
+const recorded = (v) => (v === "" || v == null ? "Blank" : v === "0" ? "0 as recorded" : esc(v));
+const sqft = (v) => (v === "" || v == null || v === "0" ? recorded(v) : fmt(Number(v)) + " ft²");
+function assessorBlock(p) {
+  const rs = p[12] || [];
+  if (!rs.length) return `<h3>Assessor record, FY${esc(M.fiscal_year)}</h3><p class="note">No assessor record is joined to this parcel.</p>`;
+  if (rs.length === 1) {
+    const [prop, addr, code, desc, style, stories, year, units, bld, res, rooms, lot, lotu, zoning, fy] = rs[0];
+    return (
+      `<h3>Assessor record, FY${esc(fy || M.fiscal_year)}</h3>` +
+      row("PROP_ID", esc(prop)) +
+      row("Address", esc(addr || "Blank")) +
+      row("Use", esc(code) + (desc ? " · " + esc(desc) : "")) +
+      row("Style", recorded(style)) +
+      row("Stories", recorded(stories)) +
+      row("Year built", recorded(year)) +
+      row("Units", recorded(units)) +
+      row("Building area", sqft(bld)) +
+      row("Living area", sqft(res)) +
+      row("Rooms", recorded(rooms)) +
+      row("Lot size", lot ? esc(lot) + (lotu ? " " + esc(lotu) : "") : "Blank") +
+      row("Zoning code", recorded(zoning))
+    );
+  }
+  const head = "<tr><th>PROP_ID</th><th>Address</th><th>Use</th><th>Units</th><th>Year built</th></tr>";
+  const body = rs
+    .map((r) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[3] || r[2])}</td><td>${esc(r[7])}</td><td>${esc(r[6])}</td></tr>`)
+    .join("");
+  return (
+    `<h3>${fmt(rs.length)} assessor records, FY${esc(rs[0][14] || M.fiscal_year)}</h3>` +
+    `<p class="note">This parcel carries several assessor records, often condominium units.</p>` +
+    `<details${rs.length <= 8 ? " open" : ""}><summary>Show the records</summary><table>${head}${body}</table></details>`
+  );
+}
+
 function showParcel(i) {
   const p = P[i];
   const onLot = B.map((b, j) => [b, j]).filter(([b]) => b[6].some(([pi]) => pi === i));
   $("details").innerHTML =
     `<section><small>Tax parcel · MassGIS Level 3 · FY${esc(M.fiscal_year)}</small><h2>${esc(p[1] || "No site address")}</h2>` +
     row("LOC_ID", esc(p[0])) +
+    (p[11] ? row("Map-parcel id", esc(p[11])) : "") +
     row("Polygon type", esc(p[6])) +
     row("Measured area", fmt(p[2]) + " ft²") +
     row("Recorded lot size", p[3] == null ? "Not recorded" : fmt(p[3]) + " ft²*") +
     row("Use", esc(p[5] || "Unknown")) +
-    (p[11] ? row("Style", esc(p[11])) : "") +
-    (p[12] && p[12] !== "0" ? row("Year built (assessor)", esc(p[12])) : "") +
-    (p[13] ? row("Assessor zoning code", esc(p[13])) : "") +
     row("Assessor records", fmt(p[7])) +
     row("Structures touching", fmt(onLot.length)) +
     `<p>Flags: ${tags(p[4], ["area_diff", "repaired", "duplicate", "no_"])}</p>` +
+    assessorBlock(p) +
     share(["p", i]) +
-    `<p class="note">*The recorded lot size is the assessor's LOT_SIZE read as acres and shown in square feet. The package does not define its unit code. The measured area comes from the mapped polygon.${
-      p[7] > 1 ? " This parcel has several assessor records, so record fields are left blank here." : ""
-    }</p></section>`;
+    `<p class="note">*The recorded lot size is the assessor's LOT_SIZE read as acres and shown in square feet. The package does not define its unit code. The measured area comes from the mapped polygon.</p></section>`;
 }
 
 function showBuilding(i) {
@@ -357,34 +387,72 @@ function select(sel, fly = false) {
 }
 
 // ---------- search ----------
+// Street suffixes as the assessor writes them (ST, AV, TR, PY, WY). Keys and queries pass through the
+// same map, so a visitor may type either form.
+const SUFFIX = {
+  STREET: "ST", AVENUE: "AV", AVE: "AV", ROAD: "RD", DRIVE: "DR", PLACE: "PL", COURT: "CT", TERRACE: "TR",
+  TER: "TR", PARKWAY: "PY", PKWY: "PY", LANE: "LN", CIRCLE: "CR", CIR: "CR", WAY: "WY", PARK: "PK",
+  EXTENSION: "EXT", SQUARE: "SQ", BOULEVARD: "BLVD",
+};
+const normAddress = (t) =>
+  String(t || "").toUpperCase().replace(/[.,#]/g, " ").replace(/\s+/g, " ").trim()
+    .split(" ").map((w) => SUFFIX[w] || w).join(" ");
+// "M-09-13", "m 9 13" and "M-09_13" all become "M-9-13".
+const normId = (t) =>
+  String(t || "").toUpperCase().trim().split(/[\s_\-./]+/).filter(Boolean)
+    .map((x) => (/^\d+$/.test(x) ? String(Number(x)) : x.replace(/^0+(\d)/, "$1"))).join("-");
+
+// [kind, key, label, detail, selection]; kind "a" is an address, "i" an identifier.
 let entries = [];
-function index() {
+function searchList(P, B, extra) {
+  const out = [];
   P.forEach((p, i) => {
-    if (p[1]) entries.push([p[1].toUpperCase(), p[1], "Parcel " + p[0], ["p", i]]);
-    entries.push([p[0].toUpperCase(), p[0], p[1] || "Parcel", ["p", i]]);
+    const sel = ["p", i];
+    if (p[1]) out.push(["a", normAddress(p[1]), p[1], "Parcel " + p[0], sel]);
+    out.push(["i", normId(p[0]), "LOC_ID " + p[0], p[1] || "Parcel", sel]);
+    if (p[11]) out.push(["i", normId(p[11]), "Map-parcel " + p[11], p[1] || "LOC_ID " + p[0], sel]);
+    for (const r of p[12] || [])
+      if (r[0] && normId(r[0]) !== normId(p[11])) out.push(["i", normId(r[0]), "Assessor PROP_ID " + r[0], r[1] || p[1] || "Parcel", sel]);
   });
-  for (const [addr, i] of extra) entries.push([addr.toUpperCase(), addr, "Parcel " + P[i][0], ["p", i]]);
-  B.forEach((b, i) => entries.push([b[1].toUpperCase(), "STRUCT_ID " + b[1], "Structure, row " + b[0], ["b", i]]));
+  for (const [addr, i] of extra) out.push(["a", normAddress(addr), addr, "Parcel " + P[i][0], ["p", i]]);
+  B.forEach((b, i) => out.push(["i", normId(b[1]), "STRUCT_ID " + b[1], "Structure, row " + b[0], ["b", i]]));
+  return out;
+}
+function index() {
+  entries = searchList(P, B, extra);
+}
+/** Ranked matches: exact first, then starts-with, then contains, shorter keys first. */
+function findMatches(list, query, limit = 12) {
+  const qa = normAddress(query), qi = normId(query);
+  if (qa.length < 2 && qi.length < 2) return [];
+  const hits = [];
+  for (const e of list) {
+    const q = e[0] === "a" ? qa : qi;
+    if (!q) continue;
+    const rank = e[1] === q ? 0 : e[1].startsWith(q) ? 1 : e[1].includes(q) ? 2 : -1;
+    if (rank >= 0) hits.push([rank, e]);
+  }
+  hits.sort((a, b) => a[0] - b[0] || a[1][1].length - b[1][1].length || (a[1][1] < b[1][1] ? -1 : 1));
+  const seen = new Set(), out = [];
+  for (const [, e] of hits) {
+    const id = e[4].join(":") + "|" + e[2];
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(e);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 function search() {
-  const q = $("q").value.trim().toUpperCase().replace(/\s+/g, " ");
   const list = $("list");
   list.innerHTML = "";
-  if (q.length < 2) return;
-  const hits = [];
-  for (const e of entries) {
-    if (e[0].startsWith(q)) hits.push([0, e]);
-    else if (e[0].includes(q)) hits.push([1, e]);
-    if (hits.length > 400) break;
-  }
-  hits.sort((a, b) => a[0] - b[0] || a[1][0].length - b[1][0].length);
-  for (const [, e] of hits.slice(0, 12)) {
+  for (const e of findMatches(entries, $("q").value)) {
     const btn = document.createElement("button");
-    btn.innerHTML = esc(e[1]) + "<small>" + esc(e[2]) + "</small>";
+    btn.innerHTML = esc(e[2]) + "<small>" + esc(e[3]) + "</small>";
     btn.onclick = () => {
       list.innerHTML = "";
-      $("q").value = e[1];
-      select(e[3], true);
+      $("q").value = e[2];
+      select(e[4], true);
     };
     list.append(btn);
   }
@@ -490,6 +558,12 @@ function fromHash() {
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("lot")) {
     const i = P.findIndex((p) => p[0] === h.get("lot"));
+    if (i >= 0) return select(["p", i], true);
+  }
+  // #par= is the old parcel map's map-parcel link (medford/map/ now forwards here).
+  if (h.get("par")) {
+    const want = normId(h.get("par"));
+    const i = P.findIndex((p) => p[11] && normId(p[11]) === want);
     if (i >= 0) return select(["p", i], true);
   }
   if (h.get("struct")) {
