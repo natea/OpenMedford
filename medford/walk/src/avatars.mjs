@@ -4,16 +4,17 @@
 // (viewer/retarget.mjs). medford/walk/avatars/README.md has the sources, the cast and the build.
 // Illustration only: stock figures, not people seen in Medford, and no count of anyone.
 //
-// They cost more than the built-in figures of viewer/street-people.mjs: about 6 MB to fetch for the whole
-// cast, three textures and about 8,700 triangles a person, and an animation mixer each. So nothing here is
-// fetched until the walker chooses them, they arrive one at a time, and the built-in figures stay the
-// default and stand in for anyone whose avatar has not arrived.
+// They cost more than the built-in figures of viewer/street-people.mjs: about a quarter of a megabyte to
+// fetch, three textures and about 8,700 triangles a person, and an animation mixer each. So nothing here is
+// fetched until the walker chooses them, and then only the avatars someone on the street is cast as: the
+// cast is far larger than a street, and an avatar nobody is drawn as any more is given up once more than
+// KEEP are held. The built-in figures stay the default.
 //
-// loadAvatars(THREE, opts) -> cast, at once; the files follow in the background.
+// loadAvatars(THREE, opts) -> cast, at once; the list and the moves follow, then each avatar as it is wanted.
+//   cast.want(kind, id, apart)  the cast id for a new person, fetched if it is not held (null: nobody suits)
 //   cast.create(kind, id, who)  a person with the interface of createNPC (object, place, update, dispose), or
-//                           null while no avatar that suits is loaded. kind: "walk" | "run" | "stand";
-//                           who: a cast id for that avatar, else the id picks one.
-//   cast.state()            {loaded, total, failed, ready}
+//                           null while that avatar has not arrived. kind: "walk" | "run" | "stand"
+//   cast.state()            {loaded, total, failed, pending, ready}
 //   cast.dispose()          free the shared meshes and textures (the people must be disposed first)
 // A person also has cruise(random) for a pace in ft/s that suits its clips, and moments: begin(name, seconds)
 // starts one of MOMENTS (a look around, a call, a shoelace, a dance) and returns how long it lasts.
@@ -25,8 +26,10 @@ import {fit, hipsTrack, retarget, sameFit, strideSpeed} from "../../../viewer/re
 export const FT_PER_M = 3937 / 1200;
 /** Where the cast and its files are, from the page. */
 export const AVATARS = "avatars/";
-/** Nobody is drawn as an avatar that someone within this many feet already is (they keep a stand-in instead). */
+/** Nobody is drawn as an avatar that someone within this many feet already is. */
 export const APART = 150;
+/** Avatars held at once before those nobody is drawn as are given up, and how many are fetched at a time. */
+export const KEEP = 48, AT_ONCE = 3;
 /**
  * Things a walker stops to do. `clip` is the library clip, `seconds` how long a looping one lasts
  * [least, most]; one without `seconds` plays through once. `share` weighs the choice (0: only on request).
@@ -103,6 +106,7 @@ class AvatarPerson {
     this.THREE = THREE;
     this.cast = cast;
     this.model = model;
+    model.users++;
     this.kind = kind;
     this.id = id;
     this.random = random;
@@ -262,6 +266,8 @@ class AvatarPerson {
   }
 
   dispose() {
+    if (!this.gone) this.cast.release(this.model);
+    this.gone = true;
     this.object.removeFromParent();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.body);
@@ -276,16 +282,19 @@ function scratch(T) {
 }
 
 /**
- * Start loading the cast. opts.base: where the files are; opts.onChange(state): called as each avatar
- * arrives or fails; opts.order(list): the order to fetch them in (shuffled if absent).
+ * Start the cast. opts.base: where the files are; opts.onChange(state): called as an avatar arrives or
+ * fails; opts.all: fetch the whole cast now, in the list's order (the demo page), not only who is wanted;
+ * opts.keep: how many avatars to hold (KEEP).
  */
 export function loadAvatars(THREE, opts = {}) {
-  const base = opts.base ?? AVATARS;
+  const base = opts.base ?? AVATARS, keep = opts.all ? Infinity : opts.keep ?? KEEP;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const sanitize = THREE.PropertyBinding.sanitizeNodeName;
-  const models = [], groups = [], status = {loaded: 0, total: 0, failed: 0, ready: false, error: null};
-  let library = null, disposed = false, entries = [];
+  const models = [], groups = [], status = {loaded: 0, total: 0, failed: 0, pending: 0, ready: false, error: null};
+  let library = null, disposed = false, entries = [], first = null, clock = 0;
   const lost = new Set(); // ids that failed to load: no one is cast as them
+  const asked = new Map(), queue = []; // id -> promise of its model; entries waiting for a turn
+  let busy = 0;
   const changed = () => opts.onChange && opts.onChange(cast.state());
 
   // Lit like the built-in figures (Lambert); the hair and lash cards are cut out, not blended.
@@ -323,12 +332,74 @@ export function loadAvatars(THREE, opts = {}) {
 
   async function loadModel(entry) {
     const gltf = await loader.loadAsync(base + entry.id + ".glb");
-    if (disposed) return;
+    if (disposed) return null;
     const scene = finish(gltf.scene), skeleton = skeletonOf(scene), fitting = fit(library.skeleton, skeleton);
     // Avatars that stand alike at rest share one set of fitted rotations; only the hips' travel is their own.
     let group = groups.find(g => sameFit(g.fitting, fitting));
     if (!group) groups.push(group = {fitting, skeleton, moves: new Map()});
-    models.push({entry, scene, skeleton, fitting, group, clips: new Map()});
+    const model = {entry, scene, skeleton, fitting, group, clips: new Map(), users: 0, used: ++clock};
+    models.push(model);
+    first = first || fitting;
+    return model;
+  }
+
+  function free(model) {
+    model.scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.geometry.dispose();
+      if (o.material.map) o.material.map.dispose();
+      o.material.dispose();
+    });
+  }
+  // More than `keep` held: the ones nobody is drawn as go, longest unused first.
+  function trim() {
+    while (models.length > keep) {
+      const idle = models.filter(m => !m.users).sort((a, b) => a.used - b.used)[0];
+      if (!idle) return;
+      models.splice(models.indexOf(idle), 1);
+      asked.delete(idle.entry.id);
+      free(idle);
+    }
+    status.loaded = models.length;
+  }
+
+  // Fetch one avatar, AT_ONCE at a time. The promise gives its model, or null if it failed.
+  function ask(entry) {
+    let p = asked.get(entry.id);
+    if (p) return p;
+    p = new Promise(done => queue.push({entry, done}));
+    asked.set(entry.id, p);
+    status.pending++;
+    pump();
+    return p;
+  }
+  function pump() {
+    while (busy < AT_ONCE && queue.length && !disposed) {
+      const {entry, done} = queue.shift();
+      busy++;
+      loadModel(entry).catch(e => {
+        status.failed++;
+        lost.add(entry.id);
+        console.warn("Medford Walk: the avatar " + entry.id + " did not load; it is left out.", e);
+        return null;
+      }).then(model => {
+        busy--;
+        status.pending--;
+        status.loaded = models.length;
+        done(model);
+        if (disposed) return;
+        trim();
+        changed();
+        pump();
+      });
+    }
+  }
+  const held = id => models.find(m => m.entry.id === id);
+  // One of `list` ([weight, entry]) by weight.
+  function draw(list, random) {
+    let t = random() * list.reduce((n, l) => n + l[0], 0);
+    for (const l of list) if ((t -= l[0]) <= 0) return l[1];
+    return list[list.length - 1][1];
   }
 
   const cast = {
@@ -339,7 +410,7 @@ export function loadAvatars(THREE, opts = {}) {
       if (!m) {
         const clip = library.clips.get(name);
         if (!clip) throw new Error("The moves have no clip named " + name);
-        library.speeds.set(name, m = {name, duration: clip.duration, speed: strideSpeed(library.skeleton, models[0].fitting, clip)});
+        library.speeds.set(name, m = {name, duration: clip.duration, speed: strideSpeed(library.skeleton, first, clip)});
       }
       return m;
     },
@@ -361,44 +432,59 @@ export function loadAvatars(THREE, opts = {}) {
       model.clips.set(name, clip);
       return clip;
     },
-    create(kind, id = 0, who = null, apart = null) {
+    /**
+     * Who a new person is: a cast id, which is fetched if it is not held. apart(id) says how far the
+     * nearest person already drawn as that avatar is (Infinity: nobody is). Someone nobody is drawn as is
+     * chosen, by the cast's shares (people in a uniform are fewer): about half the time one that is held,
+     * so the street fills quickly, otherwise a new face, so the whole cast comes round. Only when everyone
+     * who suits is on the street already is one repeated, and then never within APART feet of its double.
+     */
+    want(kind, id = 0, apart = null) {
       if (!status.ready || disposed || !["walk", "run", "stand"].includes(kind)) return null;
-      if (who) {
-        const model = models.find(m => m.entry.id === who);
-        return model ? new AvatarPerson(THREE, cast, model, kind, id) : null;
-      }
       // Children are drawn walking or standing; a jogger is someone dressed for it.
-      const grown = entries.filter(e => e.age !== "child" && !lost.has(e.id));
-      const pool = kind === "run" ? (grown.some(e => e.runs) ? grown.filter(e => e.runs) : grown.filter(e => e.age === "adult")) : entries.filter(e => !lost.has(e.id));
+      const fit = entries.filter(e => !lost.has(e.id));
+      const grown = fit.filter(e => e.age !== "child");
+      const pool = kind === "run" ? (grown.some(e => e.runs) ? grown.filter(e => e.runs) : grown.filter(e => e.age === "adult")) : fit;
       if (!pool.length) return null;
-      const random = rng("avatar/" + kind + "/" + id);
-      let entry = pool[Math.floor(random() * pool.length)];
-      // apart(id): how far the nearest person already drawn as that avatar is (Infinity: nobody is). The
-      // one whose double is furthest away is cast, so the same face is not seen twice in one view; among
-      // those nobody is drawn as, the id picks. While the files are still arriving each avatar is cast
-      // once, and after that never within APART feet of its double (null: the caller keeps a stand-in).
-      if (apart) {
-        const here = pool.filter(e => models.some(m => m.entry === e)).map(e => [apart(e.id) + random() * 1e-3, e]);
-        if (!here.length) return null;
-        const best = here.reduce((a, b) => (b[0] > a[0] ? b : a));
-        const free = here.filter(h => h[0] === Infinity);
-        entry = free.length ? free[Math.floor(random() * free.length)][1] : best[1];
-        const arriving = status.loaded + status.failed < status.total;
-        if (!free.length && (arriving || best[0] < APART)) return null;
+      const random = rng("avatar/" + kind + "/" + id + "/" + clock);
+      const far = pool.map(e => [apart ? apart(e.id) : Infinity, e]);
+      const unused = far.filter(f => f[0] === Infinity).map(f => [f[1].share ?? 1, f[1]]);
+      let entry;
+      if (unused.length) {
+        const here = unused.filter(u => held(u[1].id)), fresh = unused.filter(u => !held(u[1].id) && !asked.has(u[1].id));
+        entry = draw(here.length && (!fresh.length || random() < 0.5) ? here : fresh.length ? fresh : unused, random);
+      } else {
+        const best = far.reduce((a, b) => (b[0] > a[0] ? b : a));
+        if (best[0] < APART) return null;
+        entry = best[1];
       }
-      const model = models.find(m => m.entry === entry);
-      return model ? new AvatarPerson(THREE, cast, model, kind, id) : null;
+      ask(entry);
+      return entry.id;
+    },
+    /** The person `who` (a cast id) once that avatar is held; null until then (it is fetched meanwhile). */
+    create(kind, id = 0, who = null) {
+      if (!status.ready || disposed || !["walk", "run", "stand"].includes(kind)) return null;
+      const entry = entries.find(e => e.id === who);
+      if (!entry || lost.has(entry.id)) return null;
+      const model = held(entry.id);
+      if (!model) {
+        ask(entry);
+        return null;
+      }
+      return new AvatarPerson(THREE, cast, model, kind, id);
+    },
+    /** Whether `who` can still arrive (false: it failed, so someone else must be chosen). */
+    coming: who => !disposed && !lost.has(who) && entries.some(e => e.id === who),
+    release(model) {
+      model.users--;
+      model.used = ++clock;
+      if (!disposed) trim();
     },
     models,
     dispose() {
       disposed = true;
       status.ready = false;
-      for (const m of models) m.scene.traverse(o => {
-        if (!o.isMesh) return;
-        o.geometry.dispose();
-        if (o.material.map) o.material.map.dispose();
-        o.material.dispose();
-      });
+      for (const m of models) free(m);
       models.length = 0;
     },
   };
@@ -407,27 +493,16 @@ export function loadAvatars(THREE, opts = {}) {
     const res = await fetch(base + "cast.json");
     if (!res.ok) throw new Error("avatars/cast.json: " + res.status);
     const list = await res.json();
+    library = await loadLibrary(list.moves.file);
+    if (disposed) return;
     status.total = list.people.length;
     entries = list.people;
-    library = await loadLibrary(list.moves.file);
-    const order = opts.order ? opts.order(list.people) : list.people.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
-    for (const entry of order) {
-      if (disposed) return;
-      try {
-        await loadModel(entry);
-        status.loaded = models.length;
-      } catch (e) {
-        status.failed++;
-        lost.add(entry.id);
-        console.warn("Medford Walk: the avatar " + entry.id + " did not load; it is left out.", e);
-      }
-      status.ready = !disposed && models.length > 0;
-      changed();
-    }
-    if (!models.length) throw new Error("no avatar loaded");
+    status.ready = true;
+    changed();
+    if (opts.all) await Promise.all(entries.map(ask));
   })().catch(e => {
     status.error = e.message || String(e);
-    status.ready = models.length > 0 && !disposed;
+    status.ready = false;
     changed();
     throw e;
   });

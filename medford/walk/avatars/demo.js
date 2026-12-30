@@ -39,7 +39,7 @@ flat(260, 26, 0xc9c5ba);
 const people = [];
 let mode = "street", solo = null, soloKind = "walk", soloIndex = 0, list = null;
 const params = new URLSearchParams(location.search);
-const cast = loadAvatars(THREE, {base: "./", anisotropy: 4, order: l => l, onChange: st => {
+const cast = loadAvatars(THREE, {base: "./", anisotropy: 4, all: true, onChange: st => {
   if (st.loaded === st.total - st.failed || st.loaded === 1 || st.loaded % 6 === 0) set(mode);
 }});
 fetch("cast.json").then(r => r.json()).then(j => {
@@ -60,7 +60,8 @@ function clear() {
   $("labels").textContent = "";
 }
 function add(kind, id, who) {
-  const npc = cast.create(kind, id, who);
+  // With no one named, someone of the cast by its shares (and dressed for it, for a run).
+  const npc = cast.create(kind, id, who ?? cast.want(kind, id));
   if (!npc) return null;
   npc.object.traverse(o => (o.castShadow = true));
   scene.add(npc.object);
@@ -91,7 +92,10 @@ function set(next) {
   } else if (mode === "lineup") {
     ids().forEach((who, i, all) => {
       const a = add("stand", i, who);
-      a.x = (i - (all.length - 1) / 2) * 3.4;
+      // Rows of 21, each a step behind and above the one in front.
+      a.x = ((i % 21) - 10) * 3.4;
+      a.y = Math.floor(i / 21) * 9;
+      a.lift = Math.floor(i / 21) * 2.2;
       a.heading = Math.PI;
       const tag = document.createElement("div");
       tag.className = "tag";
@@ -99,8 +103,8 @@ function set(next) {
       $("labels").append(tag);
       a.tag = tag;
     });
-    camera.position.set(0, 6, 42);
-    controls.target.set(0, 3.2, 0);
+    camera.position.set(0, 16, 46);
+    controls.target.set(0, 7, -18);
   } else {
     const all = ids(), who = params.get("who") || all[soloIndex % all.length];
     solo = add(soloKind, 1, who);
@@ -162,8 +166,8 @@ function frame() {
     }
   } else if (mode === "lineup") {
     for (const a of people) {
-      a.npc.place(a.x, 0, a.heading, 0).update(dt, {speed: 0, look});
-      v.set(a.x, 6.6, 0).project(camera);
+      a.npc.place(a.x, a.y, a.heading, a.lift).update(dt, {speed: 0, look});
+      v.set(a.x, 6.6 + a.lift, -a.y).project(camera);
       a.tag.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
     }
   } else if (solo) {

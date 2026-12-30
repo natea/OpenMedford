@@ -2056,6 +2056,9 @@ test("avatars: every cast member's file is the one the build recorded, with its 
     assert.ok(Object.keys(sources.avatars[who.id].inputs).every(k => k.startsWith(castDoc.avatars.root + "/" + who.from + "/")), who.id + " inputs are its own");
   }
   for (const age of ["adult", "child"]) assert.ok(castDoc.people.some(p => p.age === age), "the cast has a " + age);
+  for (const who of castDoc.people) assert.ok(who.share === undefined || (who.share > 0 && who.share <= 1), who.id + " share");
+  assert.ok(!castDoc.people.some(p => /^military_/.test(p.id)), "nobody carrying a rifle is in the cast");
+  assert.ok(castDoc.people.filter(p => p.runs).length >= 3, "there are people dressed to run");
   const licence = readFileSync(resolve(root, "medford/walk/avatars/LICENSE-ROCKETBOX.md"), "utf8");
   assert.match(licence, /MIT License/);
   assert.match(licence, /Copyright \(c\) 2020 Microsoft/);
@@ -2072,6 +2075,11 @@ test("avatars: Simple is the default, and the menu, the notes and the credits sa
   assert.ok(html.indexOf('id="peopleDetail"') > html.indexOf('<details id="display"'), "inside the Display menu");
   const app = readFileSync(resolve(root, "medford/walk/src/app.mjs"), "utf8");
   assert.match(app, /medfordWalk\.people/);
+  // The two kinds are never drawn together: no built-in figure stands in for an avatar.
+  const life = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
+  assert.match(life, /a\.hidden = avatarsOn\(\) && !made/);
+  assert.match(life, /a\.actor\.visible = !a\.hidden/);
+  assert.match(life, /!avatarsOn\(\) \? "wheelchair"/);
   const ui = readFileSync(resolve(root, "medford/walk/src/ui.mjs"), "utf8");
   assert.match(ui, /Microsoft Rocketbox, MIT/);
   assert.match(ui, /Quaternius.*CC0/);

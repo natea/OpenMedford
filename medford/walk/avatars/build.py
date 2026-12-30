@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,10 +79,11 @@ def wanted(cast, tree):
             if not path.startswith(base) or item["type"] != "blob":
                 continue
             rest = path[len(base):]
-            if rest == f"Export/{name}.fbx" or (rest.startswith("Textures/") and rest.lower().endswith("_color.tga")):
+            # A colour texture is "..._color.tga", or with a variant after it ("..._color_acu.tga").
+            if rest == f"Export/{name}.fbx" or (rest.startswith("Textures/") and re.search(r"_color(_[a-z0-9]+)?\.tga$", rest.lower())):
                 files[path] = item["size"]
-        if not any(p.endswith(".fbx") for p in files) or len(files) < 3:
-            sys.exit(f"{person['from']}: expected an FBX and at least body and head textures, found {sorted(files)}")
+        if not any(p.endswith(".fbx") for p in files) or len(files) < 2:
+            sys.exit(f"{person['from']}: expected an FBX and at least one colour texture, found {sorted(files)}")
         out[person["id"]] = files
     return out
 

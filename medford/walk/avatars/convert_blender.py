@@ -6,6 +6,7 @@ Keeps the whole rig (body, fingers and face bones) and the one mesh with its mat
 and lash cards, and a helmet or glasses where the avatar has them). Only the colour textures are used, scaled down. Nothing is posed, simplified or
 repainted here; build.py compresses the result.
 """
+import difflib
 import os
 import re
 import sys
@@ -51,11 +52,18 @@ def main(fbx, textures, out):
         low = old.name.lower()
         name = files.get(low + "_color.tga") or files.get(low + "_opacity_color.tga")
         if not name:
+            # A variant ("sm024_body_color_acu.tga"), one texture for the whole figure ("f204_color.tga"), or a
+            # material named a little differently from its texture ("f110_A_head", "m172_equpiment"): the
+            # colour texture whose name is closest.
+            keys = {re.sub(r"_color.*$", "", f): f for f in sorted(files, reverse=True) if "_color" in f and f.endswith(".tga")}
+            close = difflib.get_close_matches(low, list(keys), 1, 0.75)
+            name = files[keys[close[0]]] if close else files[next(iter(keys.values()))] if len(keys) == 1 else None
+        if not name:
             raise SystemExit(f"no colour texture for {old.name} in {textures}")
-        kind = "opacity" if "_opacity_" in name.lower() else "body" if low.endswith("_body") else "head"
+        kind = "opacity" if "_opacity_" in name.lower() else "body" if low.endswith("_body") or "_" not in low else "head"
         image = bpy.data.images.load(os.path.join(textures, name))
         image.scale(SIZES[kind], SIZES[kind])
-        label = old.name.split("_", 1)[1].lower()
+        label = low.split("_", 1)[1] if "_" in low else "body"
         image.name = label
         mat = bpy.data.materials.new(label)
         mat.use_nodes = True

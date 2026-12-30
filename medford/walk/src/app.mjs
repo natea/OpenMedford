@@ -359,11 +359,11 @@ async function start() {
   // browser only. The avatars are fetched only once chosen, and the note says how far that has got.
   const peopleSelect = $("#peopleDetail"), peopleNote = $("#people-note");
   const showPeople = st => {
-    const waiting = st.mode === "avatars" && st.loaded + st.failed < st.total, none = st.mode === "avatars" && !!st.error && !st.loaded;
-    peopleNote.hidden = !(st.mode === "avatars" && (waiting || none || st.failed || !st.total));
+    const none = st.mode === "avatars" && !!st.error, waiting = st.mode === "avatars" && !none && (!st.total || st.waiting > 0);
+    peopleNote.hidden = !(none || waiting);
     peopleNote.textContent = none ? "The avatars did not load. The simple figures are drawn instead."
-      : waiting || !st.total ? `Fetching the avatars: ${st.loaded} of ${st.total || "the cast"}. Simple figures stand in until they arrive.`
-        : `${st.failed} of ${st.total} avatars did not load and are left out.`;
+      : !st.total ? "Fetching the avatars. The simple figures are drawn until they are ready."
+        : `Fetching avatars: ${st.waiting} ${st.waiting === 1 ? "person" : "people"} still to appear.`;
   };
   let peoplePref = "simple";
   try {

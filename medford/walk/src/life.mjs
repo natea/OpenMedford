@@ -215,23 +215,38 @@ export function createLife(ctx) {
   }
 
   // People: the built-in figures of viewer/street-people.mjs ("simple": light, the default) or the Rocketbox
-  // avatars of avatars.mjs ("avatars": textured, fully rigged, about 6 MB to fetch and far more memory).
-  // Nothing of the avatars is fetched until the page asks for them; they arrive one at a time and anyone
-  // whose avatar is not there yet is a built-in figure. Cyclists and wheelchair users are always built-in.
+  // avatars of avatars.mjs ("avatars": textured, fully rigged, far more memory). Nothing of the avatars is
+  // fetched until the page asks for them, and then only those someone on the street is cast as.
+  // The two are never drawn together: with the avatars on, someone whose avatar has not arrived is not
+  // drawn until it has (a.hidden), and wheelchair users, who have no avatar, are not on the street.
+  // Cyclists are riders of the traffic, built-in in both.
   let cast = null, peopleDetail = "simple";
   const avatarsOn = () => peopleDetail === "avatars" && !!cast && cast.state().ready;
-  // How far from (x, y) the nearest person drawn as the avatar `who` is: the cast is dealt so that nobody's
-  // double walks near them (avatars.mjs create).
+  // How far from (x, y) the nearest person who is, or is about to be, the avatar `who` stands: the cast is
+  // dealt so that nobody's double walks near them (avatars.mjs want).
   const doubles = (x, y, except) => who => {
     let d = Infinity;
-    for (const o of people) if (o !== except && o.at && o.npc.model && o.npc.model.entry.id === who) d = Math.min(d, Math.hypot(o.at.x - x, o.at.y - y));
+    for (const o of people) if (o !== except && o.at && o.who === who) d = Math.min(d, Math.hypot(o.at.x - x, o.at.y - y));
     return d;
   };
-  function person(kind, id, x, y) {
-    return (avatarsOn() && kind !== "wheelchair" && cast.create(kind, id, null, x === undefined ? null : doubles(x, y))) || createNPC(kind, id);
+  const choose = (a, x, y) => cast.want(a.kind, a.pid, doubles(x, y, a)) ?? cast.want(a.kind, a.pid, null);
+  // Give a person their figure for the setting, where they stand (x, y).
+  function figure(a, x, y) {
+    if (a.npc) a.npc.dispose();
+    const made = avatarsOn() && (a.who = choose(a, x, y)) && cast.create(a.kind, a.pid, a.who);
+    a.npc = made || createNPC(a.kind, a.pid);
+    a.hidden = avatarsOn() && !made;
+    if (!avatarsOn()) a.who = null;
+    a.v = a.npc.cruise ? a.npc.cruise() : npcSpeed(a.npc);
+    a.pace = a.v;
+    a.busy = 0;
+    a.face = null;
+    showPerson(a);
+    if (a.at) a.npc.place(a.at.x, a.at.y, a.shown ?? a.at.heading, ground(a.at.x, a.at.y) + WALK_Z).update(0, {speed: 0});
   }
   function showPerson(a) {
     a.actor = a.npc.object;
+    a.actor.visible = !a.hidden;
     a.actor.traverse(o => {
       o.castShadow = !ctx.phone();
       o.userData.illustration = LIFE_ILLUSTRATIONS.people;
@@ -241,30 +256,25 @@ export function createLife(ctx) {
   }
   // Everyone on the street changes to the chosen kind where they stand.
   function recast() {
-    for (const a of people) {
-      if (a.kind === "wheelchair" || !!a.npc.moments === avatarsOn()) continue;
-      // Someone whose own avatar has not arrived keeps the built-in figure they have.
-      const made = avatarsOn() ? cast.create(a.kind, a.pid, null, a.at ? doubles(a.at.x, a.at.y, a) : null) : createNPC(a.kind, a.pid);
-      if (!made) continue;
-      a.npc.dispose();
-      a.npc = made;
-      a.v = a.npc.cruise ? a.npc.cruise() : npcSpeed(a.npc);
-      a.pace = a.v;
-      a.busy = 0;
-      a.face = null;
-      showPerson(a);
-      if (a.at) a.npc.place(a.at.x, a.at.y, a.shown ?? a.at.heading, ground(a.at.x, a.at.y) + WALK_Z).update(0, {speed: 0});
+    for (let i = people.length - 1; i >= 0; i--) {
+      const a = people[i];
+      if (avatarsOn() && a.kind === "wheelchair") drop(people, i);
+      else if (avatarsOn() ? !a.npc.moments && !a.hidden : a.npc.moments || a.hidden) figure(a, a.at ? a.at.x : 0, a.at ? a.at.y : 0);
     }
   }
-  // Two people drawn as the same avatar who have walked to within sight of each other: the one the walker
-  // cannot see (behind them, or far off) becomes someone else. If both are in view they stay as they are,
-  // since changing a face in plain sight is worse than a double.
-  let recastIn = 0;
+  // Several times a second: someone waiting for their avatar gets it once it has arrived. And once a
+  // second, two people drawn as the same avatar who have walked to within sight of each other: the one the
+  // walker cannot see (behind them, or far off) becomes someone else. If both are in view they stay as they
+  // are, since changing a face in plain sight is worse than a double.
+  let recastIn = 0, partIn = 0;
   const lookWay = new THREE.Vector3();
   function partDoubles(dt) {
     recastIn -= dt;
+    partIn -= dt;
     if (recastIn > 0 || !avatarsOn()) return;
-    recastIn = 1;
+    recastIn = 0.2;
+    const part = partIn <= 0;
+    if (part) partIn = 1;
     const cam = ctx.camera.position, cx = cam.x, cy = -cam.z;
     ctx.camera.getWorldDirection(lookWay);
     const unseen = a => {
@@ -272,17 +282,18 @@ export function createLife(ctx) {
       return d > 260 || (d > 12 && (dx * lookWay.x - dy * lookWay.z) / d < 0.2);
     };
     for (const a of people) {
-      if (!a.at || a.kind === "wheelchair" || a.busy > 0 || !unseen(a)) continue;
-      const mine = a.npc.model && a.npc.model.entry.id;
-      // A stand-in (no avatar yet) tries again for one; an avatar with a double within 110 ft changes.
-      if (mine && doubles(a.at.x, a.at.y, a)(mine) > 110) continue;
-      const made = cast.create(a.kind, a.pid, null, doubles(a.at.x, a.at.y, a));
-      if (!made || (mine && made.model.entry.id === mine)) {
-        if (made) made.dispose();
-        continue;
-      }
+      if (!a.at) continue;
+      const mine = a.npc.model ? a.npc.model.entry.id : null;
+      if (mine && part && a.who === mine && !(a.busy > 0) && unseen(a) && doubles(a.at.x, a.at.y, a)(mine) < 110) a.who = choose(a, a.at.x, a.at.y) ?? mine;
+      if (a.who === mine && mine) continue;
+      // The avatar chosen did not load, or none was: choose again.
+      if (!a.who || !cast.coming(a.who)) a.who = choose(a, a.at.x, a.at.y) ?? mine;
+      if (!a.who || a.who === mine || (!a.hidden && !unseen(a))) continue;
+      const made = cast.create(a.kind, a.pid, a.who);
+      if (!made) continue;
       a.npc.dispose();
       a.npc = made;
+      a.hidden = false;
       a.v = made.cruise();
       a.pace = a.v;
       showPerson(a);
@@ -290,8 +301,9 @@ export function createLife(ctx) {
     }
   }
   function peopleState() {
-    const st = cast ? cast.state() : {loaded: 0, total: 0, failed: 0, ready: false, error: null};
-    return {mode: peopleDetail, drawing: avatarsOn() ? "avatars" : "simple", loaded: st.loaded, total: st.total, failed: st.failed, error: st.error};
+    const st = cast ? cast.state() : {loaded: 0, total: 0, failed: 0, pending: 0, ready: false, error: null};
+    return {mode: peopleDetail, drawing: avatarsOn() ? "avatars" : "simple", loaded: st.loaded, total: st.total, failed: st.failed, error: st.error,
+      waiting: avatarsOn() ? people.filter(a => a.hidden).length : 0};
   }
   function setPeopleDetail(mode) {
     if (!["simple", "avatars"].includes(mode) || mode === peopleDetail) return peopleState();
@@ -300,15 +312,17 @@ export function createLife(ctx) {
       const mine = cast = loadAvatars(THREE, {onChange: () => {
         if (cast !== mine) return;
         recast();
+        partDoubles(1);
         ctx.emit("people", peopleState());
       }});
     }
-    recast();
     if (mode === "simple" && cast) {
       // Back to the light figures: the avatars' meshes and textures are given up, not kept for later.
-      cast.dispose();
+      const old = cast;
       cast = null;
-    }
+      recast();
+      old.dispose();
+    } else recast();
     return peopleState();
   }
 
@@ -1202,7 +1216,7 @@ export function createLife(ctx) {
     const e = at.e;
     // About one in ten is out for a jog and one in fifty uses a wheelchair; ages are drawn in
     // viewer/street-people.mjs, and each keeps a pace that suits them (slower for older people).
-    const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 ? "wheelchair" : "walk";
+    const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 && !avatarsOn() ? "wheelchair" : "walk";
     const a = {e, dir, side, s: dir > 0 ? at.s : e.len - at.s, v: kind === "run" ? 9 : 4, phase: Math.random(), blend: null, trim: true, kind};
     // Each person keeps a line of their own across the sidewalk, so a block does not walk in single file.
     a.j = (Math.random() - 0.5) * 2.6;
@@ -1216,11 +1230,9 @@ export function createLife(ctx) {
     const movement = ctx.get("movement");
     if (movement && movement.inside && movement.inside(p.x, p.y)) return;
     a.pid = Math.floor(Math.random() * 1e6);
-    a.npc = person(a.kind, a.pid, p.x, p.y);
-    a.v = a.npc.cruise ? a.npc.cruise() : npcSpeed(a.npc);
+    figure(a, p.x, p.y);
     // An avatar stops now and then for one of avatars.mjs MOMENTS; the first is this many seconds off.
     a.pause = 8 + Math.random() * 40;
-    showPerson(a);
     people.push(a);
   }
 
@@ -1302,7 +1314,7 @@ export function createLife(ctx) {
     return Math.abs(dx * hx + dy * hy) < 20 + len / 2 && Math.abs(dx * hy - dy * hx) < 4.25 + 3.4;
   }
 
-  const BUS_LEN = 40, busesAt = [];
+  const BUS_LEN = 40, BUS_HALF_W = 4.25, busesAt = [];
   function driveCars(dt) {
     const cam = ctx.camera.position, x = cam.x, y = -cam.z;
     // Where each car is drawn: on its lane, plus what is left of the swing through the last junction.
@@ -1391,7 +1403,7 @@ export function createLife(ctx) {
         }
         // Someone crossing in front: stop short of them.
         for (const b of people) {
-          if (!b.inRoad || !b.at) continue;
+          if (!b.inRoad || !b.at || b.hidden) continue;
           const bx = b.at.x - pos[i].x, by = b.at.y - pos[i].y;
           if (Math.abs(bx) > 90 || Math.abs(by) > 90) continue;
           const bf = bx * Math.sin(pos[i].heading) + by * Math.cos(pos[i].heading);
@@ -1627,7 +1639,7 @@ export function createLife(ctx) {
       const wall = Math.sign(a.off) || 1;
       const aside = need => { if (Math.abs(need) > Math.abs(want)) want = need; };
       for (const b of people) {
-        if (b === a || !b.at) continue;
+        if (b === a || !b.at || b.hidden) continue;
         const dx = b.at.x - p.x, dy = b.at.y - p.y;
         if (Math.abs(dx) > PASS.ahead || Math.abs(dy) > PASS.ahead) continue;
         const fwd = dx * hx + dy * hy, lat = dx * hy - dy * hx; // b to a's right: lat > 0
@@ -1797,12 +1809,38 @@ export function createLife(ctx) {
   // `offset` feet to the right of its own heading, so a corner is a curve and the lane shift does not
   // jump at the vertex. `o` keeps
   // the rear axle and wheel phase between frames. Returns [x, y, heading] of the body's centre.
+  // Whether a bus body centred at (x, y) heading h has a side over a sidewalk: side 1 its right, -1 its left.
+  function busOnWalk(x, y, h, side) {
+    if (!plan || !plan.walks) return false;
+    const hx = Math.sin(h), hy = Math.cos(h), w = side * (BUS_HALF_W + 0.6);
+    for (const f of [BUS_LEN / 2 - 1, 0, 1 - BUS_LEN / 2]) if (plan.walks.hit(x + hx * f + hy * w, y + hy * f - hx * w, 0)) return true;
+    return false;
+  }
   function poseBus(o, mesh, line, s, offset, lift) {
     const a = trailAxle(line, s + BUS_FRONT_AXLE, o.rear, BUS_FRONT_AXLE - BUS_REAR_AXLE);
-    const moved = o.rear ? Math.hypot(a.rear.x - o.rear.x, a.rear.y - o.rear.y) : 0;
+    const first = !o.rear, moved = o.rear ? Math.hypot(a.rear.x - o.rear.x, a.rear.y - o.rear.y) : 0;
     o.rear = a.rear;
     const hx = Math.sin(a.heading), hy = Math.cos(a.heading);
-    const x = a.rear.x - hx * BUS_REAR_AXLE + hy * offset, y = a.rear.y - hy * BUS_REAR_AXLE - hx * offset;
+    const at = off => [a.rear.x - hx * BUS_REAR_AXLE + hy * off, a.rear.y - hy * BUS_REAR_AXLE - hx * off];
+    // The route is the MBTA's line, not this street's: where the lane offset would put the body's right
+    // side over a sidewalk the bus keeps left of it, as far as the other curb allows. Eased over the
+    // distance driven, so it steers there and does not jump.
+    // Looked for here and a bus length ahead, so it has moved over by the time it gets there.
+    const q = along(line, Math.min(line.len, s + BUS_FRONT_AXLE + BUS_LEN * 0.6), o.tmpAhead || (o.tmpAhead = {})), qh = Math.atan2(q.dx, q.dy);
+    const ahead = off => [q.x - q.dx * BUS_LEN / 2 + q.dy * off, q.y - q.dy * BUS_LEN / 2 - q.dx * off];
+    const need = (centre, h) => {
+      let right = -1;
+      for (let k = 0; k < 16; k++) {
+        const c = centre(offset - k);
+        if (busOnWalk(c[0], c[1], h, 1)) continue;
+        if (!busOnWalk(c[0], c[1], h, -1)) return k;
+        if (right < 0) right = k;
+      }
+      return Math.max(0, right);
+    };
+    const keep = Math.max(need(at, a.heading), need(ahead, qh));
+    o.keep = first ? keep : (o.keep || 0) + Math.max(-moved * 0.1, Math.min(moved * 0.45, keep - (o.keep || 0)));
+    const [x, y] = at(offset - o.keep);
     mesh.position.set(x, ground(x, y) + lift, -y);
     mesh.rotation.y = -a.heading + Math.PI;
     // The wheels roll with the distance driven, at most a wheel turn a frame so a jump along the
@@ -2098,7 +2136,7 @@ export function createLife(ctx) {
     }
     // [integration r2] Soft contact under each person's feet, on the sidewalk they walk on.
     for (const a of people) {
-      if (!a.at || n >= 160) continue;
+      if (!a.at || a.hidden || n >= 160) continue;
       q.setFromAxisAngle(up, -(a.shown || 0));
       b.setMatrixAt(n++, m.compose(p.set(a.at.x, ground(a.at.x, a.at.y) + WALK_Z + 0.02, -a.at.y), q, sc.set(2.1, 1, 2.1)));
     }
@@ -2291,7 +2329,7 @@ export function createLife(ctx) {
         const m = consistMiddle(t.line, t.s, t.track || 0);
         if (close(m.x, m.y)) out.trains.push({id: sid(t), ...m, speed: Math.max(0, t.v), underground: false});
       }
-      for (const a of people) if (a.at && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v});
+      for (const a of people) if (a.at && !a.hidden && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v});
     }
     if (liveOn && liveGroup.visible)
       for (const o of liveNow.values()) {
@@ -2451,7 +2489,7 @@ export function createLife(ctx) {
     stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, laneSeen, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
-      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0,
         sweeper: cars.some(c => c.sweeper && c.model), garbage: cars.some(c => c.garbage && c.model),
         trucks: fleet.trucks && {moving: cars.reduce((n, c) => n + (c.model && c.kind === "truck" ? 1 : 0), 0), parked: parkedMeshes ? parkedMeshes.filter(s => s.fine && s.truck).reduce((a, s) => a + s.meshes[0].count, 0) : 0}} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
@@ -2463,7 +2501,7 @@ export function createLife(ctx) {
         h: +(c.shown ?? 0).toFixed(3), fx: +c.at.x.toFixed(1), fy: +c.at.y.toFixed(1)})),
       parked: parkedDrawn.filter(q => Math.hypot(q.x - x, q.y - y) < r),
       buses: [...buses, ...(liveOn ? [...liveNow.values()].filter(o => o.kind === "bus") : [])].filter(b => b.at && Math.hypot(b.at[0] - x, b.at[1] - y) < r)
-        .map(b => ({x: Math.round(b.at[0]), y: Math.round(b.at[1]), heading: +b.at[2].toFixed(3), live: !!b.row})),
+        .map(b => ({x: Math.round(b.at[0]), y: Math.round(b.at[1]), heading: +b.at[2].toFixed(3), live: !!b.row, keep: +(b.keep || 0).toFixed(1), onWalk: busOnWalk(b.at[0], b.at[1], b.at[2], 1), unkept: busOnWalk(b.at[0] + Math.cos(b.at[2]) * (b.keep || 0), b.at[1] - Math.sin(b.at[2]) * (b.keep || 0), b.at[2], 1)})),
       people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
       walkers: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).map(a => ({x: +a.at.x.toFixed(1), y: +a.at.y.toFixed(1), road: !!a.inRoad, wait: !!a.waiting, blend: !!a.blend, pull: a.pull || 0, off: +a.off.toFixed(1), e: a.e.id, dodge: +(a.dodge || 0).toFixed(2), giving: !!a.giving, busy: a.busy > 0, dir: a.dir, pid: a.pid, v: +a.v.toFixed(1)})),
       stalls: plan.parked.filter(p => p.stall && Math.hypot(p.x - x, p.y - y) < r).map(p => [Math.round(p.x), Math.round(p.y)]),
