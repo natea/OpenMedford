@@ -512,7 +512,8 @@ export function loadAvatars(THREE, opts = {}) {
   };
 
   cast.done = (async () => {
-    const res = await fetch(base + "cast.json");
+    // Who may be cast where is read from this file, so a copy the browser kept from before is checked first.
+    const res = await fetch(base + "cast.json", {cache: "no-cache"});
     if (!res.ok) throw new Error("avatars/cast.json: " + res.status);
     const list = await res.json();
     library = await loadLibrary(list.moves.file);

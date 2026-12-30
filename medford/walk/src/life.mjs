@@ -1277,6 +1277,11 @@ export function createLife(ctx) {
     }
     if (!at) return;
     const e = at.e;
+    // A sidewalk holds only so many: about one person to 60 ft of it, and two on a short block. Where
+    // few streets are near (a cul-de-sac by a pond) the rest stay away rather than crowd the one there is.
+    let here = 0;
+    for (const o of people) if (o.e === e && o.side * o.dir === side * dir) here++;
+    if (here >= Math.max(2, Math.floor(e.len / 60))) return;
     // About one in ten is out for a jog and one in fifty uses a wheelchair; ages are drawn in
     // viewer/street-people.mjs, and each keeps a pace that suits them (slower for older people).
     const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 && !avatarsOn() ? "wheelchair" : "walk";
@@ -2414,7 +2419,7 @@ export function createLife(ctx) {
         const m = consistMiddle(t.line, t.s, t.track || 0);
         if (close(m.x, m.y)) out.trains.push({id: sid(t), ...m, speed: Math.max(0, t.v), underground: false});
       }
-      for (const a of people) if (a.at && !a.hidden && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v});
+      for (const a of people) if (a.at && !a.hidden && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v, edge: a.e.id, s: a.s, len: a.e.len, dir: a.dir, side: a.side, waiting: !!a.waiting, busy: a.busy > 0, giving: !!a.giving, brake: a.brake ?? 1, kind: a.kind});
     }
     if (liveOn && liveGroup.visible)
       for (const o of liveNow.values()) {
