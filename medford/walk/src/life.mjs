@@ -2101,7 +2101,7 @@ export function createLife(ctx) {
     clock += dt;
     // The Light menu's dusk look lights the lamps and vehicle lights (asked of the light module).
     const light = ctx.get("light");
-    const dusk = !!(light && light.look && DUSK_LOOKS.has(light.look()));
+    const dusk = !!(light && (light.dusk ? light.dusk() : light.look && DUSK_LOOKS.has(light.look())));
     if (dusk !== lit) setNight((lit = dusk));
     const cx = ctx.camera.position.x, cy = -ctx.camera.position.z;
     recheckSignals(dt);
