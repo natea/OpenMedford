@@ -2113,3 +2113,34 @@ test("avatars: every moment plays a clip the build keeps, and the gait follows t
     last = c;
   }
 });
+
+// --- Live Medford (light.mjs): the shared Cambridge weather watcher, unchanged ---
+import {LOOKS, sourceNote} from "./src/light.mjs";
+import * as liveWeather from "../../viewer/live-weather.js";
+import * as sharedRain from "../../viewer/rain.js";
+
+test("Live Medford is offered last in the Light list and is not the default", () => {
+  assert.deepEqual(LOOKS.at(-1), ["live", "Live Medford"]);
+  assert.equal(LOOKS[0][0], "springAfterRain");
+  assert.equal(writeState({mode: "illustrated", city: true, light: "live", x: 0, y: 0, heading: 0}), "?light=live#0.0,0.0,0");
+});
+
+test("the shared weather and rain modules still export what Live Medford uses", () => {
+  assert.equal(typeof liveWeather.watchLiveWeather, "function");
+  assert.equal(typeof sharedRain.precipitation, "function");
+  // The look the watcher hands over carries what light.mjs reads.
+  const look = liveWeather.resolveLiveLook(liveWeather.solarPosition(new Date(Date.UTC(2026, 0, 15, 17))),
+    {wet: true, precipitation: "snow", wind: [1, 2], cloudCover: 100, summary: "Snow"});
+  assert.equal(look.name, "rain");
+  assert.equal(look.precipitation, "snow");
+  assert.deepEqual(look.wind, [1, 2]);
+  assert.equal(look.nightFactor, 0);
+  assert.equal(liveWeather.liveStatus(new Date(), null), "Solar time only (weather offline)");
+});
+
+test("the status line says where a reading came from", () => {
+  assert.match(sourceNote("NWS KBOS"), /Boston Logan.*not in Medford/);
+  assert.match(sourceNote("Open-Meteo"), /estimate for Cambridge/);
+  assert.match(sourceNote(undefined), /Sun position only/);
+  for (const s of ["NWS KBOS", "Open-Meteo"]) assert.match(sourceNote(s), /illustration/);
+});

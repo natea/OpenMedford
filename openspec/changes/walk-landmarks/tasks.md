@@ -20,3 +20,16 @@
 ## 4. Source rule
 
 - [ ] 4.1 Write the source precedence table into `docs/medford/sources.md` (or the existing sources page) so every later layer follows it.
+
+## 5. Typed building forms
+
+Independent of groups 1 to 4, except 5.7.
+
+- [ ] 5.1 Add a `form` to the Style table in `medford/walk/src/fronts.mjs` for Fire Station, Churches, Parking Garage, Auto Sales Rpr, Car Wash, the three Serv Sta Styles and Gas Mart; verify with a test in `medford/walk/walk.test.mjs` that each listed Style resolves to its form and an unlisted Style resolves to none
+- [ ] 5.2 Count structures per listed Style in `data/medford/walk/fronts/fronts.json.gz`, and service station and Gas Mart parcels that hold a second MassGIS structure, and write the counts with the command to `docs/medford/typed-forms.md`; verify each number traces to that command's output
+- [ ] 5.3 Draw service station bay doors (count from the Style), car wash openings and dealer showroom glass; verify at 510 Main Street that two bay doors show, on desktop and phone at the same camera before and after
+- [ ] 5.4 Draw fire station apparatus doors and parking garage decks; verify one of each at a fixed camera, and that the record says the door and level counts are illustration
+- [ ] 5.5 Draw the house of worship form with no symbol; verify with a test that no structure is drawn above its recorded height and that no symbol is drawn without a matched landmark tag
+- [ ] 5.6 Say on the record which Style the form came from, and show no typed form in Geometry mode; verify that Geometry screenshots at the 5.3 and 5.4 cameras are byte-identical before and after
+- [ ] 5.7 After group 2, list matched landmarks whose OpenStreetMap kind disagrees with the assessor Style in `docs/medford/landmarks.md`; verify the list is built by the check, not by hand
+- [ ] 5.8 Rebuild with `node medford/walk/bundle.mjs`; verify `node medford/walk/bundle.mjs --check` matches, median frame time at the capture cameras is not worse, and `python3 check_project.py` and `python3 check_project.py --viewer` pass

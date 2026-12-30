@@ -55,3 +55,14 @@ Result of group 3 (2026-12-28): 17,942 rows written, 15,637 with a height. Again
 ## 8. Integration
 
 - [ ] 8.1 Run `python3 check_project.py` and `python3 check_project.py --viewer`; verify both pass and Cambridge outputs are byte-identical
+
+## 9. Lidar tree trunks at front doors
+
+Independent of groups 4 to 8. Walk placement only; no data file changes.
+
+- [ ] 9.1 Expose the illustrated door bay and stoop footprint of a structure from `medford/walk/src/fronts.mjs` as a plan-space polygon; verify with a test in `medford/walk/walk.test.mjs` that the footprint of a fixture outline contains the door centre and lies outside the outline
+- [ ] 9.2 Move a `lidarOnly` trunk that falls in a footprint along the wall to the nearest clear point within half the recorded crown width; verify with a test that crown row 51807 (29 Medford St) is drawn outside the footprint and within 6.4 ft of its crown top, and that every tree with a City record keeps its position
+- [ ] 9.3 Leave the tree out when no clear point exists, with a door reason from `dropReason`; verify with a test on a fixture where footprint, outline and roadway cover the whole reach
+- [ ] 9.4 Say on the tree card that a moved trunk is a guess moved off an illustrated door; verify the card still shows the recorded crown height and width
+- [ ] 9.5 Count citywide how many lidar-only trunks were moved and how many trees were left out, and write both to `docs/medford/lidar-trees.md` with the command that produced them; verify each number traces to that command's output
+- [ ] 9.6 Rebuild with `node medford/walk/bundle.mjs`; verify `node medford/walk/bundle.mjs --check` matches, `data/medford/walk/green/canopy.json.gz` has the same SHA-256 as before, screenshots at `#-401.9,-6652.8,251` on desktop and phone show the door clear, median frame time at the capture cameras is not worse, and `python3 check_project.py` and `python3 check_project.py --viewer` pass

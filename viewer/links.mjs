@@ -10,6 +10,14 @@ export const onLot = (building, lot) => building?.[2] === "BLDG" && building[5][
 export const searchedBuilding = (buildings, { building, lot }) =>
   (building && buildings.find((b) => b[0] === building && onLot(b, lot))) || undefined;
 
+// A click or a row link can identify a detached structure without
+// assigning the parcel's postal address to it. Keep ambiguous overlaps
+// out of the link and keep address searches on principal buildings.
+function namedOnLot(b, lot) {
+  return onLot(b,lot) || (b?.[2] === "OUTBLDG" && b[5].length === 1 &&
+    b[5][0][0] === lot && b[5][0][1] >= 94);
+}
+
 // Locations without a lot still need to preserve the selected display modes.
 export function viewLink(loc, { roof, plain }) {
   return "#" + loc + (roof ? "~roof" : "") + (plain ? "~geometry" : "");
@@ -19,7 +27,24 @@ export function viewLink(loc, { roof, plain }) {
 // opt-out must survive changing the view, copying the URL and going Back.
 const riverbend = (hash) => /^#riverbend(?:~|$)/.test(hash);
 export function pointViewLink(hash, state) {
-  return riverbend(hash) || /^#(?:dome(?:~|$)|(?:point|district|crossing)=)/.test(hash) ? viewLink(hash.slice(1).split("~")[0], state) : null;
+  return riverbend(hash) || /^#(?:dome(?:~|$)|(?:point|district|crossing|art)=)/.test(hash) ? viewLink(hash.slice(1).split("~")[0], state) : null;
+}
+
+// The parcel map keeps its layers in the hash. Accept "&art=1" there on a street link too, and
+// move it to the query with the street's other layers. Null when the link has nothing to move.
+export function artLink(href) {
+  const url = new URL(href), hash = url.hash.replace(/&art=1(?=&|~|$)/, "");
+  if (hash === url.hash && !/^#art=(?!1(?:~|$))/.test(hash)) return null;
+  if (hash === url.hash && url.searchParams.get("art") === "1") return null;
+  url.hash = hash;
+  url.searchParams.set("art", "1");
+  return url;
+}
+
+// A body between the camera and a stamp hides the lettering at close range.
+// Honor an explicit third-person link and leave other landmarks alone.
+export function pavementCloseup(item, params) {
+  return !!(item.drawn || item.record.plate) && params.get("view") !== "third";
 }
 
 export function bikeLink(href, on) {
@@ -33,7 +58,7 @@ export function bikeLink(href, on) {
 // Name the first of these buildings that stands on the lot. A large lot can hold many, and
 // without a row the link opens the lot's main building.
 export function lotLink(lot, loc, state, ...buildings) {
-  const building = buildings.find((b) => onLot(b, lot));
+  const building = buildings.find((b) => namedOnLot(b, lot));
   return viewLink(loc, state) + (building ? "~row-" + building[4] : "");
 }
 
@@ -41,7 +66,7 @@ export function lotLink(lot, loc, state, ...buildings) {
 export function linkedBuilding(modes, byRow, lot) {
   const token = modes.find((mode) => /^row-[1-9][0-9]*$/.test(mode));
   const building = token && byRow.get(Number(token.slice(4)));
-  return { token, building: lot >= 0 && onLot(building, lot) ? building : undefined };
+  return { token, building: lot >= 0 && namedOnLot(building, lot) ? building : undefined };
 }
 
 // Use the same defaults on first load and when returning to an earlier street.

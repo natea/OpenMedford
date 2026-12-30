@@ -11,7 +11,14 @@
 // curve. Phone size keeps the sky and skips shadows when the look asks for it. Geometry mode is flat,
 // shadowless light with the style's plain background and no post.
 //
-// Interface: createLight(ctx) -> {mode(), frame(), render(), stats(), look(), sky(), shade(m, kind), glass(m)}
+// Live Medford (the "live" look) follows the real sun and the current weather through the shared
+// viewer/live-weather.js, unchanged: the National Weather Service observation at Boston Logan (KBOS),
+// then Open-Meteo, for the Cambridge point that module carries, about 3 miles from Medford Square.
+// The services are asked only while Live Medford is drawn. Falling rain and snow are viewer/rain.js.
+//
+// Interface: createLight(ctx) -> {mode(), frame(dt), render(), stats(), look(), dusk(), sky(), shade(m, kind), glass(m)}
+//   look()           the Light menu's value, as kept in the link
+//   dusk()           whether the drawn light is dusk or night, when lamps are lit
 //   sky()            the dome's uniforms (towardSun, high, low, halo): one sun for glass and rooms
 //   shade(m, kind)   viewer/architecture.js shadeArchitecture: wall, facade or ground shading on the shared sun
 //   glass(m)         viewer/window-sky.js reflectSky with the shared sky
@@ -20,6 +27,8 @@ import {sky} from "../../../viewer/finishes.js";
 import {art, shadeArchitecture} from "../../../viewer/architecture.js";
 import {reflectSky} from "../../../viewer/window-sky.js";
 import {streetContact} from "../../../viewer/street-contact.mjs";
+import {watchLiveWeather} from "../../../viewer/live-weather.js";
+import {precipitation} from "../../../viewer/rain.js";
 
 // The Cambridge walk's display curve (viewer/walk.html #filmCurve): a gentle toe and shoulder, applied
 // by the browser to the canvas only, never to the map or interface. Cambridge's matrix lifts
@@ -64,9 +73,49 @@ function aerial(THREE) {
 }
 
 // The Cambridge light menu's static looks (viewer/walk.html #lightMenu), offered in the Display menu.
-// Live Cambridge and Time Machine need Cambridge's weather and date feeds, so they are left out.
+// Live Medford is Cambridge's live look. Time Machine needs Cambridge's date feeds, so it is left out.
 export const LOOKS = [["springAfterRain", "Spring mist"], ["morning", "Morning"], ["day", "Daylight"], ["autumn", "Autumn sun"],
-  ["golden", "Golden hour"], ["blueHourEmber", "Blue hour"], ["rain", "After rain"]];
+  ["golden", "Golden hour"], ["blueHourEmber", "Blue hour"], ["rain", "After rain"], ["live", "Live Medford"]];
+
+/** What the status line's tooltip says about a reading's source (viewer/live-weather.js names them). */
+export function sourceNote(source) {
+  if (/^NWS/.test(source || "")) return "Observed at Boston Logan (NWS station KBOS), not in Medford. Sky, rain and snow are illustration.";
+  if (/Open-Meteo/.test(source || "")) return "Open-Meteo estimate for Cambridge, about 3 miles from Medford Square. Sky, rain and snow are illustration.";
+  return "Sun position only, computed for Cambridge, about 3 miles from Medford Square.";
+}
+
+// The "Medford now" line and the note under the Light menu. Both are shown only while Live Medford is drawn.
+function weatherLine() {
+  if (typeof document === "undefined") return null;
+  const line = document.createElement("div");
+  line.id = "liveWeather";
+  line.setAttribute("role", "status");
+  line.hidden = true;
+  const name = document.createElement("strong"), text = document.createElement("span");
+  name.textContent = "Medford now";
+  line.append(name, " \u00b7 ", text);
+  document.body.append(line);
+  const note = document.createElement("p");
+  note.id = "weather-note";
+  note.className = "small";
+  note.hidden = true;
+  const meteo = document.createElement("a");
+  meteo.href = "https://open-meteo.com/";
+  meteo.rel = "noopener";
+  meteo.textContent = "Open-Meteo";
+  note.append("Live Medford asks the National Weather Service for the latest Boston Logan observation, or ", meteo,
+    " for an estimate at Cambridge about 3 miles away, while it is on. The sky, rain and snow are illustration.");
+  document.getElementById("displaySwitches")?.append(note);
+  return {
+    show(on) {
+      line.hidden = note.hidden = !on;
+    },
+    set(status, source) {
+      text.textContent = status;
+      line.title = sourceNote(source);
+    },
+  };
+}
 
 function lightMenu(current, choose) {
   const holder = typeof document !== "undefined" && document.getElementById("displaySwitches");
@@ -150,16 +199,62 @@ export function createLight(ctx) {
     lighting.tintTrees(group);
     if (tune) for (const mesh of group.children) mesh.material.userData?.crownSun?.fromArray(tune.offset).normalize();
   }
+  const retint = () => {
+    const g = {children: []};
+    for (const m of leaves) inScene(m) ? g.children.push(m) : leaves.delete(m);
+    tint(g);
+  };
   const menu = lightMenu(() => look, name => {
     look = name;
     retune();
     ctx.state.light = name;
     ctx.save();
     mode();
-    const g = {children: []};
-    for (const m of leaves) inScene(m) ? g.children.push(m) : leaves.delete(m);
-    tint(g);
+    retint();
   });
+  // --- Live Medford: the shared weather watcher, the status line, falling rain or snow ---
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : {matches: false};
+  const line = weatherLine();
+  let liveLook = null, stopWeather = null, starting = false, drops = null;
+  function syncDrops(kind) {
+    if (reduced.matches) kind = null;
+    if (drops && drops.name !== kind) {
+      scene.remove(drops);
+      drops.geometry.dispose();
+      drops.material.dispose();
+      drops = null;
+    }
+    if (kind && !drops) {
+      drops = precipitation(kind, renderer.getPixelRatio());
+      drops.userData.illustration = "falling " + kind;
+      scene.add(drops);
+    }
+  }
+  function syncWeather(on) {
+    if (!on) {
+      stopWeather?.();
+      stopWeather = liveLook = null;
+      syncDrops(null);
+      line?.show(false);
+      return;
+    }
+    if (stopWeather) return;
+    // The watcher paints once from the sun before it returns; mode() applies that first look itself.
+    starting = true;
+    stopWeather = watchLiveWeather((next, status, source) => {
+      liveLook = next;
+      syncDrops(next.precipitation);
+      if (drops) drops.material.uniforms.wind.value.fromArray(next.wind);
+      line?.set(status, source);
+      if (!starting) {
+        mode();
+        retint();
+      }
+    });
+    starting = false;
+    line?.show(true);
+  }
+  // --- end Live Medford ---
   // The shadow square leans ahead of the walker, where the eye is, so shadows reach about 270 ft down
   // the street instead of 155. It is redrawn after 25 ft or a 20 degree turn, and two frames after a
   // new tile or block arrives, so the redraw never lands in the frame that uploads the new geometry.
@@ -186,7 +281,8 @@ export function createLight(ctx) {
     const illustrated = st.name === "illustrated";
     if (illustrated) {
       // Phones get the desktop light and shadows, with the lighter sky shader (lighting.js lite).
-      shadows = lighting.set(look, false, false);
+      syncWeather(look === "live");
+      shadows = lighting.set(look, false, false, liveLook);
       if (tune) {
         sun.intensity = tune.strength;
         fill.intensity = tune.fill;
@@ -206,6 +302,7 @@ export function createLight(ctx) {
       scene.background = background;
       scene.fog = fog;
     } else {
+      syncWeather(false);
       lighting.set("day", true, ctx.phone());
       shadows = false;
       sun.castShadow = false;
@@ -235,8 +332,20 @@ export function createLight(ctx) {
     stale = 1;
   }
 
-  function frame() {
+  function frame(dt = 0) {
     dome.position.copy(camera.position);
+    if (liveLook && !reduced.matches) {
+      const wind = liveLook.wind;
+      lighting.drift(wind, dt);
+      if (drops) {
+        const u = drops.material.uniforms, t = ctx.data.terrain, x = camera.position.x, y = -camera.position.z;
+        u.time.value += dt;
+        u.drift.value.x += wind[0] * dt;
+        u.drift.value.y += wind[1] * dt;
+        // Street under the eye: elevation, then rise per foot toward the east and north.
+        u.street.value.set(t.surface(x, y), (t.surface(x + 2, y) - t.surface(x - 2, y)) / 4, (t.surface(x, y + 2) - t.surface(x, y - 2)) / 4);
+      }
+    }
     if (!shadows) return;
     if (stale > 1) return void stale--;
     const x = camera.position.x, y = -camera.position.z, turn = camera.rotation.y;
@@ -266,8 +375,10 @@ export function createLight(ctx) {
       renderer.info.reset();
       contact.draw(scene, camera, post);
     },
-    stats: () => ({look, shadows, post, film: canvas.classList.contains("film"), refreshes}),
+    stats: () => ({look, shadows, post, film: canvas.classList.contains("film"), refreshes,
+      live: liveLook && {name: liveLook.name, night: liveLook.nightFactor, drops: drops ? drops.name : null}}),
     look: () => look,
+    dusk: () => look === "blueHourEmber" || !!(liveLook && (liveLook.nightFactor > 0 || liveLook.name === "blueHourEmber")),
     sky: () => lighting.windowSky,
     shade: (m, kind) => shadeArchitecture(m, kind),
     glass: m => reflectSky(m, lighting.windowSky),

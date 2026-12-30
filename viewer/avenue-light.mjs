@@ -13,6 +13,11 @@ export function roofField(buildings, x, y, mobile, height) {
   canvas.width = canvas.height = pixels;
   const c = canvas.getContext("2d", { alpha: false }),
     scale = pixels / span;
+  // Snap the field to whole texels. Sliding a roof edge by a fraction
+  // of a texel can turn a sky reflection into a building across a whole
+  // shop window, even when the camera has stayed still.
+  x = Math.round(x * scale) / scale;
+  y = Math.round(y * scale) / scale;
   c.setTransform(scale, 0, 0, -scale, pixels / 2 - x * scale, pixels / 2 + y * scale);
   c.globalCompositeOperation = "lighten";
   for (const b of buildings) {
@@ -82,7 +87,7 @@ float aveGrain(vec2 p){
   return fract((h.x + h.y)*h.z);
 }
 `;
-const masonry = `
+const wallCoords = `
   vec3 pointFt = cameraPosition - vViewPosition * mat3(viewMatrix);
   // Project along the wall. World x minus z collapses brick lengths on
   // diagonal streets. The varying holds the view-space normal before lighting.
@@ -94,6 +99,25 @@ const masonry = `
   float fade = 1.-smoothstep(.04,.34,pixelFt);
   float fleck = aveGrain(floor(coords * 19.))-.5;
   diffuseColor.rgb *= 1.+fleck*.219*(1.-smoothstep(.042,.16,pixelFt));
+`;
+// On the granite walls, carry the courses around the corners and
+// filter the joints with distance. The detail is in local feet.
+const granite = wallCoords + `
+  float row = floor(coords.y / 1.32);
+  float width = 2.87 + 1.1 * aveGrain(vec2(row, 7.));
+  vec2 unit = vec2(width, 1.32);
+  vec2 block = coords / unit;
+  block.x += aveGrain(vec2(row, 11.));
+  vec2 cell = floor(block);
+  vec2 edge = unit * (.5 - abs(fract(block) - .5));
+  float mortar = min(edge.x, edge.y) + .036 * fleck;
+  float joint = 1. - smoothstep(.009, .076 + .36 * pixelFt, mortar);
+  float face = aveGrain(cell) - .5;
+  float rough = aveGrain(floor(coords * 4.)) - .5;
+  float coarse = 1. - smoothstep(.07, .47, pixelFt);
+  diffuseColor.rgb *= 1. + (.23 * face - .37 * joint) * coarse + .16 * rough * fade;
+`;
+const masonry = wallCoords + `
   // Stagger stretchers on brick faces only. The other finishes keep the
   // underlying palette and get a finer aggregate with muted runoff.
   if(diffuseColor.r>diffuseColor.g*1.78 && diffuseColor.r>.17 && diffuseColor.r<.61 && diffuseColor.b>.018) {
@@ -124,7 +148,7 @@ export function shaded(material, field, mobile, finish = "facade") {
         "#include <aomap_fragment>",
         `
       #include <aomap_fragment>
-      float bsFree=bsAccess(vViewPosition,normal);
+      float bsFree=mix(1.,bsAccess(vViewPosition,normal),${s.uniforms.streetMix ? "streetMix" : "1."});
       reflectedLight.indirectDiffuse*=mix(vec3(.085,.045,.027),vec3(1.),bsFree);
       reflectedLight.indirectSpecular*=.42+.58*bsFree;
     `,
@@ -146,7 +170,8 @@ export function shaded(material, field, mobile, finish = "facade") {
     }
     else {
       s.fragmentShader =
-        grit + s.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + masonry);
+        grit + s.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" +
+          (finish === "granite" ? granite : masonry));
     }
   };
   return material;
