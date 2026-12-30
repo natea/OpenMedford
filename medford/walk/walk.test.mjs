@@ -2062,11 +2062,17 @@ test("avatars: every cast member's file is the one the build recorded, with its 
   // Swimwear is worn at a beach only: those two are dealt to a beach and nobody else is, and none runs.
   const beach = castDoc.people.filter(p => p.at === "beach").map(p => p.id).sort();
   assert.deepEqual(beach, ["sports_female_01", "sports_male_01"]);
-  assert.ok(castDoc.people.every(p => p.at === undefined || (p.at === "beach" && !p.runs)), "a place is a beach, and nobody jogs in swimwear");
+  // People dressed for a building site are kept for a work zone: a place the City's permit records show
+  // construction at. No such records are in the project yet, so the Walk asks for none and draws none.
+  const site = castDoc.people.filter(p => p.at === "workzone").map(p => p.id);
+  assert.deepEqual(site, castDoc.people.filter(p => /^construction_/.test(p.id)).map(p => p.id));
+  assert.equal(site.length, 9);
+  assert.ok(castDoc.people.every(p => p.at === undefined || (["beach", "workzone"].includes(p.at) && !p.runs)), "a place is one the Walk knows, and nobody dressed for one jogs");
   const avatarsSrc = readFileSync(resolve(root, "medford/walk/src/avatars.mjs"), "utf8"), lifeSrc = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
   assert.match(avatarsSrc, /\(e\.at \?\? null\) === at/, "the cast is dealt by place");
   assert.equal((lifeSrc.match(/cast\.want\([^)]*"beach"\)/g) || []).length, 1, "only the beach asks for beach wear");
   assert.match(lifeSrc, /cast\.want\(a\.kind, a\.pid, doubles\(x, y, a\)\) \?\? cast\.want\(a\.kind, a\.pid, null\)/, "the street never does");
+  assert.doesNotMatch(lifeSrc, /cast\.want\([^)]*"workzone"\)/, "no work zone is drawn without permit records");
   const licence = readFileSync(resolve(root, "medford/walk/avatars/LICENSE-ROCKETBOX.md"), "utf8");
   assert.match(licence, /MIT License/);
   assert.match(licence, /Copyright \(c\) 2020 Microsoft/);

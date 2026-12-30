@@ -37,6 +37,12 @@ are never cast on a street. They stand on the sand of a beach mapped in OpenStre
 Medford's extract has one, at Wright's Pond) and nobody else is cast there. Where they stand on the
 sand is illustration.
 
+The nine dressed for a building site (`Construction_*`) carry `"at": "workzone"`. They are never cast
+on a street either. They are kept for work zones: places where the City of Medford's permit records
+show construction. Those records are not in the project (the City publishes no permit data set, and
+its website and permit portal refuse automated readers), so for now the Walk draws no work zone and
+these nine do not appear.
+
 Left out: the eight military avatars and two police avatars in riot gear (`Police_Female_01`,
 `Police_Male_02`), which carry rifles, a knife or a shotgun. Some police avatars that are kept wear a
 holstered pistol.
