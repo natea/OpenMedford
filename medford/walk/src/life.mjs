@@ -1648,14 +1648,16 @@ export function createLife(ctx) {
         // Standing: waiting for a car, busy, giving way, or simply not moving (held up by someone else).
         const standing = b.waiting || b.busy > 0 || !!b.giving || (b.pace ?? b.v) < 0.6;
         // Two avatars meeting face to face sometimes stop for a chat, turned to each other.
-        if (!same && fwd > 2 && fwd < 6 && side < 3.2 && a.npc.moments && b.npc.moments && a.kind === "walk" && b.kind === "walk" && !still && !standing
+        // They stop a conversational distance apart, about 4 to 6 ft, and take turns: one gestures while
+        // the other listens, then the other.
+        if (!same && fwd > 4 && fwd < 7 && side < 3.2 && a.npc.moments && b.npc.moments && a.kind === "walk" && b.kind === "walk" && !still && !standing
             && !a.blend && !b.blend && !a.inRoad && !b.inRoad && a.met !== b && b.met !== a) {
           a.met = b;
           b.met = a;
           if (Math.random() < 0.3) {
             const t = 5 + Math.random() * 6;
-            a.busy = a.npc.begin("chat", t);
-            b.busy = b.npc.begin("chat", t);
+            a.busy = a.npc.begin("chat", t, [0, t * 0.5]);
+            b.busy = b.npc.begin("chat", t, [t * 0.5, t]);
             a.face = b;
             b.face = a;
           }

@@ -58,7 +58,10 @@ file for each avatar it draws.
 
 Walk, jog and run at the pace the street life gives them (the walk and jog clips are blended and kept
 in step, so feet follow the ground speed), turn their heads toward the walker, and now and then stop
-to look around, take a call, tie a shoe or dance. Two who meet head on may stop and talk.
+to look around, take a call, tie a shoe or dance. Two who meet head on may stop and talk. They stand 4 to 6 ft
+apart and take turns, one gesturing while the other listens, and the talking clip is played at a little
+over half strength over the quiet stand: at full strength its wide stance and raised hands, on two
+people face to face, looked like the start of a fight.
 
 ## Limits
 

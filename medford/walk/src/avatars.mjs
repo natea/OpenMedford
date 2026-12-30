@@ -33,13 +33,16 @@ export const KEEP = 48, AT_ONCE = 3;
 /**
  * Things a walker stops to do. `clip` is the library clip, `seconds` how long a looping one lasts
  * [least, most]; one without `seconds` plays through once. `share` weighs the choice (0: only on request).
+ * `most` is how much of the pose the clip takes, the rest staying the quiet stand: the library's talker
+ * plants its feet wide and raises both hands, which at full strength, on two people face to face, looks
+ * like the start of a fight.
  */
 export const MOMENTS = {
   look: {clip: "Idle_Loop", seconds: [3, 7], share: 9},
-  call: {clip: "Idle_Talking_Loop", seconds: [5, 11], share: 4},
+  call: {clip: "Idle_Talking_Loop", seconds: [5, 11], share: 4, most: 0.55},
   lace: {clip: "Fixing_Kneeling", share: 3},
   dance: {clip: "Dance_Loop", seconds: [4, 8], share: 2},
-  chat: {clip: "Idle_Talking_Loop", seconds: [5, 11], share: 0},
+  chat: {clip: "Idle_Talking_Loop", seconds: [5, 11], share: 0, most: 0.55},
 };
 // How far each gait clip is stretched before the next is mixed in: the walk is played up to WALK_FAST
 // times its own pace, then mixed toward the jog played no slower than JOG_SLOW of its own.
@@ -52,6 +55,8 @@ const WALK_FAST = 1.25, WALK_SLOW = 0.6, JOG_SLOW = 0.8;
 export const EASE = {
   Walk_Loop: {armsIn: 0.17, openHands: 0.6}, Walk_Formal_Loop: {armsIn: 0.2, openHands: 0.6}, Idle_Loop: {armsIn: 0.14, openHands: 0.6},
   Jog_Fwd_Loop: {armsIn: 0.3, openHands: 0.35}, Sprint_Loop: {armsIn: 0.3, openHands: 0.35}, Dance_Loop: {armsIn: 0.1},
+  // Talking: elbows in and a pointing finger opened to a loose hand.
+  Idle_Talking_Loop: {armsIn: 0.12, openHands: 0.5},
 };
 const HIPS = "Bip01 Pelvis", NECK = "Bip01 Neck", HEAD = "Bip01 Head";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -179,8 +184,12 @@ class AvatarPerson {
     return own * (range[0] + random() * (range[1] - range[0]));
   }
 
-  /** Stop for one of MOMENTS; returns the seconds it lasts (0 if it is not one). Walking resumes after. */
-  begin(name, seconds) {
+  /**
+   * Stop for one of MOMENTS; returns the seconds it lasts (0 if it is not one). Walking resumes after.
+   * `turn` [from, to] in seconds is the part of it the clip plays in, the person standing quietly for the
+   * rest: of two people talking, one gestures while the other listens.
+   */
+  begin(name, seconds, turn = null) {
     const m = MOMENTS[name];
     if (!m) return 0;
     const clip = this.cast.clip(this.model, m.clip);
@@ -191,7 +200,8 @@ class AvatarPerson {
     a.clampWhenFinished = true;
     a.setEffectiveWeight(0);
     a.play();
-    this.doing = {name, action: a, left: lasts};
+    a.time = this.random() * clip.duration * (m.seconds ? 1 : 0); // two people are not in step
+    this.doing = {name, action: a, left: lasts, age: 0, turn, most: m.most ?? 1};
     return lasts;
   }
 
@@ -217,8 +227,9 @@ class AvatarPerson {
     // A moment fades in over the walk and out again as its time runs down.
     if (this.doing) {
       this.doing.left -= dt;
-      const ending = this.doing.left <= 0;
-      this.doingWeight += ((ending ? 0 : 1) - this.doingWeight) * (dt > 0 ? damp(ending ? 7 : 5, dt) : 1);
+      this.doing.age += dt;
+      const ending = this.doing.left <= 0, {age, turn, most} = this.doing, quiet = turn && (age < turn[0] || age > turn[1]);
+      this.doingWeight += ((ending || quiet ? 0 : most) - this.doingWeight) * (dt > 0 ? damp(ending ? 7 : quiet ? 2.5 : 5, dt) : 1);
       this.doing.action.setEffectiveWeight(this.doingWeight);
       if (ending && this.doingWeight < 0.02) {
         this.doing.action.setEffectiveWeight(0);
