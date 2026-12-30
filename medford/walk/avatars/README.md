@@ -44,6 +44,9 @@ holstered pistol.
 - The children's bones are named `Bip02 …` in Rocketbox; they are renamed `Bip01 …` so one bone map
   serves everyone.
 - Vertex colours were removed (unused). Meshes and clips were compressed with gltfpack 1.3.0 (meshopt).
+- For walking, standing and jogging the arms are lowered 6 to 17 degrees toward the body and the fists
+  eased open as each clip is fitted (`EASE` in `src/avatars.mjs`). The library's figure is broad and
+  walks with its arms held out and fists closed, which on these avatars looked threatening.
 - The library's clips were cut out of its file unchanged. They are fitted to the Rocketbox rig in the
   browser as each avatar loads ([`viewer/retarget.mjs`](../../../viewer/retarget.mjs)), so no fitted
   copy is stored.

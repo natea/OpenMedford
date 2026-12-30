@@ -109,3 +109,28 @@ test("the library's clips fit the Rocketbox rig: every mapped joint, upright, fe
     assert.ok(Math.hypot(hips[i] - rest[0], hips[i + 1] - rest[1], hips[i + 2] - rest[2]) < 0.25, "hips stay in place at frame " + i / 3);
   }
 });
+
+test("armsIn lowers the arms to the sides and openHands uncurls the fingers, leaving the legs alone", {skip: !built}, async () => {
+  const lib = await inflate(readGlb(resolve(avatars, "street-moves.glb"))), source = skeleton(lib.json);
+  const walk = clips(lib).find(c => c.name === "Walk_Loop");
+  const target = skeleton((await inflate(readGlb(resolve(avatars, "male_adult_01.glb")))).json), fitting = fit(source, target);
+  const at = n => target.names.indexOf(n);
+  // Per frame: how far the left wrist is outside the left shoulder, and how far the index finger is from its rest.
+  const measure = fitted => {
+    let out = 0, curl = 0;
+    const n = fitted.times.length, track = name => fitted.rotations.find(t => t.name === name).values;
+    for (let f = 0; f < n; f++) {
+      const rot = target.rotations.slice();
+      for (const t of fitted.rotations) rot[at(t.name)] = Array.from(t.values.slice(f * 4, f * 4 + 4));
+      const w = pose(target, rot), d = w.p[at("Bip01 L Hand")].map((v, i) => v - w.p[at("Bip01 L UpperArm")][i]);
+      out += (d[0] * fitting.left[0] + d[2] * fitting.left[2]) / n;
+      curl += qangle(Array.from(track("Bip01 L Finger11").slice(f * 4, f * 4 + 4)), target.rotations[at("Bip01 L Finger11")]) / n;
+    }
+    return {out, curl, thigh: Array.from(track("Bip01 L Thigh"))};
+  };
+  const made = measure(retarget(source, target, fitting, walk)), eased = measure(retarget(source, target, fitting, walk, 30, {armsIn: 0.17, openHands: 0.6}));
+  assert.ok(made.out > 0.08, "as made, the wrist swings well outside the shoulder: " + made.out.toFixed(3));
+  assert.ok(eased.out < made.out - 0.06 && eased.out > -0.03, "eased, it hangs under it: " + eased.out.toFixed(3));
+  assert.ok(eased.curl < made.curl * 0.6, "the fingers are nearer an open hand");
+  assert.deepEqual(eased.thigh, made.thigh, "the legs are untouched");
+});

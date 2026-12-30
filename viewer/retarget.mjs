@@ -199,8 +199,11 @@ export function fit(source, target, map = BIPED_FROM_LIBRARY) {
   const hips = joints.find(j => target.names[j.target] === "Bip01 Pelvis");
   if (!hips) throw new Error("The map drives no hips");
   const legs = (rest, skeleton, names) => names.reduce((sum, n) => sum + rest.p[find(skeleton, n)][1], 0) / names.length;
+  // Which way the avatar faces and which way its left side is, for turning its arms in (retarget armsIn).
+  const forward = facing(T, target, ["Bip01 L Foot", "Bip01 R Foot"], ["Bip01 L Toe0", "Bip01 R Toe0"]);
+  const left = flat(sub(T.p[find(target, "Bip01 L UpperArm")], T.p[find(target, "Bip01 R UpperArm")]));
   return {
-    joints, turn, hips,
+    joints, turn, hips, forward, left,
     ratio: legs(T, target, ["Bip01 L Thigh", "Bip01 R Thigh"]) / legs(S, source, ["thigh_l", "thigh_r"]),
     sourceHips: S.p[hips.source], targetHips: T.p[hips.target], targetRest: T, sourceRest: S,
     key: joints.map(j => j.carry),
@@ -247,12 +250,25 @@ export function sourcePose(source, clip, t) {
  * [x, y, z, w] per frame for each driven joint, in its parent, and `travel`, how far the library's hips are
  * from their rest each frame (its units, turned to face the avatar's way). hipsTrack() makes that the
  * avatar's own hips positions, so avatars with the same fit share everything else.
+ *
+ * opts.armsIn (radians) lowers each whole arm toward the body by that much, turning it at the shoulder
+ * about the way the avatar faces. The library's figure is broad and walks with its arms held well out
+ * from its sides; on a slimmer avatar that reads as a swagger. opts.openHands (0 to 1) eases each finger
+ * joint that far from the clip toward the avatar's own rest, an open hand: the library walks with fists.
  */
-export function retarget(source, target, fitting, clip, rate = 30) {
+export function retarget(source, target, fitting, clip, rate = 30, opts = {}) {
+  // The turn for each side's arm: the one that carries "down and out" toward "down".
+  const armsIn = opts.armsIn || 0, inward = {};
+  if (armsIn) for (const [S, side] of [["L", 1], ["R", -1]]) {
+    const out = scale(fitting.left, side), probe = unit(add([0, -1, 0], scale(out, 0.4)));
+    const about = k => [fitting.forward[0] * Math.sin((k * armsIn) / 2), 0, fitting.forward[2] * Math.sin((k * armsIn) / 2), Math.cos(armsIn / 2)];
+    inward[S] = dot(qrot(about(1), probe), out) < dot(probe, out) ? about(1) : about(-1);
+  }
+  const arm = fitting.joints.map(j => (armsIn && / (UpperArm|Forearm|Hand|Finger\d+)$/.test(j.name) ? inward[j.name.split(" ")[1]] : null));
   const times = frames(clip.duration, rate), n = times.length;
   const tracks = fitting.joints.map(j => ({name: j.name, values: new Float32Array(n * 4)}));
   const travel = new Float32Array(n * 3);
-  const {turn} = fitting, world = [];
+  const {turn} = fitting, world = [], made = [], open = opts.openHands || 0;
   const slot = new Map(fitting.joints.map((j, k) => [j.target, k]));
   for (let f = 0; f < n; f++) {
     const at = sourcePose(source, clip, times[f]);
@@ -265,7 +281,14 @@ export function retarget(source, target, fitting, clip, rate = 30) {
       }
       const j = fitting.joints[k];
       world[t] = qnorm(qmul(qmul(turn, at.q[j.source]), j.carry));
-      const local = up < 0 ? world[t] : qmul(qinv(world[up]), world[t]);
+      if (arm[k]) world[t] = qnorm(qmul(arm[k], world[t]));
+      // `made` keeps the turn the clip gave, so a finger eased open still reads its own bend from the clip.
+      made[t] = world[t];
+      let local = up < 0 ? world[t] : qmul(qinv(made[up] || world[up]), world[t]);
+      if (open && / Finger\d+$/.test(j.name)) {
+        local = qslerp(local, target.rotations[t], open);
+        world[t] = qnorm(qmul(world[up], local));
+      }
       // Keep each track on one side of the sphere so the keys blend the short way.
       const o = f * 4, v = tracks[k].values;
       const flip = f > 0 && local[0] * v[o - 4] + local[1] * v[o - 3] + local[2] * v[o - 2] + local[3] * v[o - 1] < 0 ? -1 : 1;

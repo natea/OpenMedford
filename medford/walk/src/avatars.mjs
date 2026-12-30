@@ -44,6 +44,15 @@ export const MOMENTS = {
 // How far each gait clip is stretched before the next is mixed in: the walk is played up to WALK_FAST
 // times its own pace, then mixed toward the jog played no slower than JOG_SLOW of its own.
 const WALK_FAST = 1.25, WALK_SLOW = 0.6, JOG_SLOW = 0.8;
+// How each clip is eased for these avatars (viewer/retarget.mjs): armsIn lowers the arms toward the body,
+// in radians, and openHands eases the fingers open. The library's broad figure walks with its upper arms
+// 16 to 20 degrees out from its sides and its fists closed, and jogs with its elbows 40 degrees out, which
+// on these avatars looks like someone squaring up. Clips where the hands do something (a call, a shoelace)
+// are left as made.
+export const EASE = {
+  Walk_Loop: {armsIn: 0.17, openHands: 0.6}, Walk_Formal_Loop: {armsIn: 0.2, openHands: 0.6}, Idle_Loop: {armsIn: 0.14, openHands: 0.6},
+  Jog_Fwd_Loop: {armsIn: 0.3, openHands: 0.35}, Sprint_Loop: {armsIn: 0.3, openHands: 0.35}, Dance_Loop: {armsIn: 0.1},
+};
 const HIPS = "Bip01 Pelvis", NECK = "Bip01 Neck", HEAD = "Bip01 Head";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -423,7 +432,7 @@ export function loadAvatars(THREE, opts = {}) {
       if (!fitted) {
         const from = library.clips.get(name);
         if (!from) throw new Error("The moves have no clip named " + name);
-        fitted = retarget(library.skeleton, g.skeleton, g.fitting, from);
+        fitted = retarget(library.skeleton, g.skeleton, g.fitting, from, 30, EASE[name] || {});
         fitted.tracks = fitted.rotations.map(t => new THREE.QuaternionKeyframeTrack(sanitize(t.name) + ".quaternion", fitted.times, t.values));
         g.moves.set(name, fitted);
       }

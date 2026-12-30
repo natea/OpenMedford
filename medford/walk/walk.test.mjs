@@ -2087,7 +2087,9 @@ test("avatars: Simple is the default, and the menu, the notes and the credits sa
 
 const avatarsMod = THREE ? await import("./src/avatars.mjs") : null;
 test("avatars: every moment plays a clip the build keeps, and the gait follows the ground speed", {skip: !THREE && "three is not installed"}, () => {
-  const {MOMENTS, gait} = avatarsMod;
+  const {MOMENTS, gait, EASE} = avatarsMod;
+  for (const name of Object.keys(EASE)) assert.ok(castDoc.moves.clips.includes(name), name + " is a clip the build keeps");
+  assert.ok(EASE.Walk_Loop.armsIn > 0 && EASE.Walk_Loop.openHands > 0, "a walker's arms hang at their sides with open hands");
   for (const [name, m] of Object.entries(MOMENTS)) {
     assert.ok(castDoc.moves.clips.includes(m.clip), name + " plays " + m.clip);
     if (m.seconds) assert.ok(m.seconds[0] > 0 && m.seconds[1] >= m.seconds[0], name);
