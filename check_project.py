@@ -46,6 +46,8 @@ def main():
     run(python, "-m", "medford_walk.ground", "--check")
     run(python, "-m", "medford_walk.skyline", "--check")  # light builder: the distant skyline file
     run(python, "-m", "medford_walk.canopy", "--check")  # green builder: the lidar tree crowns file
+    run(python, "-m", "medford_walk.workzones", "--check")  # People: work zones match the permit list and parcels
+    run(python, "medford/walk/avatars/build.py", "--check")  # People: the Rocketbox avatars match sources.json
     if args.viewer:
         run("node", "medford/walk/bundle.mjs", "--check")
         run("node", "--test", "medford/walk/walk.test.mjs")
@@ -77,16 +79,18 @@ def main():
     run(python, "check_review.py", "CAM-01", "examples/112-berkshire-area.json")
     if args.viewer:
         run(python, "docs/audit/landmarks.py")
+        run(python, "buildings/build.py", "--check")
         run("node", "docs/audit/traffic-rates.mjs")
         run("node", "docs/audit/bike_review.mjs")
         run("node", "docs/audit/river_review.mjs")
         for script in ("grid/atlas.js", "examples/berkshire/block.js", "verify/review.js", "housing/app.js",
-                       "postcards/studio.mjs", "trees/finder.mjs", "topo/app.mjs", "topo/cog.mjs"):
+                       "postcards/studio.mjs", "trees/finder.mjs", "topo/app.mjs", "topo/cog.mjs",
+                       "buildings/app.mjs"):
             run("node", "--check", script)
         run("node", "postcards/build.mjs", "--check")
         run(python, "trees/build.py", "--check")
-        folders = ("viewer", "parking", "traffic", "journey/central", "tour", "tour/people", "tour/then", "tour/stata",
-                   "postcards", "trees", "grid", "shadow", "addresses", "evidence", "topo")
+        folders = ("viewer", "viewer/higher-ed", "parking", "traffic", "river", "journey/central", "tour", "tour/people", "tour/then", "tour/stata",
+                   "postcards", "trees", "grid", "shadow", "addresses", "evidence", "topo", "buildings")
         tests = sorted(p.relative_to(ROOT) for folder in folders for p in (ROOT / folder).glob("*.test.mjs"))
         for script in ("lots/app.js", "lots/map.js", "capacity/app.js", "parking/app.js", "traffic/app.js"):
             run("node", "--check", script)
@@ -94,7 +98,7 @@ def main():
         run("node", "--test", *map(str, workbooks), "capacity/model.test.cjs")
         run("node", "--test", *map(str, tests), "viewer/test-streetlinks.mjs")
         run("node", "--test", "examples/may-lawn-curb/test-checker.mjs")
-        run("node", "--test", "shadow/engine.test.cjs", "shadow/neighbors.test.cjs")
+        run("node", "--test", "shadow/engine.test.cjs", "shadow/map.test.cjs", "shadow/neighbors.test.cjs")
         run("node", "viewer/coverage.cjs", "--check")
         # Medford tree finder (task 4.10). The build check skips without the City snapshot or build libraries.
         run("node", "--check", "medford/trees/finder.mjs")

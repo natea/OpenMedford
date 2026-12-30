@@ -22,6 +22,7 @@ import {turnLabel} from "../../../viewer/walking.mjs";
 const ATLAS = "../atlas.html";
 // The sound effect sources (sound.mjs), from the same place.
 const SFX_SOURCES = "../../audio/sfx/SOURCES.md";
+const AVATAR_SOURCES = "avatars/README.md";
 const $ = s => document.querySelector(s);
 // Phone layout: a narrow screen, or a phone held sideways. COMPACT is the one-row bar with the menu sheet.
 const PHONE = "(max-width:790px),(max-width:1000px) and (max-height:530px)";
@@ -653,6 +654,9 @@ export function createUI(ctx) {
     // The sound effects (sound.mjs): illustration, with the clips' model, licence and prompts listed.
     $("#sources").insertAdjacentHTML("beforeend", " · Sound effects: AI-generated clips (Stable Audio 3 Small SFX) and sounds " +
       `synthesized in the browser, illustration, not recordings of Medford; <a href="${SFX_SOURCES}">sound sources and licence</a>`);
+    // The Rocketbox avatars (avatars.mjs), the People choice of Display: stock figures, illustration.
+    $("#sources").insertAdjacentHTML("beforeend", " · People, when Rocketbox avatars is chosen: Microsoft Rocketbox, MIT; their " +
+      `movement: Universal Animation Library by Quaternius, CC0; stock figures, illustration; <a href="${AVATAR_SOURCES}">avatar sources and licences</a>`);
     $("#city").checked = !!city;
     $("#city").disabled = !m.city;
     $("#city-label").title = m.city ? m.city.notice : "This build has no City of Medford layer (--no-city).";

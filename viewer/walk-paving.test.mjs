@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import * as T from "three";
 import { drawGround } from "./ground.js";
-import { blockFinish, crossingView } from "./walk-paving.mjs";
+import { blendPaving, blockFinish, crossingView } from "./walk-paving.mjs";
 import { pointViewLink } from "./links.mjs";
 import { rampGrades, rampGradeSteps } from "./ramp-grades.mjs";
 import { drawTactile } from "./tactile.mjs";
@@ -35,6 +35,33 @@ function level(mesh,x,y) {
   const ray = new T.Raycaster(new T.Vector3(x,500,-y), new T.Vector3(0,-1,0));
   return ray.intersectObject(mesh)[0]?.point.y;
 }
+
+test("moving onto waterfront pavement blends the cached ground once without editing the city materials", () => {
+  const surface = name => {
+    const mat = new T.MeshStandardMaterial();
+    mat.customProgramCacheKey = () => name;
+    mat.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+        name + "();\n#include <opaque_fragment>");
+    };
+    return { mat };
+  };
+  const city = { pave: surface("aggregate"), walk: surface("stone"), curb: surface("edge") };
+  const bank = { pave: surface("drive"), walk: surface("path"), streetSolid: surface("curb") };
+  const weight = { value: 0 };
+  blendPaving(bank, city, weight);
+  blendPaving(bank, city, weight);
+  for (const key of ["walk", "pave", "curb"]) {
+    const base = city[key].mat, active = bank[key === "curb" ? "streetSolid" : key].mat;
+    const shader = { uniforms: {}, fragmentShader: "#include <color_fragment>\n#include <opaque_fragment>" };
+    active.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.streetMix, weight);
+    assert.equal(shader.fragmentShader.split("uniform float streetMix;").length, 2);
+    assert.ok(shader.fragmentShader.indexOf("vec3 corridorLight") < shader.fragmentShader.indexOf(base.customProgramCacheKey() + "()"));
+    assert.match(shader.fragmentShader, /mix\(outgoingLight, corridorLight, streetMix\)/);
+    assert.ok(!base.customProgramCacheKey().includes("-blend"));
+  }
+});
 
 test("Pinned sidewalk pieces, including otherwise unknown types, retain their source rows", () => {
   assert.equal(data.labels.length,streets.walks.length);
@@ -166,4 +193,48 @@ test("Crossing cameras retain geometry and rooftop settings", () => {
     assert.equal(pointViewLink("#crossing="+key,{roof:true,plain:true}),"#crossing="+key+"~roof~geometry");
   }
   assert.equal(crossingView("constructor"),undefined);
+});
+
+test("Brick and concrete courses follow the curb beside them, around corners too", () => {
+  const cuts = new Map(data.cuts);
+  assert.equal(cuts.size,data.cuts.length);
+  const area = poly => poly.reduce((sum,ring,k) => {
+    let a = 0;
+    for (let i=0; i<ring.length; i+=2) {
+      const j = (i+2)%ring.length;
+      a += (ring[i]*ring[j+1]-ring[j]*ring[i+1])/200;
+    }
+    return sum+(k ? -1 : 1)*Math.abs(a);
+  },0);
+  for (const [i,parts] of data.cuts) {
+    const whole = streets.walks[i];
+    assert.ok(parts.length>1 && data.labels[i][1] !== 3);
+    // Vertices are rounded to a hundredth of a foot. Every surveyed corner stays.
+    close(parts.reduce((sum,[,poly]) => sum+area(poly),0),area(whole),3);
+    const kept = new Set(parts.flatMap(([,poly]) => poly.flatMap(r => r.flatMap((v,k) => k%2 ? [] : [v+","+r[k+1]]))));
+    for (const ring of whole) for (let k=0; k<ring.length; k+=2) assert.ok(kept.has(ring[k]+","+ring[k+1]));
+    for (const [angle] of parts) assert.ok(Number.isInteger(angle) && Math.abs(angle)<=157080);
+  }
+
+  // Brattle, Line and Massachusetts Ave each wrapped a corner in one brick
+  // polygon and drew the courses 20 to 44 degrees off the curb.
+  for (const [x,y] of [[-2292.2,-1743.7],[1743.1,-548.5],[1887.2,-4701.4]]) {
+    let best = [Infinity];
+    for (const line of streets.curbs) for (let i=0; i+3<line.length; i+=2) {
+      const [a,b,c,d] = line.slice(i,i+4).map(v => v/10), l = Math.hypot(c-a,d-b);
+      if (l<15) continue;
+      const t = Math.max(0,Math.min(1,((x-a)*(c-a)+(y-b)*(d-b))/l/l));
+      const gap = Math.hypot(a+t*(c-a)-x,b+t*(d-b)-y);
+      if (gap<best[0]) best = [gap,(c-a)/l,(d-b)/l];
+    }
+    const mesh = block(x,y,true).getObjectByName(sidewalk);
+    const hit = new T.Raycaster(new T.Vector3(x,500,-y),new T.Vector3(0,-1,0)).intersectObject(mesh)[0];
+    const { position: p, uv } = mesh.geometry.attributes, { a, b, c } = hit.face;
+    // Recover the direction in which the first texture axis grows, along the brick.
+    const e = [p.getX(b)-p.getX(a),-(p.getZ(b)-p.getZ(a)),p.getX(c)-p.getX(a),-(p.getZ(c)-p.getZ(a))];
+    const s = uv.getX(b)-uv.getX(a), t = uv.getX(c)-uv.getX(a), det = e[0]*e[3]-e[1]*e[2];
+    const u = [(s*e[3]-t*e[1])/det,(t*e[0]-s*e[2])/det], length = Math.hypot(...u);
+    const lean = Math.abs(u[0]*best[1]+u[1]*best[2])/length;
+    assert.ok(lean<Math.sin(5*Math.PI/180),`courses at ${x},${y} lean ${Math.asin(lean)*180/Math.PI} degrees`);
+  }
 });

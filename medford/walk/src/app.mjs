@@ -370,6 +370,29 @@ async function start() {
     showCars(modules.life.setCarDetail(carSelect.value));
   });
   ctx.on("cars", showCars);
+  // People: Simple (the built-in figures) or Rocketbox avatars (life.mjs setPeopleDetail). Kept in this
+  // browser only. The avatars are fetched only once chosen, and the note says how far that has got.
+  const peopleSelect = $("#peopleDetail"), peopleNote = $("#people-note");
+  const showPeople = st => {
+    const none = st.mode === "avatars" && !!st.error, waiting = st.mode === "avatars" && !none && (!st.total || st.waiting > 0);
+    peopleNote.hidden = !(none || waiting);
+    peopleNote.textContent = none ? "The avatars did not load. The simple figures are drawn instead."
+      : !st.total ? "Fetching the avatars. The simple figures are drawn until they are ready."
+        : `Fetching avatars: ${st.waiting} ${st.waiting === 1 ? "person" : "people"} still to appear.`;
+  };
+  let peoplePref = "simple";
+  try {
+    peoplePref = localStorage.getItem("medfordWalk.people") || "simple";
+  } catch {}
+  peopleSelect.value = ["simple", "avatars"].includes(peoplePref) ? peoplePref : "simple";
+  showPeople(modules.life.setPeopleDetail(peopleSelect.value));
+  peopleSelect.addEventListener("change", () => {
+    try {
+      localStorage.setItem("medfordWalk.people", peopleSelect.value);
+    } catch {}
+    showPeople(modules.life.setPeopleDetail(peopleSelect.value));
+  });
+  ctx.on("people", showPeople);
   W.ready = true;
   modules.ui.credits();
   modules.ui.legend();

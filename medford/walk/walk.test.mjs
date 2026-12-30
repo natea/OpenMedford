@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {existsSync, readFileSync} from "node:fs";
 import {gunzipSync} from "node:zlib";
+import {createHash} from "node:crypto";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, readTarget, step, terrain, tileKey, tileOf,
@@ -2036,4 +2037,138 @@ test("no car parks in a bus's lane: busLane finds a body that would overlap one"
   assert.equal(hit(14, 200, 3.6), false, "one farther out clears the bus");
   assert.equal(hit(-9, 200, 3.6), false, "the other side is the other direction's lane, not this one");
   assert.equal(hit(5.5, 450, 3.6), false, "past the line's end");
+});
+
+// ---------- People: the Rocketbox avatars (src/avatars.mjs, avatars/) ----------
+
+const castDoc = json("medford/walk/avatars/cast.json");
+test("avatars: every cast member's file is the one the build recorded, with its licence beside it", () => {
+  const sources = json("medford/walk/avatars/sources.json");
+  const digest = f => createHash("sha256").update(readFileSync(resolve(root, "medford/walk/avatars", f))).digest("hex");
+  assert.equal(sources.commit, castDoc.avatars.commit, "built from the pinned Rocketbox commit");
+  assert.match(castDoc.avatars.commit, /^[0-9a-f]{40}$/);
+  assert.equal(new Set(castDoc.people.map(p => p.id)).size, castDoc.people.length, "no id twice");
+  for (const who of castDoc.people) {
+    const out = sources.avatars[who.id] && sources.avatars[who.id].output;
+    assert.ok(out, who.id + " is in sources.json");
+    assert.equal(out.file, who.id + ".glb");
+    assert.equal(digest(out.file), out.sha256, out.file);
+    assert.ok(Object.keys(sources.avatars[who.id].inputs).every(k => k.startsWith(castDoc.avatars.root + "/" + who.from + "/")), who.id + " inputs are its own");
+  }
+  for (const age of ["adult", "child"]) assert.ok(castDoc.people.some(p => p.age === age), "the cast has a " + age);
+  for (const who of castDoc.people) assert.ok(who.share === undefined || (who.share > 0 && who.share <= 1), who.id + " share");
+  assert.ok(!castDoc.people.some(p => /^military_/.test(p.id)), "nobody carrying a rifle is in the cast");
+  assert.ok(castDoc.people.filter(p => p.runs).length >= 3, "there are people dressed to run");
+  // Swimwear is worn at a beach only: those two are dealt to a beach and nobody else is, and none runs.
+  const beach = castDoc.people.filter(p => p.at === "beach").map(p => p.id).sort();
+  assert.deepEqual(beach, ["sports_female_01", "sports_male_01"]);
+  // People dressed for a building site are kept for a work zone: a place the City's permit records show
+  // street work at (data/medford/permits).
+  const site = castDoc.people.filter(p => p.at === "workzone").map(p => p.id);
+  assert.deepEqual(site, castDoc.people.filter(p => /^construction_/.test(p.id)).map(p => p.id));
+  assert.equal(site.length, 9);
+  assert.ok(castDoc.people.every(p => p.at === undefined || (["beach", "workzone"].includes(p.at) && !p.runs)), "a place is one the Walk knows, and nobody dressed for one jogs");
+  const avatarsSrc = readFileSync(resolve(root, "medford/walk/src/avatars.mjs"), "utf8"), lifeSrc = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
+  assert.match(avatarsSrc, /\(e\.at \?\? null\) === at/, "the cast is dealt by place");
+  assert.equal((lifeSrc.match(/cast\.want\([^)]*"beach"\)/g) || []).length, 1, "only the beach asks for beach wear");
+  assert.match(lifeSrc, /cast\.want\(a\.kind, a\.pid, doubles\(x, y, a\)\) \?\? cast\.want\(a\.kind, a\.pid, null\)/, "the street never does");
+  // Every zone is a permit in the list that this project read as street work, at a place inside the city's extent.
+  const zones = json("data/medford/permits/workzones.json"), permitRows = readFileSync(resolve(root, "data/medford/permits/street-work.csv"), "utf8").trim().split("\n").slice(1).map(l => l.split(","));
+  assert.equal(permitRows.length, zones.permits);
+  const street = new Map(permitRows.map(r => [r[0], r]));
+  assert.ok(zones.zones.length > 0 && zones.active_days > 0);
+  for (const z of zones.zones) {
+    assert.ok(Math.abs(z.x) < 20000 && Math.abs(z.y) < 20000, z.address);
+    for (const q of z.permits) {
+      assert.equal(street.get(q.permit)?.at(-1), "yes", q.permit + " is read as street work");
+      assert.equal(street.get(q.permit)[5], q.issued);
+    }
+  }
+  const placed = zones.zones.flatMap(z => z.permits).length;
+  assert.equal(placed + zones.unplaced.length, permitRows.filter(r => r.at(-1) === "yes").length, "a permit is placed or listed as unplaced, never dropped");
+  assert.match(lifeSrc, /data\/medford\/permits\/workzones\.json/);
+  const licence = readFileSync(resolve(root, "medford/walk/avatars/LICENSE-ROCKETBOX.md"), "utf8");
+  assert.match(licence, /MIT License/);
+  assert.match(licence, /Copyright \(c\) 2020 Microsoft/);
+  assert.ok(licence.includes(castDoc.avatars.commit));
+  const readme = readFileSync(resolve(root, "medford/walk/avatars/README.md"), "utf8");
+  for (const text of [castDoc.avatars.commit, castDoc.moves.sha256, "CC0", "MIT", castDoc.moves.page, castDoc.avatars.repository])
+    assert.ok(readme.includes(text), "the README names " + text);
+});
+
+test("avatars: Simple is the default, and the menu, the notes and the credits say what the choice is", () => {
+  const html = readFileSync(resolve(root, "medford/walk/index.html"), "utf8");
+  const select = html.match(/<select id="peopleDetail">([\s\S]*?)<\/select>/)[1];
+  assert.deepEqual([...select.matchAll(/value="(\w+)"/g)].map(m => m[1]), ["simple", "avatars"], "Simple is first, so it is what a new visitor gets");
+  assert.ok(html.indexOf('id="peopleDetail"') > html.indexOf('<details id="display"'), "inside the Display menu");
+  const app = readFileSync(resolve(root, "medford/walk/src/app.mjs"), "utf8");
+  assert.match(app, /medfordWalk\.people/);
+  // The two kinds are never drawn together: no built-in figure stands in for an avatar.
+  const life = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
+  assert.match(life, /a\.hidden = avatarsOn\(\) && !made/);
+  assert.match(life, /a\.actor\.visible = !a\.hidden/);
+  assert.match(life, /!avatarsOn\(\) \? "wheelchair"/);
+  const ui = readFileSync(resolve(root, "medford/walk/src/ui.mjs"), "utf8");
+  assert.match(ui, /Microsoft Rocketbox, MIT/);
+  assert.match(ui, /Quaternius.*CC0/);
+});
+
+const avatarsMod = THREE ? await import("./src/avatars.mjs") : null;
+test("avatars: every moment plays a clip the build keeps, and the gait follows the ground speed", {skip: !THREE && "three is not installed"}, () => {
+  const {MOMENTS, gait, EASE} = avatarsMod;
+  for (const name of Object.keys(EASE)) assert.ok(castDoc.moves.clips.includes(name), name + " is a clip the build keeps");
+  assert.ok(EASE.Walk_Loop.armsIn > 0 && EASE.Walk_Loop.openHands > 0, "a walker's arms hang at their sides with open hands");
+  for (const [name, m] of Object.entries(MOMENTS)) {
+    assert.ok(castDoc.moves.clips.includes(m.clip), name + " plays " + m.clip);
+    if (m.seconds) assert.ok(m.seconds[0] > 0 && m.seconds[1] >= m.seconds[0], name);
+  }
+  assert.ok(Object.values(MOMENTS).some(m => m.share > 0));
+  // The measured clips: a 0.98 m/s walk and a 6.0 m/s jog (viewer/retarget.test.mjs measures them).
+  const walk = {speed: 0.98, duration: 1.2}, jog = {speed: 6, duration: 0.7};
+  assert.deepEqual(gait(0.98, walk, jog), {r: 0, cycle: 1.2}, "at the clip's own pace the walk plays as recorded");
+  assert.equal(gait(1.2, walk, jog).r, 0, "a brisk walk is still a walk");
+  assert.ok(gait(1.2, walk, jog).cycle < 1.2, "with quicker steps");
+  assert.ok(Math.abs(gait(0.2, walk, jog).cycle - 1.2 / 0.6) < 1e-9, "a crawl is never slower than 0.6 of the clip");
+  const mixed = gait(3, walk, jog);
+  assert.ok(mixed.r > 0 && mixed.r < 1, "between them the two are mixed");
+  assert.equal(gait(6, walk, jog).r, 1, "at the jog's pace it is all jog");
+  assert.ok(Math.abs(gait(6, walk, jog).cycle - 0.7) < 1e-9);
+  assert.ok(gait(1, walk, jog, true).r >= 0.34, "a runner keeps a third of the jog at any pace");
+  let last = Infinity;
+  for (let u = 0.6; u <= 7; u += 0.2) {
+    const c = gait(u, walk, jog).cycle;
+    assert.ok(c > 0.3 && c <= last + 0.35, "steps do not lurch between paces, at " + u.toFixed(1) + " m/s");
+    last = c;
+  }
+});
+
+// --- Live Medford (light.mjs): the shared Cambridge weather watcher, unchanged ---
+import {LOOKS, sourceNote} from "./src/light.mjs";
+import * as liveWeather from "../../viewer/live-weather.js";
+import * as sharedRain from "../../viewer/rain.js";
+
+test("Live Medford is offered last in the Light list and is not the default", () => {
+  assert.deepEqual(LOOKS.at(-1), ["live", "Live Medford"]);
+  assert.equal(LOOKS[0][0], "springAfterRain");
+  assert.equal(writeState({mode: "illustrated", city: true, light: "live", x: 0, y: 0, heading: 0}), "?light=live#0.0,0.0,0");
+});
+
+test("the shared weather and rain modules still export what Live Medford uses", () => {
+  assert.equal(typeof liveWeather.watchLiveWeather, "function");
+  assert.equal(typeof sharedRain.precipitation, "function");
+  // The look the watcher hands over carries what light.mjs reads.
+  const look = liveWeather.resolveLiveLook(liveWeather.solarPosition(new Date(Date.UTC(2026, 0, 15, 17))),
+    {wet: true, precipitation: "snow", wind: [1, 2], cloudCover: 100, summary: "Snow"});
+  assert.equal(look.name, "rain");
+  assert.equal(look.precipitation, "snow");
+  assert.deepEqual(look.wind, [1, 2]);
+  assert.equal(look.nightFactor, 0);
+  assert.equal(liveWeather.liveStatus(new Date(), null), "Solar time only (weather offline)");
+});
+
+test("the status line says where a reading came from", () => {
+  assert.match(sourceNote("NWS KBOS"), /Boston Logan.*not in Medford/);
+  assert.match(sourceNote("Open-Meteo"), /estimate for Cambridge/);
+  assert.match(sourceNote(undefined), /Sun position only/);
+  for (const s of ["NWS KBOS", "Open-Meteo"]) assert.match(sourceNote(s), /illustration/);
 });

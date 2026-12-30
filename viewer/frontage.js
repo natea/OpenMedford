@@ -3,6 +3,8 @@
 import { longfellowFront } from "./longfellow.js";
 import * as T from "three";
 import { finishNow } from "./slices.mjs";
+import { projectedTrim } from "./window-mask.mjs";
+import { trimCells, trimShapes } from "./trim-cells.mjs";
 import { detailBay, belt } from "./details.js";
 import { storefront } from "./shop.js";
 import { streetDirection, wallSupports, shopClearance } from "./entry.js";
@@ -111,14 +113,15 @@ function color(c) {
   if (!palettes.has(c)) palettes.set(c, new T.Color(c));
   return palettes.get(c);
 }
-export function frontageStyle(b, key) {
+export function frontageStyle(b, key, paint) {
   const seed = Math.imul(b[4], 2654435761) >>> 0;
   const wall = b[9]?.wall || paints[(seed >>> 10) % paints.length];
   const trim = b[9]?.trim || ["#efe8d6", "#ede6db", "#fbf8f0", "#e7e4dc"][seed % 4];
   const accent =
     b[9]?.accent || ["#3f5054", "#4f5a44", "#704738", "#354b57", "#745d50", "#454744"][seed % 6];
   const kind = key === "wood" ? "wood" : key;
-  return { wall, trim, accent, kind, seed, year: b[7]?.[3] || 0, style: b[7]?.[1] || "" };
+  const style = { wall, trim, accent, kind, seed, year: b[7]?.[3] || 0, style: b[7]?.[1] || "" };
+  return paint ? { ...style, ...paint, customPaint:true } : style;
 }
 const surfaces = new Map();
 export function finish(mat) {
@@ -143,12 +146,36 @@ function reliefRuns(b, planes, entry, shop, lobby) {
     if (Math.round((cut - .65) / r.band) === 1) {
       // A wide horizontal edge identifies the lower roof line. Require
       // the nominal top to lack enough backing for a standard bay.
-      let ledge = 0;
+      let ledge = 0, middle;
       for (const [pts, s] of tris) for (let i = 0; i < 3; i++) {
         const j = (i + 1) % 3, z = pts[i][2];
-        if (z <= cut - .65 && z >= Math.max(7, cut * .65) &&
-            Math.abs(z - pts[j][2]) < .02 && Math.abs(s[i] - s[j]) >= 7)
-          ledge = Math.max(ledge, Math.min(z, pts[j][2]));
+        const lower = Math.min(z, pts[j][2]), width = Math.abs(s[i] - s[j]);
+        if (z > cut - .65 || lower < 7 || width < 7) continue;
+        // A long residential eave can slope a few inches. Use its
+        // lower end, and only if the full bay is backed by wall below.
+        const rise = Math.abs(z - pts[j][2]);
+        if (rise >= .02 && !(b.residential && width >= 15 &&
+            rise <= Math.min(.2, width * .01))) continue;
+        if (lower >= cut * .65) ledge = Math.max(ledge, lower);
+        if (rise >= .02) continue;
+        // A low eave between two taller ends can suppress all the
+        // middle windows. Only split at a measured horizontal edge.
+        const l = Math.min(s[i], s[j]), h = Math.max(s[i], s[j]);
+        if (b.residential && l - r.min >= 7 && r.max - h >= 7)
+          middle = [l, h, lower];
+      }
+      if (middle) {
+        const [l, h, eave] = middle;
+        const ends = supportedRuns(tris, .5, cut - .35);
+        const base = supportedRuns(tris, .5, eave - .05);
+        if (ends.length === 2 && base.length === 1 &&
+            Math.abs(ends[0][1] - l) < .05 && Math.abs(ends[1][0] - h) < .05 &&
+            base[0][0] <= l && base[0][1] >= h) {
+          planes.delete(r);
+          for (const [min, max] of ends) additions.push([{ ...r, min, max }, tris]);
+          additions.push([{ ...r, min: l, max: h, cut: eave }, tris]);
+          continue;
+        }
       }
       if (ledge && !supportedRuns(tris, .5, cut - .65).some(([a, b]) => b - a >= 5))
         cut = ledge;
@@ -180,38 +207,82 @@ export function relief(group, mats, opts = {}) {
   // Near-wall depth (heads, sills, entrance reveals). Mobile limits follow walk.js's 700 px rule.
   const mobile = opts.mobile ?? (globalThis.innerWidth ?? 1024) < 700;
   const lim = depthLimits(mobile);
-  let entries = 0;
-  const blocks = [],
+  // A new block brings different neighbors. An entrance across the street
+  // must not displace the trim on a door directly in front of the camera.
+  // Keep the reveal budget local to the wall batch (one batch off Walk).
+  const reveals = trimCells(opts.trimCell, () => ({ count: 0 }));
+  const projected = opts.windowBlend && new Set();
+  const cells = trimCells(opts.trimCell),
     glass = [],
-    footings = [],
+    footings = opts.footings ?? [],
     profiles = new Map();
+  // Profiled frames have many more faces than a plain box. Give only
+  // the busy profiles spatial batches so rare shapes stay a single draw.
+  function profileBatches([name, items]) {
+    const material = name === "opal" ? opal : profileFinish;
+    if (!opts.trimCell || items.length < 400) return [[items, material, false, name]];
+    const patches = trimCells(opts.trimCell * 1.5);
+    for (const item of items) patches.at(item[1], item[2]).push(item);
+    return Array.from(patches.lists(), patch => [patch, material, false, name]);
+  }
+  // Large commercial walls and small frontages use the same transform,
+  // trim material and room attributes. Keep their ownership per instance.
+  function include(metal, panes) {
+    // Commercial relief projects over an already painted window grid.
+    // Fade those added parts on the same schedule as residential trim.
+    let previous;
+    for (const item of metal) {
+      if (projected && item[0] !== previous) projected.add(previous = item[0]);
+      cells.at(item[1], item[2]).push(item);
+    }
+    for (const item of panes) glass.push(item);
+  }
   function* flushSteps() {
+    const shape = trimShapes();
     for (const [items, material, isGlass, profile] of [
-      [blocks, mats.solid.mat, false],
+      ...Array.from(cells.lists(), items => [items, mats.solid.mat, false]),
       [glass, mats.glass.mat, true],
       [footings, mats.brick.mat, false],
-      ...Array.from(profiles, ([name, items]) => [items, name === "opal" ? opal : profileFinish, false, name]),
+      ...[...profiles].flatMap(profileBatches),
     ]) {
       if (!items.length) continue;
       yield;
       const mesh = new T.InstancedMesh(
-        profile === "canvas" ? canvasProfile() : profile === "opal" ? new T.BoxGeometry() :
-          profile ? windowProfile(profile) : isGlass ? new T.PlaneGeometry() : new T.BoxGeometry(),
+        isGlass ? new T.PlaneGeometry() : shape(profile, () =>
+          profile === "canvas" ? canvasProfile() : !profile || profile === "opal" ? new T.BoxGeometry() :
+            windowProfile(profile)),
         profile ? material : finish(material),
         items.length,
       );
       if (profile === "canvas" || profile === "opal") mesh.userData.workProfile = profile;
       else if (profile) mesh.userData.windowProfile = profile;
       const rows = (mesh.userData.instances = new Uint32Array(items.length));
-      const m = new T.Matrix4();
+      // The new instances are identity matrices. Place each face in its
+      // wall's tangent frame without constructing a matrix or a new color
+      // for each sash. Keep the same column order as Matrix4.set().
+      const matrix = mesh.instanceMatrix.array;
+      const rgb = new Float32Array(items.length * 3);
+      const sky = isGlass && color("#eaf1f2"), tint = isGlass && new T.Color();
       for (let i = 0; i < items.length; i++) {
         if (i && i % 1024 === 0) yield;
         const [row, X, Y, H, nx, ny, w, h, d, c] = items[i];
-        m.set(-ny * w, 0, nx * d, X, 0, h, 0, H, -nx * w, 0, -ny * d, -Y, 0, 0, 0, 1);
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, isGlass ? color(c).clone().lerp(color("#eaf1f2"), 0.67) : color(c));
+        const j = i * 16;
+        matrix[j] = -ny * w;
+        matrix[j + 2] = -nx * w;
+        matrix[j + 5] = h;
+        matrix[j + 8] = nx * d;
+        matrix[j + 10] = -ny * d;
+        matrix[j + 12] = X;
+        matrix[j + 13] = H;
+        matrix[j + 14] = -Y;
+        const col = isGlass ? tint.copy(color(c)).lerp(sky, .67) : color(c);
+        rgb[3 * i] = col.r;
+        rgb[3 * i + 1] = col.g;
+        rgb[3 * i + 2] = col.b;
         rows[i] = row;
       }
+      mesh.instanceColor = new T.InstancedBufferAttribute(rgb, 3);
+      if (projected && items !== footings) projectedTrim(group, mesh, rows, projected);
       if (isGlass) {
         // Every pane knows which room it looks into. Both sashes of a window share one.
         const { room, pane } = instanceRooms(items.map((q) => q[10]), items.map((q) => q[11]));
@@ -221,15 +292,19 @@ export function relief(group, mats, opts = {}) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.castShadow = !isGlass && profile !== "opal";
       mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
+      // Walk seats the instances on terrain and computes final bounds
+      // before publication. Avoid a second scan of every matrix here.
+      if (!opts.trimCell) mesh.computeBoundingSphere();
       mesh.name = isGlass ? "Glazing" : "Architectural trim";
       group.add(mesh);
     }
   }
-  function building(b, faces, levels, site, style, dist, streets) {
+  function building(b, faces, levels, site, style, dist, streets, adjoining, mask) {
+    if (projected) projected.add(b[4]);
     const row = b[4],
       cx = (b.box[0] + b.box[2]) / 2,
       cy = (b.box[1] + b.box[3]) / 2;
+    const blocks = cells.at(cx, cy);
     const planes = new Map();
     for (const [pts, s, r] of faces) {
       if (!planes.has(r)) planes.set(r, []);
@@ -308,7 +383,9 @@ export function relief(group, mats, opts = {}) {
           ?? (Math.sign(d - cx * r.nx - cy * r.ny) || 1),
         nx = side * r.nx,
         ny = side * r.ny;
-      const near = dist < trim,
+      // Pane size, spacing and sash colors belong to the opening. Keep
+      // them for its entire lifetime, including on low apartment blocks.
+      const near = dist < Math.max(trim, opts.windows ?? 0),
         front = site ? nx * site.u + ny * site.v > 0.6 : true;
       const low = style.kind === "wood" && end > 14 ? 1.75 : 0.65;
       const count = Math.max(1, Math.min(20, Math.round((end - 0.65) / r.band)));
@@ -328,8 +405,9 @@ export function relief(group, mats, opts = {}) {
         });
       let mid = center,
         bottom = low;
-      const kind = style.kind === "glass" || style.kind === "metal" || !b.residential ? OFFICE : HOME;
-      let room = null;
+      const residential = b.residential || b.homeWing;
+      const kind = style.kind === "glass" || style.kind === "metal" || !residential ? OFFICE : HOME;
+      let room = null, candidate = null;
       function put(arr, a, h, depth, width, height, thick, c) {
         if (
           width <= 0 ||
@@ -339,10 +417,12 @@ export function relief(group, mats, opts = {}) {
         )
           return;
         const t = mid - side * a;
-        arr.push([
+        const X = r.nx * d + r.ny * t + nx * depth;
+        const Y = r.ny * d - r.nx * t + ny * depth;
+        const part = [
           row,
-          r.nx * d + r.ny * t + nx * depth,
-          r.ny * d - r.nx * t + ny * depth,
+          X,
+          Y,
           bottom + h,
           nx,
           ny,
@@ -351,11 +431,14 @@ export function relief(group, mats, opts = {}) {
           thick,
           c,
           ...(arr === glass ? [room ?? [width + 4.5, bh, row + mid, kind], [room ? a : 0, h, width, height]] : []),
-        ]);
+        ];
+        arr ??= cells.at(X, Y);
+        if (candidate) candidate.push([arr,part]);
+        else arr.push(part);
       }
       const box = (a, z, k, u, v, w, c, profile) => {
         if (profile && !profiles.has(profile)) profiles.set(profile, []);
-        put(profile ? profiles.get(profile) : blocks, a, z, k, u, v, w, c);
+        put(profile ? profiles.get(profile) : null, a, z, k, u, v, w, c);
       };
       const pane = (a, z, k, u, v, c) => put(glass, a, z, k, u, v, 1, c);
       const whole = (z, l = r.min + 0.1, h = r.max - 0.1) =>
@@ -398,10 +481,13 @@ export function relief(group, mats, opts = {}) {
           continue;
         }
       }
-      if (site && r === site.reg && near && dist < lim.entryFt && entries < lim.maxEntries) {
-        mid = site.center;
-        bottom = 0;
-        if (entryReveal(site, box, style.trim, lim)) entries++;
+      if (site && r === site.reg && near && dist < lim.entryFt + (opts.overlap ?? 0)) {
+        const bucket = reveals.at(cx, cy);
+        if (bucket.count < lim.maxEntries) {
+          mid = site.center;
+          bottom = 0;
+          if (entryReveal(site, box, style.trim, lim)) bucket.count++;
+        }
       }
       const p = {
         ...style,
@@ -474,9 +560,16 @@ export function relief(group, mats, opts = {}) {
               whole(top - .65, mid - span, mid + span);
             const wide = commercial && supported(p.width * .5);
             if (!wide && !supported(Math.min(2.32, p.width * .445))) continue;
+            // Hold a complete bay while testing an overlapping wall
+            // on this solid or a neighboring building. Its sash may
+            // still fit between a corner and the end of this run.
+            if (mask || adjoining?.blocked(r.nx*d+r.ny*mid,r.ny*d-r.nx*mid,nx,ny,
+                p.width+.12,bottom+.75,.77)) candidate=[];
             p.seed = (style.seed + level * 109 + i * 31) >>> 0;
             room = [Math.max(slot - 0.3, p.width), bh, (p.seed % 9973) * 0.37, kind];
-            const enhanced = p.quality && dist < lim.bayFt;
+            // Keep the projected sill, cap and their mouldings at the same
+            // depth throughout the high-detail part of the wall.
+            const enhanced = p.quality && dist < Math.max(lim.bayFt + (opts.overlap ?? 0), opts.finish ?? 0);
             if (wide) {
               const [ex, ey] = opts.eye || [cx, cy];
               const close = near && Math.hypot(r.nx*d+r.ny*mid-ex, r.ny*d-r.nx*mid-ey, bottom) <
@@ -490,16 +583,26 @@ export function relief(group, mats, opts = {}) {
                 workBay({ ...p, height: Math.min(14,bh) }, scheme, box, pane, close);
               }
               stats.bays++;
-            } else if (b.homeDetail && p.quality) {
+            } else if (b.homeDetail && (p.quality || candidate)) {
               const [ex, ey] = opts.eye || [cx, cy];
               const range = Math.hypot(r.nx*d+r.ny*mid-ex, r.ny*d-r.nx*mid-ey, bottom);
-              homeWindow(p, style.seed, box, pane, enhanced ? lim : null, range < (opts.finish ?? (mobile ? 60 : 110)));
+              // The coarser sash can be wider than the close-up sash.
+              // Use one outline at both distances next to a party wall.
+              homeWindow(p.quality ? p : { ...p, quality:1 }, style.seed, box, pane,
+                enhanced ? lim : null, near && range < (opts.finish ?? (mobile ? 60 : 110)));
             } else {
               const deep = enhanced ? deepBay(box, pane, lim) : null;
               detailBay(p, deep ? deep.box : box, deep ? deep.pane : pane);
               deep?.flush();
             }
             room = null;
+            if (candidate) {
+              const parts=candidate;
+              candidate=null;
+              if (mask && !mask.fit(r,d,parts,glass,site)) continue;
+              if (adjoining && parts.some(([target,part])=>target===glass && adjoining.covered(part))) continue;
+              for (const [target,part] of parts) target.push(part);
+            }
             placed++;
           }
         }
@@ -508,5 +611,5 @@ export function relief(group, mats, opts = {}) {
     if (stats && (stats.bays || stats.courses || stats.frames)) b.workFront = stats;
     return placed;
   }
-  return { building, flushSteps, flush: () => finishNow(flushSteps()) };
+  return { building, include, flushSteps, flush: () => finishNow(flushSteps()) };
 }

@@ -1,0 +1,36 @@
+// Restrict the added illustrations to the range of mesh sizes handled by
+// Walk's close residential detail. Keep estimates off superseded buildings.
+const finishes = new Set(["brick", "stone", "concrete", "shingle", "siding", "clapboard", "stucco"]);
+export const maxSpan=175;
+
+export function residentialShell(b) {
+  const model=b[6], record=b[7], material=record?.[0];
+  if (b[2] !== "BLDG" || !b[1] || !b.housing || b.use !== "Residential" ||
+      b.business || b.sharedSite || b[9] || !/^\d/.test(b.address) ||
+      !model || model[1]<70 || model[4]<10 || model[4]>=93 ||
+      record?.[3]>Number(model[0].slice(0,4))) return false;
+  const [w,s,e,n]=b.box;
+  return Math.max(e-w,n-s)<=maxSpan && (material ? finishes.has(material) : model[4]<=61);
+}
+
+// These existing doorless wings sit at least eight feet from a model
+// on their own parcel. select.mjs checks the exact neighbouring specs.
+const wings = new Map([
+  [368,4895], [1295,8576], [4226,4210], [5062,5055], [5442,15879],
+  [8527,8525], [9490,9499], [11193,11256], [14495,14520],
+]);
+export function separateWing(b,main) {
+  return !!main && wings.get(b[4])===main[4];
+}
+
+// Do not infer a front door or reassign an address on a secondary solid.
+// An explicit study can separately document an entrance with City points.
+export function residentialWing(b,lots) {
+  if (b.residential || !(b[5]?.[0]?.[1]>=85) || b[6][4]<19 || b[6][4]>55) return false;
+  const [w,s,e,n]=b.box;
+  if (Math.min(e-w,n-s)<14) return false;
+  return b[5].every(([i]) => {
+    const p=lots[i], main=p?.main;
+    return p?.[7]==="Residential" && main!==b && main?.residential && residentialShell(main);
+  });
+}
