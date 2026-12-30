@@ -20,7 +20,7 @@
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {createNPC, npcSpeed} from "../../../viewer/street-people.mjs";
 import {loadAvatars, MOMENTS} from "./avatars.mjs";
-import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
+import {BUS_REAR_SIGN, busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
 import {RIDES, createRider} from "./riders.mjs";
 import {collection, dayNumber, service, streetDay} from "./waste.mjs";
@@ -2063,12 +2063,12 @@ export function createLife(ctx) {
     if (sign) {
       // Panels in the bus model's own frame (front toward +z): over the windscreen, on the door side
       // and on the rear sign box.
-      if (!signPanels) signPanels = {head: new THREE.PlaneGeometry(6.4, 1.2), side: new THREE.PlaneGeometry(2.7, 0.95), rear: new THREE.PlaneGeometry(2.6, 1.05)};
+      if (!signPanels) signPanels = {head: new THREE.PlaneGeometry(6.4, 1.2), side: new THREE.PlaneGeometry(2.7, 0.95), rear: new THREE.PlaneGeometry(BUS_REAR_SIGN.w, BUS_REAR_SIGN.h)};
       const route = live ? live.route : line.route;
       const name = live ? "live bus sign (" + sign.text + ")" : "bus route sign (route " + route + ")";
       mesh.add(signPanel(signPanels.head, sign.head, 0, 8.52, 20.0, 0, name, live),
         signPanel(signPanels.side, sign.number, -4.47, 8.08, 11.34, -Math.PI / 2, name, live),
-        signPanel(signPanels.rear, sign.number, 0, 7.76, -19.95, Math.PI, name, live));
+        signPanel(signPanels.rear, sign.number, BUS_REAR_SIGN.x, BUS_REAR_SIGN.y, BUS_REAR_SIGN.z, Math.PI, name, live));
       mesh.userData.route = route;
     }
     return [mesh];
