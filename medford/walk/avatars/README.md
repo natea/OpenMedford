@@ -34,8 +34,8 @@ not full of firefighters.
 
 The two in swimwear (`Sports_Female_01`, `Sports_Male_01`) carry `"at": "beach"` in `cast.json`. They
 are never cast on a street. They stand on the sand of a beach mapped in OpenStreetMap (`natural=beach`;
-Medford's extract has one, at Wright's Pond) and nobody else is cast there. Where they stand on the
-sand is illustration.
+Medford's extract has one, at Wright's Pond) and nobody else is cast there. The two stand side by side at the
+water's edge, looking out over the pond; where they stand is illustration.
 
 The nine dressed for a building site (`Construction_*`) carry `"at": "workzone"`. They are never cast
 on a street either. They are kept for work zones: places where the City of Medford's permit records
