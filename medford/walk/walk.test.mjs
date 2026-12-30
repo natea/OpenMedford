@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {existsSync, readFileSync} from "node:fs";
 import {gunzipSync} from "node:zlib";
+import {createHash} from "node:crypto";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {blocked, bucket, frameStats, inRings, parcelsAt, parseHeights, rangeIndex, readState, readTarget, step, terrain, tileKey, tileOf,
@@ -2036,4 +2037,79 @@ test("no car parks in a bus's lane: busLane finds a body that would overlap one"
   assert.equal(hit(14, 200, 3.6), false, "one farther out clears the bus");
   assert.equal(hit(-9, 200, 3.6), false, "the other side is the other direction's lane, not this one");
   assert.equal(hit(5.5, 450, 3.6), false, "past the line's end");
+});
+
+// ---------- People: the Rocketbox avatars (src/avatars.mjs, avatars/) ----------
+
+const castDoc = json("medford/walk/avatars/cast.json");
+test("avatars: every cast member's file is the one the build recorded, with its licence beside it", () => {
+  const sources = json("medford/walk/avatars/sources.json");
+  const digest = f => createHash("sha256").update(readFileSync(resolve(root, "medford/walk/avatars", f))).digest("hex");
+  assert.equal(sources.commit, castDoc.avatars.commit, "built from the pinned Rocketbox commit");
+  assert.match(castDoc.avatars.commit, /^[0-9a-f]{40}$/);
+  assert.equal(new Set(castDoc.people.map(p => p.id)).size, castDoc.people.length, "no id twice");
+  for (const who of castDoc.people) {
+    const out = sources.avatars[who.id] && sources.avatars[who.id].output;
+    assert.ok(out, who.id + " is in sources.json");
+    assert.equal(out.file, who.id + ".glb");
+    assert.equal(digest(out.file), out.sha256, out.file);
+    assert.ok(Object.keys(sources.avatars[who.id].inputs).every(k => k.startsWith(castDoc.avatars.root + "/" + who.from + "/")), who.id + " inputs are its own");
+  }
+  for (const age of ["adult", "child"]) assert.ok(castDoc.people.some(p => p.age === age), "the cast has a " + age);
+  for (const who of castDoc.people) assert.ok(who.share === undefined || (who.share > 0 && who.share <= 1), who.id + " share");
+  assert.ok(!castDoc.people.some(p => /^military_/.test(p.id)), "nobody carrying a rifle is in the cast");
+  assert.ok(castDoc.people.filter(p => p.runs).length >= 3, "there are people dressed to run");
+  const licence = readFileSync(resolve(root, "medford/walk/avatars/LICENSE-ROCKETBOX.md"), "utf8");
+  assert.match(licence, /MIT License/);
+  assert.match(licence, /Copyright \(c\) 2020 Microsoft/);
+  assert.ok(licence.includes(castDoc.avatars.commit));
+  const readme = readFileSync(resolve(root, "medford/walk/avatars/README.md"), "utf8");
+  for (const text of [castDoc.avatars.commit, castDoc.moves.sha256, "CC0", "MIT", castDoc.moves.page, castDoc.avatars.repository])
+    assert.ok(readme.includes(text), "the README names " + text);
+});
+
+test("avatars: Simple is the default, and the menu, the notes and the credits say what the choice is", () => {
+  const html = readFileSync(resolve(root, "medford/walk/index.html"), "utf8");
+  const select = html.match(/<select id="peopleDetail">([\s\S]*?)<\/select>/)[1];
+  assert.deepEqual([...select.matchAll(/value="(\w+)"/g)].map(m => m[1]), ["simple", "avatars"], "Simple is first, so it is what a new visitor gets");
+  assert.ok(html.indexOf('id="peopleDetail"') > html.indexOf('<details id="display"'), "inside the Display menu");
+  const app = readFileSync(resolve(root, "medford/walk/src/app.mjs"), "utf8");
+  assert.match(app, /medfordWalk\.people/);
+  // The two kinds are never drawn together: no built-in figure stands in for an avatar.
+  const life = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
+  assert.match(life, /a\.hidden = avatarsOn\(\) && !made/);
+  assert.match(life, /a\.actor\.visible = !a\.hidden/);
+  assert.match(life, /!avatarsOn\(\) \? "wheelchair"/);
+  const ui = readFileSync(resolve(root, "medford/walk/src/ui.mjs"), "utf8");
+  assert.match(ui, /Microsoft Rocketbox, MIT/);
+  assert.match(ui, /Quaternius.*CC0/);
+});
+
+const avatarsMod = THREE ? await import("./src/avatars.mjs") : null;
+test("avatars: every moment plays a clip the build keeps, and the gait follows the ground speed", {skip: !THREE && "three is not installed"}, () => {
+  const {MOMENTS, gait, EASE} = avatarsMod;
+  for (const name of Object.keys(EASE)) assert.ok(castDoc.moves.clips.includes(name), name + " is a clip the build keeps");
+  assert.ok(EASE.Walk_Loop.armsIn > 0 && EASE.Walk_Loop.openHands > 0, "a walker's arms hang at their sides with open hands");
+  for (const [name, m] of Object.entries(MOMENTS)) {
+    assert.ok(castDoc.moves.clips.includes(m.clip), name + " plays " + m.clip);
+    if (m.seconds) assert.ok(m.seconds[0] > 0 && m.seconds[1] >= m.seconds[0], name);
+  }
+  assert.ok(Object.values(MOMENTS).some(m => m.share > 0));
+  // The measured clips: a 0.98 m/s walk and a 6.0 m/s jog (viewer/retarget.test.mjs measures them).
+  const walk = {speed: 0.98, duration: 1.2}, jog = {speed: 6, duration: 0.7};
+  assert.deepEqual(gait(0.98, walk, jog), {r: 0, cycle: 1.2}, "at the clip's own pace the walk plays as recorded");
+  assert.equal(gait(1.2, walk, jog).r, 0, "a brisk walk is still a walk");
+  assert.ok(gait(1.2, walk, jog).cycle < 1.2, "with quicker steps");
+  assert.ok(Math.abs(gait(0.2, walk, jog).cycle - 1.2 / 0.6) < 1e-9, "a crawl is never slower than 0.6 of the clip");
+  const mixed = gait(3, walk, jog);
+  assert.ok(mixed.r > 0 && mixed.r < 1, "between them the two are mixed");
+  assert.equal(gait(6, walk, jog).r, 1, "at the jog's pace it is all jog");
+  assert.ok(Math.abs(gait(6, walk, jog).cycle - 0.7) < 1e-9);
+  assert.ok(gait(1, walk, jog, true).r >= 0.34, "a runner keeps a third of the jog at any pace");
+  let last = Infinity;
+  for (let u = 0.6; u <= 7; u += 0.2) {
+    const c = gait(u, walk, jog).cycle;
+    assert.ok(c > 0.3 && c <= last + 0.35, "steps do not lurch between paces, at " + u.toFixed(1) + " m/s");
+    last = c;
+  }
 });
