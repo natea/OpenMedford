@@ -919,6 +919,11 @@ export function createUI(ctx) {
     if (!hit) return hideInfo();
     // A live MBTA vehicle is what was tapped, even in front of a building: its card offers Ride along.
     for (let o = hit.object; o && o !== ctx.world; o = o.parent) {
+      // A listing sign is what was tapped, even in front of the building it stands by (listings-panel.mjs).
+      if (o.userData.kind === "listing" && o.userData.describe) {
+        ctx.W.selected = o.userData.record;
+        return showInfo(o.userData.describe());
+      }
       if (o.userData.live && ctx.W.ride) {
         ctx.W.selected = {live: o.userData.live.id};
         return showInfo(ctx.W.ride.card(o.userData.live.id));

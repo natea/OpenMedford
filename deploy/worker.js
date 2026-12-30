@@ -8,9 +8,16 @@
 // GET /anything.md renders the committed Markdown file as a page with the site header (deploy/markdown.js).
 //   /anything.md?raw returns the file itself as plain text.
 //
+// GET /api/listings returns this site's saved copy of RentCast's Medford sale and rental listings, for
+//   the Walk's "For sale and for rent" panel. The Worker asks RentCast itself once a week (the cron in
+//   wrangler.jsonc, two requests) with the secret RENTCAST_API_KEY and keeps the trimmed copy and a
+//   request ledger in the KV namespace LISTINGS. A page view never causes a RentCast request. See
+//   deploy/listings.js.
+//
 // Everything else (pages, data, _redirects) is the static assets in deploy/site/, staged by deploy/stage.sh.
 
 import { page } from "./markdown.js";
+import { listings, refresh } from "./listings.js";
 
 const FROM = "contact@openmedford.org";
 const TOPICS = new Set(["A question", "A correction or a source", "The Walk", "Helping out", "Something else"]);
@@ -22,10 +29,18 @@ export default {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { allow: "POST" });
       return contact(request, env);
     }
+    if (url.pathname === "/api/listings") {
+      if (request.method !== "GET" && request.method !== "HEAD") return json({ error: "method not allowed" }, 405, { allow: "GET, HEAD" });
+      return listings(request, env);
+    }
     if (url.pathname.toLowerCase().endsWith(".md") && (request.method === "GET" || request.method === "HEAD")) {
       return markdown(request, env, url);
     }
     return env.ASSETS.fetch(request);
+  },
+  // The weekly listings pull. It sends nothing when the ledger says a pull is recent or the month's cap is reached.
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(refresh(env, Date.now()).then(result => console.log("listings", JSON.stringify(result))));
   },
 };
 

@@ -53,6 +53,9 @@ def main():
         run("node", "--test", "medford/walk/walk.test.mjs")
         # [gauntlet buildings] Illustrated fronts: roofs inside the recorded height, storeys, labels.
         run("node", "--test", "medford/walk/fronts.test.mjs")
+        # RentCast listings: what is kept, and that the Worker's weekly pull cannot spend past its cap.
+        run("node", "--test", "medford/walk/listings.test.mjs")
+    run(python, "-m", "unittest", "-q", "test_medford_listings")  # the local RentCast pull's ledger and cap
     run(python, "permits.py", "--check")
     run(python, "building-models/test_records.py")
     run(python, "layers/check.py", "--city", city)

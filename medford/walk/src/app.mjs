@@ -8,7 +8,7 @@
 //   mode()                         the drawing mode changed; tiles are rebuilt by the shell
 //   streets()                      the layer set changed (City switch); data.streets is new
 import * as THREE from "three";
-import {frameStats, readState, readTarget, tileKey, writeState} from "./geo.mjs";
+import {frameStats, readState, readTarget, tileKey, tileOf, writeState} from "./geo.mjs";
 import {STYLES} from "./style.mjs";
 import {illustrationsIn} from "./meshes.mjs";
 import {createData} from "./data.mjs";
@@ -29,6 +29,7 @@ import {createBudget} from "./budget.mjs";
 import {routeShapes} from "./vehicles.mjs";
 import {createLive} from "./live.mjs";
 import {createReports} from "./reports.mjs";
+import {createListings} from "./listings-panel.mjs";
 import {medfordLocal} from "../../../seeclickfix/scf.mjs";
 import {createRide} from "./ride-panel.mjs";
 import {createSound} from "./sound.mjs";
@@ -334,8 +335,22 @@ async function start() {
   modules.ui.liveSwitch();
   // Opt-in SeeClickFix reports near the walker; asks seeclickfix.com only while its panel is open.
   W.reports = createReports({position: () => [ctx.state.x, ctx.state.y], heading: () => ctx.state.heading,
-    goTo: (lat, lng) => modules.movement.goAddress(...medfordLocal(lng, lat)), onOpen: () => W.board.close()});
-  $("#departures").addEventListener("click", () => W.reports.close());
+    goTo: (lat, lng) => modules.movement.goAddress(...medfordLocal(lng, lat)), onOpen: () => {
+      W.board.close();
+      W.listings.close();
+    }});
+  // Opt-in RentCast listings near the walker. Opening the panel asks this site once for its saved copy
+  // (/api/listings, refreshed weekly by the Worker); the browser never asks RentCast.
+  const walkArea = new Set(m.tiles.map(t => tileKey(...t.tile)));
+  modules.listings = W.listings = createListings({ctx, toLocal: medfordLocal, inArea: (x, y) => walkArea.has(tileKey(...tileOf(x, y))),
+    goTo: (x, y) => modules.movement.goAddress(x, y), onOpen: () => {
+      W.board.close();
+      W.reports.close();
+    }});
+  $("#departures").addEventListener("click", () => {
+    W.reports.close();
+    W.listings.close();
+  });
   // Car detail: Auto, Detailed or Simple (life.mjs setCarDetail). The choice is kept in this browser only.
   const carSelect = $("#carDetail"), carNote = $("#cars-note");
   const showCars = st => {
