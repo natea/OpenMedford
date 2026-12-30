@@ -254,8 +254,140 @@ export function createLife(ctx) {
     });
     near.add(a.actor);
   }
+  // ---------- the beach ----------
+  // With avatars on, a mapped beach (OpenStreetMap natural=beach) has two people standing on the sand in
+  // swimwear: the cast's `at: "beach"` avatars, who are never dealt to a sidewalk. Nobody stands there in
+  // the Simple setting, whose figures have no swimwear. Where they stand is illustration.
+  const bathers = [], BEACH = {see: 700, leave: 900, edge: 8, step: 6, apart: 3.4};
+  let beachIn = 0, beachSpots = null;
+  // Two stand side by side near the water's edge, looking out over it: the place on the sand nearest
+  // the mapped water. With no water mapped near, they stand in the middle of the sand.
+  function spotsOn(beaches, water) {
+    if (beachSpots && beachSpots.of === beaches) return beachSpots.list;
+    const toWater = (x, y) => {
+      let best = [Infinity, x, y];
+      for (const poly of water) for (const r of poly)
+        for (let k = 0, n = r.length; k < n; k += 2) {
+          const ax = r[k] / 10, ay = r[k + 1] / 10, bx = r[(k + 2) % n] / 10, by = r[(k + 3) % n] / 10;
+          const ux = bx - ax, uy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy || 1)));
+          const px = ax + ux * t, py = ay + uy * t, d = Math.hypot(px - x, py - y);
+          if (d < best[0]) best = [d, px, py];
+        }
+      return best;
+    };
+    const list = beaches.map((poly, b) => {
+      const o = poly[0], xs = o.filter((v, i) => i % 2 === 0), ys = o.filter((v, i) => i % 2 === 1);
+      const x0 = Math.min(...xs) / 10, x1 = Math.max(...xs) / 10, y0 = Math.min(...ys) / 10, y1 = Math.max(...ys) / 10;
+      const on = (x, y) => inRings(x * 10, y * 10, poly);
+      const clear = (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([u, v]) => on(x + u * BEACH.edge, y + v * BEACH.edge));
+      const beach = {x: (x0 + x1) / 2, y: (y0 + y1) / 2, reach: Math.hypot(x1 - x0, y1 - y0) / 2, spots: []};
+      let best = null;
+      for (let x = x0; x <= x1; x += BEACH.step) for (let y = y0; y <= y1; y += BEACH.step) {
+        if (!clear(x, y)) continue;
+        const w = toWater(x, y), d = w[0] === Infinity ? Math.hypot(x - beach.x, y - beach.y) : w[0];
+        if (!best || d < best.d) best = {d, x, y, w};
+      }
+      if (!best) return beach;
+      const heading = best.w[0] === Infinity || best.w[0] > 400 ? hash(b, 3) * Math.PI * 2 : Math.atan2(best.w[1] - best.x, best.w[2] - best.y);
+      // Shoulder to shoulder: either side of that place, across the way they face.
+      for (const k of [-1, 1]) beach.spots.push({x: best.x + Math.cos(heading) * k * BEACH.apart / 2, y: best.y - Math.sin(heading) * k * BEACH.apart / 2, heading, pid: b * 10 + k + 1});
+      return beach;
+    });
+    beachSpots = {of: beaches, list};
+    return list;
+  }
+  // ---------- work zones ----------
+  // The cast's `at: "workzone"` avatars (dressed for a building site) stand only where the City's permit
+  // records show street work: data/medford/permits/workzones.json, one zone a permitted address, built by
+  // medford_walk/workzones.py. A permit counts from its issue date for the file's active_days (the record
+  // has no end date). Three stand on the sidewalk's edge in front of the address, on the nearest street:
+  // one faces the road and kneels to the work now and then, two stand by. How many, where exactly and
+  // what they do is illustration; that a permit was issued there is the record.
+  const ZONE = {reach: 300, crew: 3, gap: 5.5, kerb: 2.5};
+  let zoneDoc = null, zonesAsked = false, zonePosts = null;
+  function workPosts() {
+    if (!zonesAsked && typeof fetch === "function") {
+      zonesAsked = true;
+      fetch("../../data/medford/permits/workzones.json", {cache: "no-cache"}).then(r => (r.ok ? r.json() : null)).then(d => {
+        zoneDoc = d;
+        zonePosts = null;
+      }).catch(() => {});
+    }
+    if (!zoneDoc || !plan) return [];
+    const day = today();
+    if (zonePosts && zonePosts.plan === plan && zonePosts.day === day) return zonePosts.list;
+    const list = [];
+    (zoneDoc.zones || []).forEach((z, i) => {
+      const open = z.permits.filter(q => {
+        const from = dayNumber(q.issued);
+        return from !== null && day !== null && day >= from && day < from + (zoneDoc.active_days || 60);
+      });
+      if (!open.length) return;
+      const at = nearestEdge(plan.g, z.x, z.y, ZONE.reach, e => walkable(e));
+      if (!at || at.d < 1) return;
+      // Toward the address from the street's centre line: the crew stands just behind that kerb.
+      const nx = (z.x - at.x) / at.d, ny = (z.y - at.y) / at.d, off = at.e.width / 2 + ZONE.kerb;
+      const mx = at.x + nx * off, my = at.y + ny * off, post = {x: mx, y: my, reach: ZONE.gap * 2, spots: [], permits: open.map(q => q.permit), address: z.address};
+      for (let k = 0; k < ZONE.crew; k++) {
+        const along = (k - 1) * ZONE.gap, back = k === 1 ? 0 : 1.5 + hash(i, k) * 1.5;
+        const x = mx - ny * along + nx * back, y = my + nx * along + ny * back;
+        // The one in the middle faces the road; the two beside them face that one.
+        const heading = k === 1 ? Math.atan2(-nx, -ny) : Math.atan2(mx - x, my - y);
+        post.spots.push({x, y, heading, pid: 5000 + i * 10 + k, at: "workzone", z: WALK_Z, acts: k === 1 ? ["lace", "lace", "look"] : ["look", "call", "chat"], wait: 2 + hash(i, k, 7) * 8});
+      }
+      list.push(post);
+    });
+    zonePosts = {plan, day, list};
+    return list;
+  }
+
+  function clearBeach() {
+    for (const a of bathers) if (a.npc) a.npc.dispose();
+    bathers.length = 0;
+  }
+  function tendBeach(dt, x, y) {
+    for (const a of bathers) {
+      if (!a.npc) continue;
+      // Someone at work does one of their spot's things now and then (a kneel to the job, a look, a call).
+      if (a.spot.acts && (a.rest = (a.rest ?? a.spot.wait) - dt) <= 0) a.rest = a.npc.begin(a.spot.acts[Math.floor(Math.random() * a.spot.acts.length)]) + 4 + Math.random() * 9;
+      a.npc.update(dt, {speed: 0});
+    }
+    beachIn -= dt;
+    if (beachIn > 0) return;
+    beachIn = 0.5;
+    if (!avatarsOn()) return clearBeach();
+    const beaches = [...spotsOn((data.streets && data.streets.beaches) || [], (data.streets && data.streets.water) || []), ...workPosts()];
+    for (let i = bathers.length - 1; i >= 0; i--) {
+      const a = bathers[i];
+      if (beaches.includes(a.beach) && Math.hypot(a.beach.x - x, a.beach.y - y) < BEACH.leave + a.beach.reach) continue;
+      if (a.npc) a.npc.dispose();
+      bathers.splice(i, 1);
+    }
+    for (const beach of beaches) {
+      if (Math.hypot(beach.x - x, beach.y - y) > BEACH.see + beach.reach) continue;
+      for (const spot of beach.spots) if (!bathers.some(a => a.spot === spot)) bathers.push({beach, spot, who: null, npc: null});
+    }
+    // Each takes a swimwear avatar nobody near them is drawn as, and appears once it has arrived.
+    for (const a of bathers) {
+      if (a.npc) continue;
+      const apart = who => bathers.reduce((d, o) => (o !== a && o.who === who ? Math.min(d, Math.hypot(o.spot.x - a.spot.x, o.spot.y - a.spot.y)) : d), Infinity);
+      if (!a.who || !cast.coming(a.who)) a.who = cast.want("stand", a.spot.pid, apart, a.spot.at || "beach");
+      const made = a.who && cast.create("stand", a.spot.pid, a.who);
+      if (!made) continue;
+      a.npc = made;
+      made.object.traverse(o => {
+        o.castShadow = !ctx.phone();
+        o.userData.illustration = LIFE_ILLUSTRATIONS.people;
+        o.raycast = () => {};
+      });
+      near.add(made.object);
+      made.place(a.spot.x, a.spot.y, a.spot.heading, ground(a.spot.x, a.spot.y) + (a.spot.z ?? 0.355)).update(0, {speed: 0});
+    }
+  }
+
   // Everyone on the street changes to the chosen kind where they stand.
   function recast() {
+    if (!avatarsOn()) clearBeach();
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i];
       if (avatarsOn() && a.kind === "wheelchair") drop(people, i);
@@ -1214,6 +1346,11 @@ export function createLife(ctx) {
     }
     if (!at) return;
     const e = at.e;
+    // A sidewalk holds only so many: about one person to 60 ft of it, and two on a short block. Where
+    // few streets are near (a cul-de-sac by a pond) the rest stay away rather than crowd the one there is.
+    let here = 0;
+    for (const o of people) if (o.e === e && o.side * o.dir === side * dir) here++;
+    if (here >= Math.max(2, Math.floor(e.len / 60))) return;
     // About one in ten is out for a jog and one in fifty uses a wheelchair; ages are drawn in
     // viewer/street-people.mjs, and each keeps a pace that suits them (slower for older people).
     const roll = Math.random(), kind = roll < 0.1 ? "run" : roll < 0.12 && !avatarsOn() ? "wheelchair" : "walk";
@@ -2351,7 +2488,7 @@ export function createLife(ctx) {
         const m = consistMiddle(t.line, t.s, t.track || 0);
         if (close(m.x, m.y)) out.trains.push({id: sid(t), ...m, speed: Math.max(0, t.v), underground: false});
       }
-      for (const a of people) if (a.at && !a.hidden && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v});
+      for (const a of people) if (a.at && !a.hidden && close(a.at.x, a.at.y)) out.people.push({id: sid(a), x: a.at.x, y: a.at.y, speed: a.v, edge: a.e.id, s: a.s, len: a.e.len, dir: a.dir, side: a.side, waiting: !!a.waiting, busy: a.busy > 0, giving: !!a.giving, brake: a.brake ?? 1, kind: a.kind});
     }
     if (liveOn && liveGroup.visible)
       for (const o of liveNow.values()) {
@@ -2445,6 +2582,7 @@ export function createLife(ctx) {
     const t1 = performance.now();
     walkPeople(dt);
     partDoubles(dt);
+    tendBeach(dt, x, y);
     const t2 = performance.now();
     moveBuses(dt);
     moveTrains(dt);
@@ -2463,6 +2601,7 @@ export function createLife(ctx) {
   function clearDynamic() {
     while (cars.length) drop(cars, 0);
     while (people.length) drop(people, 0);
+    clearBeach();
     while (buses.length) drop(buses, 0);
     while (trains.length) drop(trains, 0);
     if (parkedMeshes) for (const set of parkedMeshes) set.count(0);
@@ -2511,7 +2650,7 @@ export function createLife(ctx) {
     stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, laneSeen, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
-      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, bathers: bathers.map(a => ({x: a.spot.x, y: a.spot.y, heading: a.spot.heading, who: a.who, shown: !!a.npc, at: a.spot.at || "beach", address: a.beach.address})), peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0,
         sweeper: cars.some(c => c.sweeper && c.model), garbage: cars.some(c => c.garbage && c.model),
         trucks: fleet.trucks && {moving: cars.reduce((n, c) => n + (c.model && c.kind === "truck" ? 1 : 0), 0), parked: parkedMeshes ? parkedMeshes.filter(s => s.fine && s.truck).reduce((a, s) => a + s.meshes[0].count, 0) : 0}} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),

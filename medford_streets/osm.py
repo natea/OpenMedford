@@ -81,10 +81,12 @@ LAYERS = (
                and _t(e).get("location") != "indoor"),
     ("sand", "Sand areas, such as ball-field infields", "way or relation with natural=sand",
      lambda e: e["type"] in ("way", "relation") and _t(e).get("natural") == "sand"),
+    ("beaches", "Beaches", "way or relation with natural=beach",
+     lambda e: e["type"] in ("way", "relation") and _t(e).get("natural") == "beach"),
     ("boundary", "Medford boundary as mapped in OpenStreetMap", f"relation {sources.OSM_BOUNDARY_RELATION}",
      lambda e: e["type"] == "relation" and e["id"] == sources.OSM_BOUNDARY_RELATION),
 )
-AREA_LAYERS = {"parks", "water", "pools", "sand", "boundary"}
+AREA_LAYERS = {"parks", "water", "pools", "sand", "beaches", "boundary"}
 
 # Places for the map's search (task 4.7). Each names the OpenStreetMap element whose position is
 # used, so the source of every location is public and checkable.

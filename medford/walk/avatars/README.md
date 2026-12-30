@@ -28,9 +28,22 @@ build and has a SHA-256 for every fetched input and every built file.
 
 105 of Rocketbox's 115 avatars: 40 adults in everyday clothes, four children, and people dressed for
 work or sport (office, building site, kitchen, delivery, fire service, garden, hospital, flight crew,
-police, security, sports kit, workshop). The six in sports kit, and three others, are cast as the
+police, security, sports kit, workshop). Four in sports kit, and three others, are cast as the
 runners. People in a uniform are cast less often than the rest (`share` in `cast.json`), so a street is
 not full of firefighters.
+
+The two in swimwear (`Sports_Female_01`, `Sports_Male_01`) carry `"at": "beach"` in `cast.json`. They
+are never cast on a street. They stand on the sand of a beach mapped in OpenStreetMap (`natural=beach`;
+Medford's extract has one, at Wright's Pond) and nobody else is cast there. The two stand side by side at the
+water's edge, looking out over the pond; where they stand is illustration.
+
+The nine dressed for a building site (`Construction_*`) carry `"at": "workzone"`. They are never cast
+on a street either. They are kept for work zones: addresses where the City of Medford's permit search
+shows a permit for street work (`data/medford/permits/`, 30 permits the project owner read from the
+City's portal on 2026-12-30; 15 addresses are placed). For 60 days from a permit's issue date three of
+them stand at the sidewalk's edge in front of the address: one faces the road and kneels to the work now
+and then, two stand by. That a permit was issued there is the record; the crew, its size and what it
+does are illustration, and no trench, cones or machines are drawn.
 
 Left out: the eight military avatars and two police avatars in riot gear (`Police_Female_01`,
 `Police_Male_02`), which carry rifles, a knife or a shotgun. Some police avatars that are kept wear a
@@ -78,7 +91,7 @@ people face to face, looked like the start of a fight.
 - No facial animation: the face bones are there and unused.
 - Feet are not pinned to the ground, so a foot can slide a little on a slope or a tight turn.
 - Nobody is cast as an avatar someone on the street already is while another is free, so doubles are
-  rare (runners, who share nine avatars, are the likely case). A double is never cast within 150 ft, and
+  rare (runners, who share seven avatars, are the likely case). A double is never cast within 150 ft, and
   one that comes within 110 ft while out of sight is re-cast; two already in view are left alone.
 - The sitting, pushing and picking-up clips are in `street-moves.glb` and are not used by the Walk yet.
 - One build of each avatar: no level of detail, so a far person costs as much as a near one.

@@ -147,6 +147,20 @@
    "bytes": 995
   },
   {
+   "layer": "beaches",
+   "label": "Beaches",
+   "file": "beaches.json.gz",
+   "selector": "way or relation with natural=beach",
+   "extract_count": 1,
+   "count": 1,
+   "inside": 1,
+   "kinds": {
+    "area": 1
+   },
+   "sha256": "3c90dc0d3190742a285c02788ceb0003fe50172389d641064bfc3d9ded884290",
+   "bytes": 733
+  },
+  {
    "layer": "boundary",
    "label": "Medford boundary as mapped in OpenStreetMap",
    "file": "boundary.json.gz",

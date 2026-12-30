@@ -953,6 +953,7 @@ export function streetSection(layers, trees = []) {
     plazas: areas(["osm:parks"], f => paved(f) && !court(f)),
     courts: areas(["osm:parks"], court),
     sand: areas(["osm:sand"]),
+    beaches: areas(["osm:beaches"]),
     lawns: [...areas(["osm:parks"], f => !paved(f) && !court(f)), ...areas(["city:parks-rec", "city:open-space", "city:cemeteries", "city:recreation"])],
     islands: [],
     paths: streetGraph(get("osm:streets")),

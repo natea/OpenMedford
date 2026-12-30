@@ -11,7 +11,8 @@
 // KEEP are held. The built-in figures stay the default.
 //
 // loadAvatars(THREE, opts) -> cast, at once; the list and the moves follow, then each avatar as it is wanted.
-//   cast.want(kind, id, apart)  the cast id for a new person, fetched if it is not held (null: nobody suits)
+//   cast.want(kind, id, apart, at)  the cast id for a new person, fetched if it is not held (null: nobody
+//                           suits); at: the kind of place they stand ("beach"), null for a street
 //   cast.create(kind, id, who)  a person with the interface of createNPC (object, place, update, dispose), or
 //                           null while that avatar has not arrived. kind: "walk" | "run" | "stand"
 //   cast.state()            {loaded, total, failed, pending, ready}
@@ -459,10 +460,11 @@ export function loadAvatars(THREE, opts = {}) {
      * so the street fills quickly, otherwise a new face, so the whole cast comes round. Only when everyone
      * who suits is on the street already is one repeated, and then never within APART feet of its double.
      */
-    want(kind, id = 0, apart = null) {
+    want(kind, id = 0, apart = null, at = null) {
       if (!status.ready || disposed || !["walk", "run", "stand"].includes(kind)) return null;
-      // Children are drawn walking or standing; a jogger is someone dressed for it.
-      const fit = entries.filter(e => !lost.has(e.id));
+      // Someone dressed for one kind of place (cast.json `at`: swimwear at a beach) is dealt only there,
+      // and nobody else is. Children are drawn walking or standing; a jogger is someone dressed for it.
+      const fit = entries.filter(e => !lost.has(e.id) && (e.at ?? null) === at);
       const grown = fit.filter(e => e.age !== "child");
       const pool = kind === "run" ? (grown.some(e => e.runs) ? grown.filter(e => e.runs) : grown.filter(e => e.age === "adult")) : fit;
       if (!pool.length) return null;
@@ -510,7 +512,8 @@ export function loadAvatars(THREE, opts = {}) {
   };
 
   cast.done = (async () => {
-    const res = await fetch(base + "cast.json");
+    // Who may be cast where is read from this file, so a copy the browser kept from before is checked first.
+    const res = await fetch(base + "cast.json", {cache: "no-cache"});
     if (!res.ok) throw new Error("avatars/cast.json: " + res.status);
     const list = await res.json();
     library = await loadLibrary(list.moves.file);

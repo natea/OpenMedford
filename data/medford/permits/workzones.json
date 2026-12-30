@@ -1,0 +1,264 @@
+{
+ "source": "data/medford/permits/street-work.csv",
+ "publisher": "City of Medford, public permit search",
+ "observed": "2026-12-30",
+ "notice": "Where a permit was issued, not where work was seen. Each zone stands at its parcel's centre point.",
+ "unit": "US survey foot",
+ "origin": [
+  763000,
+  2978000
+ ],
+ "active_days": 60,
+ "permits": 30,
+ "zones": [
+  {
+   "address": "119 JEROME ST",
+   "x": -8621.5,
+   "y": -799.3,
+   "permits": [
+    {
+     "permit": "PRO26-000249",
+     "type": "Public ROW Occupancy Permit",
+     "work": "mill and pave",
+     "issued": "2026-12-03"
+    }
+   ]
+  },
+  {
+   "address": "120 MAIN ST",
+   "x": -1555.3,
+   "y": -1256.7,
+   "permits": [
+    {
+     "permit": "T26-000391",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-22"
+    },
+    {
+     "permit": "T26-000392",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "address": "121 TRAINCROFT",
+   "x": -2892.0,
+   "y": 1051.9,
+   "permits": [
+    {
+     "permit": "T26-000373",
+     "type": "Trench Permit",
+     "work": "water service repair",
+     "issued": "2026-12-28"
+    }
+   ]
+  },
+  {
+   "address": "201 ARLINGTON ST",
+   "x": -7761.3,
+   "y": -1026.4,
+   "permits": [
+    {
+     "permit": "T26-000374",
+     "type": "Trench Permit",
+     "work": "sewer service repair",
+     "issued": "2026-11-24"
+    }
+   ]
+  },
+  {
+   "address": "22 PRESCOTT ST",
+   "x": -6696.8,
+   "y": 247.9,
+   "permits": [
+    {
+     "permit": "DMP26-000559",
+     "type": "Dumpster Permit",
+     "work": "renovation dumpster",
+     "issued": "2027-01-15"
+    }
+   ]
+  },
+  {
+   "address": "3 GIBSON CR",
+   "x": 3464.8,
+   "y": -1641.9,
+   "permits": [
+    {
+     "permit": "SW26-000044",
+     "type": "Stormwater Permit",
+     "work": "drainage system",
+     "issued": "2026-12-07"
+    },
+    {
+     "permit": "T26-000383",
+     "type": "Trench Permit",
+     "work": "drainage system",
+     "issued": "2026-12-07"
+    }
+   ]
+  },
+  {
+   "address": "42 BURNSIDE ST",
+   "x": 3433.1,
+   "y": -410.3,
+   "permits": [
+    {
+     "permit": "T26-000375",
+     "type": "Trench Permit",
+     "work": "water service",
+     "issued": "2026-12-02"
+    }
+   ]
+  },
+  {
+   "address": "43 EARL AV",
+   "x": 1473.1,
+   "y": 2767.6,
+   "permits": [
+    {
+     "permit": "T26-000377",
+     "type": "Trench Permit",
+     "work": "sewer line replacement",
+     "issued": "2026-12-02"
+    }
+   ]
+  },
+  {
+   "address": "5 FIRST ST",
+   "x": 7233.4,
+   "y": -2758.3,
+   "permits": [
+    {
+     "permit": "T26-000382",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-04"
+    }
+   ]
+  },
+  {
+   "address": "50 POOLE ST",
+   "x": 3922.9,
+   "y": -433.0,
+   "permits": [
+    {
+     "permit": "T26-000393",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "address": "55 HAMILTON ST",
+   "x": -6567.2,
+   "y": -2080.0,
+   "permits": [
+    {
+     "permit": "T26-000380",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-04"
+    }
+   ]
+  },
+  {
+   "address": "623 HIGH ST",
+   "x": -9882.0,
+   "y": 621.3,
+   "permits": [
+    {
+     "permit": "T26-000390",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "address": "64 SALEM ST",
+   "x": -695.5,
+   "y": -117.3,
+   "permits": [
+    {
+     "permit": "T26-000385",
+     "type": "Trench Permit",
+     "work": "fire line repair",
+     "issued": "2026-12-09"
+    }
+   ]
+  },
+  {
+   "address": "7 GRANT AV",
+   "x": 2949.0,
+   "y": -1026.8,
+   "permits": [
+    {
+     "permit": "T26-000376",
+     "type": "Trench Permit",
+     "work": "addition foundation",
+     "issued": "2026-12-03"
+    }
+   ]
+  },
+  {
+   "address": "86 LAWRENCE RD",
+   "x": -1425.9,
+   "y": 2040.7,
+   "permits": [
+    {
+     "permit": "T26-000381",
+     "type": "Trench Permit",
+     "work": "gas leak repair",
+     "issued": "2026-12-04"
+    }
+   ]
+  }
+ ],
+ "unplaced": [
+  {
+   "permit": "SW26-000043",
+   "address": "0 JEROME ST",
+   "why": "several parcels have this site address"
+  },
+  {
+   "permit": "T26-000388",
+   "address": "360 SALEM ST",
+   "why": "no parcel has this site address"
+  },
+  {
+   "permit": "PRO26-000250",
+   "address": "5 Walkling ct on North St",
+   "why": "no parcel has this site address"
+  },
+  {
+   "permit": "T26-000384",
+   "address": "80 HARVARD AV",
+   "why": "no parcel has this site address"
+  },
+  {
+   "permit": "PRO26-000247",
+   "address": "689 FELLSWAY",
+   "why": "no parcel has this site address"
+  },
+  {
+   "permit": "T26-000372",
+   "address": "84 HIGH ST",
+   "why": "no parcel has this site address"
+  },
+  {
+   "permit": "PRO26-000248",
+   "address": "451 BOSTON AV",
+   "why": "no parcel has this site address"
+  },
+  {
+   "permit": "PRO26-000235",
+   "address": "360 SALEM ST",
+   "why": "no parcel has this site address"
+  }
+ ]
+}

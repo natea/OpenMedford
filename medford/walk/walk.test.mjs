@@ -2059,6 +2059,34 @@ test("avatars: every cast member's file is the one the build recorded, with its 
   for (const who of castDoc.people) assert.ok(who.share === undefined || (who.share > 0 && who.share <= 1), who.id + " share");
   assert.ok(!castDoc.people.some(p => /^military_/.test(p.id)), "nobody carrying a rifle is in the cast");
   assert.ok(castDoc.people.filter(p => p.runs).length >= 3, "there are people dressed to run");
+  // Swimwear is worn at a beach only: those two are dealt to a beach and nobody else is, and none runs.
+  const beach = castDoc.people.filter(p => p.at === "beach").map(p => p.id).sort();
+  assert.deepEqual(beach, ["sports_female_01", "sports_male_01"]);
+  // People dressed for a building site are kept for a work zone: a place the City's permit records show
+  // street work at (data/medford/permits).
+  const site = castDoc.people.filter(p => p.at === "workzone").map(p => p.id);
+  assert.deepEqual(site, castDoc.people.filter(p => /^construction_/.test(p.id)).map(p => p.id));
+  assert.equal(site.length, 9);
+  assert.ok(castDoc.people.every(p => p.at === undefined || (["beach", "workzone"].includes(p.at) && !p.runs)), "a place is one the Walk knows, and nobody dressed for one jogs");
+  const avatarsSrc = readFileSync(resolve(root, "medford/walk/src/avatars.mjs"), "utf8"), lifeSrc = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
+  assert.match(avatarsSrc, /\(e\.at \?\? null\) === at/, "the cast is dealt by place");
+  assert.equal((lifeSrc.match(/cast\.want\([^)]*"beach"\)/g) || []).length, 1, "only the beach asks for beach wear");
+  assert.match(lifeSrc, /cast\.want\(a\.kind, a\.pid, doubles\(x, y, a\)\) \?\? cast\.want\(a\.kind, a\.pid, null\)/, "the street never does");
+  // Every zone is a permit in the list that this project read as street work, at a place inside the city's extent.
+  const zones = json("data/medford/permits/workzones.json"), permitRows = readFileSync(resolve(root, "data/medford/permits/street-work.csv"), "utf8").trim().split("\n").slice(1).map(l => l.split(","));
+  assert.equal(permitRows.length, zones.permits);
+  const street = new Map(permitRows.map(r => [r[0], r]));
+  assert.ok(zones.zones.length > 0 && zones.active_days > 0);
+  for (const z of zones.zones) {
+    assert.ok(Math.abs(z.x) < 20000 && Math.abs(z.y) < 20000, z.address);
+    for (const q of z.permits) {
+      assert.equal(street.get(q.permit)?.at(-1), "yes", q.permit + " is read as street work");
+      assert.equal(street.get(q.permit)[5], q.issued);
+    }
+  }
+  const placed = zones.zones.flatMap(z => z.permits).length;
+  assert.equal(placed + zones.unplaced.length, permitRows.filter(r => r.at(-1) === "yes").length, "a permit is placed or listed as unplaced, never dropped");
+  assert.match(lifeSrc, /data\/medford\/permits\/workzones\.json/);
   const licence = readFileSync(resolve(root, "medford/walk/avatars/LICENSE-ROCKETBOX.md"), "utf8");
   assert.match(licence, /MIT License/);
   assert.match(licence, /Copyright \(c\) 2020 Microsoft/);
