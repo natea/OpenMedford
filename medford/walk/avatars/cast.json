@@ -1,0 +1,59 @@
+{
+ "note": "The cast of the Medford Walk's Rocketbox avatars. Read by build.py (what to fetch and convert) and by src/avatars.mjs (what to load). README.md has the sources and licences.",
+ "avatars": {
+  "repository": "https://github.com/microsoft/Microsoft-Rocketbox",
+  "commit": "0943055db6ec570bcef9f2c8b41c9e5467c808f9",
+  "licence": "MIT",
+  "root": "Assets/Avatars"
+ },
+ "moves": {
+  "file": "street-moves.glb",
+  "library": "Universal Animation Library [Standard] by Quaternius",
+  "page": "https://quaternius.com/packs/universalanimationlibrary.html",
+  "licence": "CC0-1.0",
+  "archive": "Universal Animation Library[Standard].zip",
+  "sha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+  "member": "Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb",
+  "clips": [
+   "Walk_Loop",
+   "Walk_Formal_Loop",
+   "Jog_Fwd_Loop",
+   "Sprint_Loop",
+   "Idle_Loop",
+   "Idle_Talking_Loop",
+   "Dance_Loop",
+   "Fixing_Kneeling",
+   "Interact",
+   "PickUp_Table",
+   "Sitting_Enter",
+   "Sitting_Idle_Loop",
+   "Sitting_Talking_Loop",
+   "Sitting_Exit",
+   "Push_Loop",
+   "Crouch_Idle_Loop"
+  ]
+ },
+ "people": [
+  {"id": "female_adult_01", "from": "Adults/Female_Adult_01", "age": "adult", "body": "f"},
+  {"id": "female_adult_06", "from": "Adults/Female_Adult_06", "age": "adult", "body": "f"},
+  {"id": "female_adult_08", "from": "Adults/Female_Adult_08", "age": "adult", "body": "f"},
+  {"id": "female_adult_12", "from": "Adults/Female_Adult_12", "age": "adult", "body": "f", "runs": true},
+  {"id": "female_adult_14", "from": "Adults/Female_Adult_14", "age": "adult", "body": "f"},
+  {"id": "male_adult_01", "from": "Adults/Male_Adult_01", "age": "adult", "body": "m"},
+  {"id": "male_adult_03", "from": "Adults/Male_Adult_03", "age": "older", "body": "m"},
+  {"id": "male_adult_04", "from": "Adults/Male_Adult_04", "age": "adult", "body": "m"},
+  {"id": "male_adult_12", "from": "Adults/Male_Adult_12", "age": "adult", "body": "m"},
+  {"id": "male_adult_13", "from": "Adults/Male_Adult_13", "age": "older", "body": "m"},
+  {"id": "male_adult_17", "from": "Adults/Male_Adult_17", "age": "adult", "body": "m", "runs": true},
+  {"id": "female_child_01", "from": "Children/Female_Child_01", "age": "child", "body": "f"},
+  {"id": "female_child_02", "from": "Children/Female_Child_02", "age": "child", "body": "f"},
+  {"id": "male_child_01", "from": "Children/Male_Child_01", "age": "child", "body": "m"},
+  {"id": "male_child_02", "from": "Children/Male_Child_02", "age": "child", "body": "m"},
+  {"id": "business_female_01", "from": "Professions/Business_Female_01", "age": "adult", "body": "f"},
+  {"id": "business_female_02", "from": "Professions/Business_Female_02", "age": "older", "body": "f"},
+  {"id": "construction_female_01", "from": "Professions/Construction_Female_01", "age": "adult", "body": "f"},
+  {"id": "medical_female_01", "from": "Professions/Medical_Female_01", "age": "adult", "body": "f"},
+  {"id": "sports_female_02", "from": "Professions/Sports_Female_02", "age": "adult", "body": "f", "runs": true},
+  {"id": "sports_male_04", "from": "Professions/Sports_Male_04", "age": "adult", "body": "m", "runs": true}
+ ]
+}

@@ -1,0 +1,437 @@
+// Rocketbox avatars for the Medford Walk street life: the fuller choice of the Display menu's People
+// setting. Each is a Microsoft Rocketbox avatar (MIT) on its whole rig, body, fingers and face, moved by
+// clips from Quaternius' Universal Animation Library (CC0) fitted to that rig as it loads
+// (viewer/retarget.mjs). medford/walk/avatars/README.md has the sources, the cast and the build.
+// Illustration only: stock figures, not people seen in Medford, and no count of anyone.
+//
+// They cost more than the built-in figures of viewer/street-people.mjs: about 6 MB to fetch for the whole
+// cast, three textures and about 8,700 triangles a person, and an animation mixer each. So nothing here is
+// fetched until the walker chooses them, they arrive one at a time, and the built-in figures stay the
+// default and stand in for anyone whose avatar has not arrived.
+//
+// loadAvatars(THREE, opts) -> cast, at once; the files follow in the background.
+//   cast.create(kind, id, who)  a person with the interface of createNPC (object, place, update, dispose), or
+//                           null while no avatar that suits is loaded. kind: "walk" | "run" | "stand";
+//                           who: a cast id for that avatar, else the id picks one.
+//   cast.state()            {loaded, total, failed, ready}
+//   cast.dispose()          free the shared meshes and textures (the people must be disposed first)
+// A person also has cruise(random) for a pace in ft/s that suits its clips, and moments: begin(name, seconds)
+// starts one of MOMENTS (a look around, a call, a shoelace, a dance) and returns how long it lasts.
+import {GLTFLoader} from "../../../viewer/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
+import {MeshoptDecoder} from "../../../viewer/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js";
+import {clone as cloneRigged} from "../../../viewer/node_modules/three/examples/jsm/utils/SkeletonUtils.js";
+import {fit, hipsTrack, retarget, sameFit, strideSpeed} from "../../../viewer/retarget.mjs";
+
+export const FT_PER_M = 3937 / 1200;
+/** Where the cast and its files are, from the page. */
+export const AVATARS = "avatars/";
+/** Nobody is drawn as an avatar that someone within this many feet already is (they keep a stand-in instead). */
+export const APART = 150;
+/**
+ * Things a walker stops to do. `clip` is the library clip, `seconds` how long a looping one lasts
+ * [least, most]; one without `seconds` plays through once. `share` weighs the choice (0: only on request).
+ */
+export const MOMENTS = {
+  look: {clip: "Idle_Loop", seconds: [3, 7], share: 9},
+  call: {clip: "Idle_Talking_Loop", seconds: [5, 11], share: 4},
+  lace: {clip: "Fixing_Kneeling", share: 3},
+  dance: {clip: "Dance_Loop", seconds: [4, 8], share: 2},
+  chat: {clip: "Idle_Talking_Loop", seconds: [5, 11], share: 0},
+};
+// How far each gait clip is stretched before the next is mixed in: the walk is played up to WALK_FAST
+// times its own pace, then mixed toward the jog played no slower than JOG_SLOW of its own.
+const WALK_FAST = 1.25, WALK_SLOW = 0.6, JOG_SLOW = 0.8;
+const HIPS = "Bip01 Pelvis", NECK = "Bip01 Neck", HEAD = "Bip01 Head";
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+function rng(seed) {
+  let n = 2027;
+  for (const c of String(seed)) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+  return () => {
+    n = (Math.imul(n ^ (n >>> 16), 0x45d9f3b) + 0x17b77) | 0;
+    return (n >>> 0) / 4294967296;
+  };
+}
+
+/** The joints under a loaded glTF scene as the plain skeleton viewer/retarget.mjs reads, by their file names. */
+export function skeletonOf(root) {
+  const names = [], parents = [], positions = [], rotations = [];
+  const visit = (o, up) => {
+    const i = names.length;
+    names.push(o.userData.name ?? o.name);
+    parents.push(up);
+    positions.push(o.position.toArray());
+    rotations.push(o.quaternion.toArray());
+    for (const c of o.children) visit(c, i);
+  };
+  visit(root, -1);
+  return {names, parents, positions, rotations};
+}
+
+/** A library clip from three.js as viewer/retarget.mjs reads it; `names` maps a track's node name to its file name. */
+export function plainClip(clip, names) {
+  const out = {name: clip.name, duration: clip.duration, rotations: new Map(), hips: null};
+  for (const track of clip.tracks) {
+    const dot = track.name.lastIndexOf("."), node = names.get(track.name.slice(0, dot)), path = track.name.slice(dot + 1);
+    if (path === "quaternion") out.rotations.set(node, {times: track.times, values: track.values});
+    else if (path === "position" && node === "pelvis") out.hips = {times: track.times, values: track.values};
+  }
+  return out;
+}
+
+/** The gait for a pace `u` (library units a second): {r: share of jog, cycle: seconds a stride pair takes}. */
+export function gait(u, walk, jog, runner = false) {
+  const slow = walk.speed * WALK_FAST, fast = jog.speed * JOG_SLOW;
+  if (u >= fast) return {r: 1, cycle: (jog.duration * jog.speed) / u};
+  if (u > slow || runner) {
+    // A runner keeps at least a third of the jog in the mix, so an easy pace still reads as running.
+    const r = clamp((u - slow) / (fast - slow), runner ? 0.34 : 0, 1);
+    // Mixed poses in step cover about the mixed stride, so the cycle that keeps the feet on the ground is
+    // that stride over the ground speed (never stretched past half as slow or twice as quick again).
+    const stride = lerp(walk.speed * walk.duration, jog.speed * jog.duration, r);
+    const least = jog.duration / JOG_SLOW * 0.7, most = walk.duration / WALK_SLOW;
+    return {r, cycle: clamp(stride / Math.max(u, 1e-3), least, most)};
+  }
+  return {r: 0, cycle: walk.duration / clamp(u / walk.speed, WALK_SLOW, WALK_FAST)};
+}
+
+class AvatarPerson {
+  constructor(THREE, cast, model, kind, id) {
+    const random = rng(kind + "/" + id);
+    this.THREE = THREE;
+    this.cast = cast;
+    this.model = model;
+    this.kind = kind;
+    this.id = id;
+    this.random = random;
+    // The fields viewer/street-people.mjs npcSpeed() reads, so either kind of person can be paced by it.
+    this.me = {age: model.entry.age, body: model.entry.body};
+    this.o = {};
+    this.moments = MOMENTS;
+    const tall = 0.95 + random() * 0.1;
+    this.perUnit = model.fitting.ratio * tall * FT_PER_M; // ft the avatar covers per library unit
+    const body = cloneRigged(model.scene);
+    const pivot = new THREE.Group();
+    pivot.rotation.y = Math.PI; // the model faces +Z; viewer/vehicles.js forward is -Z
+    pivot.scale.setScalar(FT_PER_M * tall);
+    pivot.add(body);
+    this.object = new THREE.Group();
+    this.object.name = "Street " + kind;
+    this.object.add(pivot);
+    Object.assign(this.object.userData, {kind, id, npc: this, avatar: model.entry.id});
+    this.body = body;
+    this.neck = body.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(NECK));
+    this.head = body.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(HEAD));
+    this.mixer = new THREE.AnimationMixer(body);
+    this.actions = new Map();
+    this.gaits = {walk: cast.move(random() < 0.3 ? "Walk_Formal_Loop" : "Walk_Loop"), jog: cast.move("Jog_Fwd_Loop")};
+    this.walkAction = this.action(this.gaits.walk.name, 0);
+    this.jogAction = this.action("Jog_Fwd_Loop", 0);
+    this.idleAction = this.action("Idle_Loop");
+    this.idleAction.time = random() * this.idleAction.getClip().duration;
+    this.phase = random();
+    this.u = 0;
+    this.moving = 0;
+    this.doing = null;
+    this.doingWeight = 0;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.glance = {t: 1 + random() * 4, yaw: 0, pitch: 0};
+    this.curious = random() < 0.65;
+    this.lookRadius = 24;
+    this.update(0, {speed: 0});
+  }
+
+  action(name, timeScale = 1) {
+    let a = this.actions.get(name);
+    if (!a) {
+      a = this.mixer.clipAction(this.cast.clip(this.model, name));
+      a.timeScale = timeScale;
+      a.setEffectiveWeight(0);
+      a.play();
+      this.actions.set(name, a);
+    }
+    return a;
+  }
+
+  /** A pace in ft/s that suits this person's clips: a walk by age, or an easy run. */
+  cruise(random = Math.random) {
+    if (this.kind === "stand") return 0;
+    if (this.kind === "run") return 9.5 + random() * 3;
+    // A walker keeps near the pace the walk clip was made at, for this person's leg length: a longer or
+    // quicker stride than the clip has would be played fast and read as hurrying.
+    const own = this.perUnit * this.gaits.walk.speed, range = this.me.age === "older" ? [0.85, 1.05] : [0.95, 1.22];
+    return own * (range[0] + random() * (range[1] - range[0]));
+  }
+
+  /** Stop for one of MOMENTS; returns the seconds it lasts (0 if it is not one). Walking resumes after. */
+  begin(name, seconds) {
+    const m = MOMENTS[name];
+    if (!m) return 0;
+    const clip = this.cast.clip(this.model, m.clip);
+    const lasts = seconds ?? (m.seconds ? lerp(m.seconds[0], m.seconds[1], this.random()) : clip.duration);
+    const a = this.action(m.clip);
+    a.reset();
+    a.setLoop(m.seconds ? this.THREE.LoopRepeat : this.THREE.LoopOnce, Infinity);
+    a.clampWhenFinished = true;
+    a.setEffectiveWeight(0);
+    a.play();
+    this.doing = {name, action: a, left: lasts};
+    return lasts;
+  }
+
+  /** Same arguments as poseActor: east and north ft, heading clockwise from north (radians), ground ft. */
+  place(x, y, heading = 0, elevation = 0) {
+    if (typeof x === "object") ({x, y, heading = 0, elevation = 0} = x);
+    this.object.position.set(x, elevation + 0.014, -y);
+    this.object.rotation.y = -heading;
+    return this;
+  }
+
+  /** Advance the pose. speed in ft/s over the ground (0 stands), look: a world Vector3 or null. */
+  update(dt, opts = {}) {
+    dt = clamp(dt, 0, 0.15);
+    const {walk, jog} = this.gaits;
+    const u = Math.max(0, opts.speed ?? 0) / this.perUnit;
+    this.u += (u - this.u) * (dt > 0 ? damp(5, dt) : 1);
+    this.moving += ((u > 0.05 ? 1 : 0) - this.moving) * (dt > 0 ? damp(6, dt) : 1);
+    const g = gait(Math.max(this.u, 0.2), walk, jog, this.kind === "run");
+    this.phase = (this.phase + dt / g.cycle) % 1;
+    this.walkAction.time = this.phase * walk.duration;
+    this.jogAction.time = this.phase * jog.duration;
+    // A moment fades in over the walk and out again as its time runs down.
+    if (this.doing) {
+      this.doing.left -= dt;
+      const ending = this.doing.left <= 0;
+      this.doingWeight += ((ending ? 0 : 1) - this.doingWeight) * (dt > 0 ? damp(ending ? 7 : 5, dt) : 1);
+      this.doing.action.setEffectiveWeight(this.doingWeight);
+      if (ending && this.doingWeight < 0.02) {
+        this.doing.action.setEffectiveWeight(0);
+        this.doing = null;
+        this.doingWeight = 0;
+      }
+    }
+    const rest = 1 - this.doingWeight, m = this.moving;
+    this.idleAction.setEffectiveWeight(rest * (1 - m) + 1e-4);
+    this.walkAction.setEffectiveWeight(rest * m * (1 - g.r));
+    this.jogAction.setEffectiveWeight(rest * m * g.r);
+    this.mixer.update(dt);
+    this.look(dt, opts.look ?? null);
+    return this;
+  }
+
+  // After the clips: the head turns to a target in reach and in front, and glances about otherwise.
+  look(dt, look) {
+    if (!this.neck || !this.head) return;
+    const T = this.THREE, s = scratch(T);
+    let yaw = 0, pitch = 0;
+    this.glance.t -= dt;
+    if (this.glance.t <= 0) {
+      const away = this.glance.yaw === 0 && this.random() < 0.7;
+      this.glance.yaw = away ? (this.random() - 0.5) * 1.0 : 0;
+      this.glance.pitch = away ? (this.random() - 0.6) * 0.3 : 0;
+      this.glance.t = away ? 0.8 + this.random() * 1.6 : 2 + this.random() * 5;
+    }
+    if (!this.doing) ({yaw, pitch} = this.glance);
+    if (look && this.curious && dt > 0 && !this.doing) {
+      this.object.updateWorldMatrix(true, false);
+      const p = this.object.worldToLocal(s.v.copy(look)), d = Math.hypot(p.x, p.z);
+      const ly = Math.atan2(-p.x, -p.z); // the person faces the object's -Z
+      if (d < this.lookRadius && d > 1.5 && Math.abs(ly) < 1.75) {
+        yaw = clamp(ly, -1.25, 1.25);
+        pitch = clamp(Math.atan2(p.y - 5.4, d), -0.5, 0.45);
+      }
+    }
+    const k = dt > 0 ? damp(3.5, dt) : 1;
+    this.yaw += (yaw - this.yaw) * k;
+    this.pitch += (pitch - this.pitch) * k;
+    if (Math.abs(this.yaw) < 0.004 && Math.abs(this.pitch) < 0.004) return;
+    // Turn the neck and head about the person's own upright and side axes, whatever the clip left them at.
+    this.body.updateWorldMatrix(true, false);
+    const frame = s.q0.setFromRotationMatrix(s.m.extractRotation(this.body.matrixWorld));
+    for (const [bone, share] of [[this.neck, 0.4], [this.head, 0.6]]) {
+      bone.parent.updateWorldMatrix(true, false);
+      const up = s.q1.setFromRotationMatrix(s.m.extractRotation(bone.parent.matrixWorld));
+      // In the model's frame +Z is ahead and +X is the person's left: yaw left is about +Y, looking up about -X.
+      const turn = s.q2.setFromEuler(s.e.set(-this.pitch * share, this.yaw * share, 0, "YXZ"));
+      const world = s.q3.copy(frame).multiply(turn).multiply(s.q4.copy(frame).invert());
+      bone.quaternion.premultiply(s.q4.copy(up).invert().multiply(world).multiply(up));
+    }
+  }
+
+  dispose() {
+    this.object.removeFromParent();
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.body);
+    this.body.traverse(o => o.isSkinnedMesh && o.skeleton.dispose());
+  }
+}
+
+let shared = null;
+function scratch(T) {
+  return shared || (shared = {v: new T.Vector3(), m: new T.Matrix4(), e: new T.Euler(), q0: new T.Quaternion(), q1: new T.Quaternion(),
+    q2: new T.Quaternion(), q3: new T.Quaternion(), q4: new T.Quaternion()});
+}
+
+/**
+ * Start loading the cast. opts.base: where the files are; opts.onChange(state): called as each avatar
+ * arrives or fails; opts.order(list): the order to fetch them in (shuffled if absent).
+ */
+export function loadAvatars(THREE, opts = {}) {
+  const base = opts.base ?? AVATARS;
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const sanitize = THREE.PropertyBinding.sanitizeNodeName;
+  const models = [], groups = [], status = {loaded: 0, total: 0, failed: 0, ready: false, error: null};
+  let library = null, disposed = false, entries = [];
+  const lost = new Set(); // ids that failed to load: no one is cast as them
+  const changed = () => opts.onChange && opts.onChange(cast.state());
+
+  // Lit like the built-in figures (Lambert); the hair and lash cards are cut out, not blended.
+  function finish(scene) {
+    const made = new Map();
+    scene.traverse(o => {
+      if (!o.isMesh) return;
+      const from = o.material;
+      if (!made.has(from)) {
+        const cut = from.alphaTest > 0 || from.transparent;
+        made.set(from, new THREE.MeshLambertMaterial({map: from.map, side: cut ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cut ? 0.5 : 0}));
+        if (from.map && opts.anisotropy) from.map.anisotropy = opts.anisotropy;
+      }
+      o.material = made.get(from);
+      o.receiveShadow = false;
+      if (o.isSkinnedMesh) {
+        // Once, on the template: every person cloned from it starts with these bounds, widened for a stride.
+        o.computeBoundingSphere();
+        o.boundingSphere.radius *= 1.35;
+        o.computeBoundingBox();
+        o.boundingBox.expandByScalar(o.boundingSphere.radius * 0.35);
+      }
+    });
+    for (const m of made.keys()) m.dispose();
+    return scene;
+  }
+
+  async function loadLibrary(file) {
+    const gltf = await loader.loadAsync(base + file);
+    const names = new Map();
+    gltf.scene.traverse(o => names.set(o.name, o.userData.name ?? o.name));
+    const skeleton = skeletonOf(gltf.scene);
+    return {skeleton, clips: new Map(gltf.animations.map(c => [c.name, plainClip(c, names)])), speeds: new Map()};
+  }
+
+  async function loadModel(entry) {
+    const gltf = await loader.loadAsync(base + entry.id + ".glb");
+    if (disposed) return;
+    const scene = finish(gltf.scene), skeleton = skeletonOf(scene), fitting = fit(library.skeleton, skeleton);
+    // Avatars that stand alike at rest share one set of fitted rotations; only the hips' travel is their own.
+    let group = groups.find(g => sameFit(g.fitting, fitting));
+    if (!group) groups.push(group = {fitting, skeleton, moves: new Map()});
+    models.push({entry, scene, skeleton, fitting, group, clips: new Map()});
+  }
+
+  const cast = {
+    state: () => ({...status, groups: groups.length}),
+    /** A library clip's length and the pace it walks or runs at, in library units: {name, duration, speed}. */
+    move(name) {
+      let m = library.speeds.get(name);
+      if (!m) {
+        const clip = library.clips.get(name);
+        if (!clip) throw new Error("The moves have no clip named " + name);
+        library.speeds.set(name, m = {name, duration: clip.duration, speed: strideSpeed(library.skeleton, models[0].fitting, clip)});
+      }
+      return m;
+    },
+    /** The clip fitted to one avatar, made the first time it is asked for. */
+    clip(model, name) {
+      let clip = model.clips.get(name);
+      if (clip) return clip;
+      const g = model.group;
+      let fitted = g.moves.get(name);
+      if (!fitted) {
+        const from = library.clips.get(name);
+        if (!from) throw new Error("The moves have no clip named " + name);
+        fitted = retarget(library.skeleton, g.skeleton, g.fitting, from);
+        fitted.tracks = fitted.rotations.map(t => new THREE.QuaternionKeyframeTrack(sanitize(t.name) + ".quaternion", fitted.times, t.values));
+        g.moves.set(name, fitted);
+      }
+      const hips = new THREE.VectorKeyframeTrack(sanitize(HIPS) + ".position", fitted.times, hipsTrack(model.skeleton, model.fitting, fitted.travel));
+      clip = new THREE.AnimationClip(name, fitted.duration, [...fitted.tracks, hips]);
+      model.clips.set(name, clip);
+      return clip;
+    },
+    create(kind, id = 0, who = null, apart = null) {
+      if (!status.ready || disposed || !["walk", "run", "stand"].includes(kind)) return null;
+      if (who) {
+        const model = models.find(m => m.entry.id === who);
+        return model ? new AvatarPerson(THREE, cast, model, kind, id) : null;
+      }
+      // Children are drawn walking or standing; a jogger is someone dressed for it.
+      const grown = entries.filter(e => e.age !== "child" && !lost.has(e.id));
+      const pool = kind === "run" ? (grown.some(e => e.runs) ? grown.filter(e => e.runs) : grown.filter(e => e.age === "adult")) : entries.filter(e => !lost.has(e.id));
+      if (!pool.length) return null;
+      const random = rng("avatar/" + kind + "/" + id);
+      let entry = pool[Math.floor(random() * pool.length)];
+      // apart(id): how far the nearest person already drawn as that avatar is (Infinity: nobody is). The
+      // one whose double is furthest away is cast, so the same face is not seen twice in one view; among
+      // those nobody is drawn as, the id picks. While the files are still arriving each avatar is cast
+      // once, and after that never within APART feet of its double (null: the caller keeps a stand-in).
+      if (apart) {
+        const here = pool.filter(e => models.some(m => m.entry === e)).map(e => [apart(e.id) + random() * 1e-3, e]);
+        if (!here.length) return null;
+        const best = here.reduce((a, b) => (b[0] > a[0] ? b : a));
+        const free = here.filter(h => h[0] === Infinity);
+        entry = free.length ? free[Math.floor(random() * free.length)][1] : best[1];
+        const arriving = status.loaded + status.failed < status.total;
+        if (!free.length && (arriving || best[0] < APART)) return null;
+      }
+      const model = models.find(m => m.entry === entry);
+      return model ? new AvatarPerson(THREE, cast, model, kind, id) : null;
+    },
+    models,
+    dispose() {
+      disposed = true;
+      status.ready = false;
+      for (const m of models) m.scene.traverse(o => {
+        if (!o.isMesh) return;
+        o.geometry.dispose();
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      });
+      models.length = 0;
+    },
+  };
+
+  cast.done = (async () => {
+    const res = await fetch(base + "cast.json");
+    if (!res.ok) throw new Error("avatars/cast.json: " + res.status);
+    const list = await res.json();
+    status.total = list.people.length;
+    entries = list.people;
+    library = await loadLibrary(list.moves.file);
+    const order = opts.order ? opts.order(list.people) : list.people.map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+    for (const entry of order) {
+      if (disposed) return;
+      try {
+        await loadModel(entry);
+        status.loaded = models.length;
+      } catch (e) {
+        status.failed++;
+        lost.add(entry.id);
+        console.warn("Medford Walk: the avatar " + entry.id + " did not load; it is left out.", e);
+      }
+      status.ready = !disposed && models.length > 0;
+      changed();
+    }
+    if (!models.length) throw new Error("no avatar loaded");
+  })().catch(e => {
+    status.error = e.message || String(e);
+    status.ready = models.length > 0 && !disposed;
+    changed();
+    throw e;
+  });
+  // The caller reads state(); an unhandled rejection would only repeat what the warning says.
+  cast.done.catch(() => {});
+  return cast;
+}

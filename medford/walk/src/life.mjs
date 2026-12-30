@@ -15,9 +15,11 @@
 // the actors are viewer/vehicles.js and viewer/fleet-detail.mjs.
 //
 // Interface: createLife(ctx) -> {tile(t), frame(dt, now), mode()}; public: stats(), setCarDetail(mode), carState(),
+//   setPeopleDetail(mode), peopleState(),
 // parkedAround(x, y, r), setLive(on), liveUpdate(vehicles), liveHold(), livePose(id), liveDrawn(), audible(x, y, range)
 import {createActor, poseActor} from "../../../viewer/vehicles.js";
 import {createNPC, npcSpeed} from "../../../viewer/street-people.mjs";
+import {loadAvatars, MOMENTS} from "./avatars.mjs";
 import {busGeometry, railGeometry} from "../../../viewer/fleet-detail.mjs";
 import {loadCars, pick} from "./cars.mjs";
 import {RIDES, createRider} from "./riders.mjs";
@@ -105,6 +107,10 @@ export function slowStep(strikes, ms, rule = SLOW_FRAMES) {
 }
 // A truck leans with the ground under its axles, this far (ft) ahead of and behind its middle.
 const TRUCK_HALF = 7.5;
+// How people go round each other (walkPeople), in feet: how far ahead they look, the room between two
+// passing (centre to centre), a body's own width, the most anyone steps aside, the step aside as a share
+// of the pace (0.45: about 24 degrees off the line), and the most the body turns from the sidewalk's line.
+const PASS = {ahead: 16, room: 2.7, body: 1.7, most: 3.2, angle: 0.45, turn: 0.6};
 const NEAR_PEOPLE = {within: 200, min: 70, people: [14, 7]};
 // Light menu looks (light.mjs look()) at dusk or night, when lamps and vehicle lights are lit.
 const DUSK_LOOKS = new Set(["blueHourEmber"]);
@@ -206,6 +212,104 @@ export function createLife(ctx) {
     autoOff = true;
     applyCarDetail();
     ctx.emit("cars", carState());
+  }
+
+  // People: the built-in figures of viewer/street-people.mjs ("simple": light, the default) or the Rocketbox
+  // avatars of avatars.mjs ("avatars": textured, fully rigged, about 6 MB to fetch and far more memory).
+  // Nothing of the avatars is fetched until the page asks for them; they arrive one at a time and anyone
+  // whose avatar is not there yet is a built-in figure. Cyclists and wheelchair users are always built-in.
+  let cast = null, peopleDetail = "simple";
+  const avatarsOn = () => peopleDetail === "avatars" && !!cast && cast.state().ready;
+  // How far from (x, y) the nearest person drawn as the avatar `who` is: the cast is dealt so that nobody's
+  // double walks near them (avatars.mjs create).
+  const doubles = (x, y, except) => who => {
+    let d = Infinity;
+    for (const o of people) if (o !== except && o.at && o.npc.model && o.npc.model.entry.id === who) d = Math.min(d, Math.hypot(o.at.x - x, o.at.y - y));
+    return d;
+  };
+  function person(kind, id, x, y) {
+    return (avatarsOn() && kind !== "wheelchair" && cast.create(kind, id, null, x === undefined ? null : doubles(x, y))) || createNPC(kind, id);
+  }
+  function showPerson(a) {
+    a.actor = a.npc.object;
+    a.actor.traverse(o => {
+      o.castShadow = !ctx.phone();
+      o.userData.illustration = LIFE_ILLUSTRATIONS.people;
+      o.raycast = () => {};
+    });
+    near.add(a.actor);
+  }
+  // Everyone on the street changes to the chosen kind where they stand.
+  function recast() {
+    for (const a of people) {
+      if (a.kind === "wheelchair" || !!a.npc.moments === avatarsOn()) continue;
+      // Someone whose own avatar has not arrived keeps the built-in figure they have.
+      const made = avatarsOn() ? cast.create(a.kind, a.pid, null, a.at ? doubles(a.at.x, a.at.y, a) : null) : createNPC(a.kind, a.pid);
+      if (!made) continue;
+      a.npc.dispose();
+      a.npc = made;
+      a.v = a.npc.cruise ? a.npc.cruise() : npcSpeed(a.npc);
+      a.pace = a.v;
+      a.busy = 0;
+      a.face = null;
+      showPerson(a);
+      if (a.at) a.npc.place(a.at.x, a.at.y, a.shown ?? a.at.heading, ground(a.at.x, a.at.y) + WALK_Z).update(0, {speed: 0});
+    }
+  }
+  // Two people drawn as the same avatar who have walked to within sight of each other: the one the walker
+  // cannot see (behind them, or far off) becomes someone else. If both are in view they stay as they are,
+  // since changing a face in plain sight is worse than a double.
+  let recastIn = 0;
+  const lookWay = new THREE.Vector3();
+  function partDoubles(dt) {
+    recastIn -= dt;
+    if (recastIn > 0 || !avatarsOn()) return;
+    recastIn = 1;
+    const cam = ctx.camera.position, cx = cam.x, cy = -cam.z;
+    ctx.camera.getWorldDirection(lookWay);
+    const unseen = a => {
+      const dx = a.at.x - cx, dy = a.at.y - cy, d = Math.hypot(dx, dy);
+      return d > 260 || (d > 12 && (dx * lookWay.x - dy * lookWay.z) / d < 0.2);
+    };
+    for (const a of people) {
+      if (!a.at || a.kind === "wheelchair" || a.busy > 0 || !unseen(a)) continue;
+      const mine = a.npc.model && a.npc.model.entry.id;
+      // A stand-in (no avatar yet) tries again for one; an avatar with a double within 110 ft changes.
+      if (mine && doubles(a.at.x, a.at.y, a)(mine) > 110) continue;
+      const made = cast.create(a.kind, a.pid, null, doubles(a.at.x, a.at.y, a));
+      if (!made || (mine && made.model.entry.id === mine)) {
+        if (made) made.dispose();
+        continue;
+      }
+      a.npc.dispose();
+      a.npc = made;
+      a.v = made.cruise();
+      a.pace = a.v;
+      showPerson(a);
+      made.place(a.at.x, a.at.y, a.shown ?? a.at.heading, ground(a.at.x, a.at.y) + WALK_Z).update(0, {speed: 0});
+    }
+  }
+  function peopleState() {
+    const st = cast ? cast.state() : {loaded: 0, total: 0, failed: 0, ready: false, error: null};
+    return {mode: peopleDetail, drawing: avatarsOn() ? "avatars" : "simple", loaded: st.loaded, total: st.total, failed: st.failed, error: st.error};
+  }
+  function setPeopleDetail(mode) {
+    if (!["simple", "avatars"].includes(mode) || mode === peopleDetail) return peopleState();
+    peopleDetail = mode;
+    if (mode === "avatars" && !cast && typeof document !== "undefined") {
+      const mine = cast = loadAvatars(THREE, {onChange: () => {
+        if (cast !== mine) return;
+        recast();
+        ctx.emit("people", peopleState());
+      }});
+    }
+    recast();
+    if (mode === "simple" && cast) {
+      // Back to the light figures: the avatars' meshes and textures are given up, not kept for later.
+      cast.dispose();
+      cast = null;
+    }
+    return peopleState();
   }
 
   // ---------- the plan ----------
@@ -908,8 +1012,20 @@ export function createLife(ctx) {
   function place(a, out) {
     const e = a.e, param = a.dir > 0 ? a.s : e.len - a.s;
     const p = along(e, param, a.tmp || (a.tmp = {}));
-    const tx = p.dx * a.dir, ty = p.dy * a.dir;
+    let tx = p.dx * a.dir, ty = p.dy * a.dir;
     let off = a.off + (a.dodge || 0);
+    // A person walks well out from the centreline, where a bend in the mapped line would swing them
+    // several feet in one step. Their line is squared to the chord across a few feet either side instead,
+    // so they round the bend.
+    if (a.trim && Math.abs(off) > 4) {
+      const w = Math.min(14, Math.max(5, Math.abs(off) * 0.7));
+      const q0 = along(e, param - w, a.tmp0 || (a.tmp0 = {})), x0 = q0.x, y0 = q0.y;
+      const q1 = along(e, param + w, a.tmp0), cx = q1.x - x0, cy = q1.y - y0, c = Math.hypot(cx, cy);
+      if (c > 1) {
+        tx = (cx / c) * a.dir;
+        ty = (cy / c) * a.dir;
+      }
+    }
     const keep = KERB_KEEP[a.kind];
     if (keep && !a.blend) {
       const [right, left] = kerbsHere(e, param, a.dir, p);
@@ -1099,15 +1215,12 @@ export function createLife(ctx) {
     if (onRoad(plan.g, p.x, p.y, 0.5) && !(plan.walks && plan.walks.hit(p.x, p.y, 0.5))) return;
     const movement = ctx.get("movement");
     if (movement && movement.inside && movement.inside(p.x, p.y)) return;
-    a.npc = createNPC(a.kind, Math.floor(Math.random() * 1e6));
-    a.v = npcSpeed(a.npc);
-    a.actor = a.npc.object;
-    a.actor.traverse(o => {
-      o.castShadow = !ctx.phone();
-      o.userData.illustration = LIFE_ILLUSTRATIONS.people;
-      o.raycast = () => {};
-    });
-    near.add(a.actor);
+    a.pid = Math.floor(Math.random() * 1e6);
+    a.npc = person(a.kind, a.pid, p.x, p.y);
+    a.v = a.npc.cruise ? a.npc.cruise() : npcSpeed(a.npc);
+    // An avatar stops now and then for one of avatars.mjs MOMENTS; the first is this many seconds off.
+    a.pause = 8 + Math.random() * 40;
+    showPerson(a);
     people.push(a);
   }
 
@@ -1379,6 +1492,7 @@ export function createLife(ctx) {
     const movement = ctx.get("movement");
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i];
+      a.t = (a.t || 0) + dt;
       // About to step off the kerb with a car coming or in the way: wait on the sidewalk.
       let hold = false;
       // Already crossing: stop rather than step into a car.
@@ -1395,7 +1509,29 @@ export function createLife(ctx) {
         });
       }
       a.waiting = hold;
-      if (!hold) advance(a, a.v * dt, a.accept);
+      // An avatar on the sidewalk stops now and then to look about, take a call, tie a shoe or dance
+      // (avatars.mjs MOMENTS). The built-in figures have no such clips and walk on.
+      if (a.busy > 0) {
+        a.busy -= dt;
+        if (a.busy <= 0) a.face = null;
+      } else if (a.npc.moments && a.kind === "walk" && !hold && !a.blend && !a.inRoad && a.at) {
+        a.pause -= dt;
+        if (a.pause <= 0) {
+          const names = Object.keys(MOMENTS).filter(k => MOMENTS[k].share);
+          let roll = Math.random() * names.reduce((sum, k) => sum + MOMENTS[k].share, 0);
+          a.busy = a.npc.begin(names.find(k => (roll -= MOMENTS[k].share) < 0) || names[0]);
+          a.pause = 25 + Math.random() * 70;
+        }
+      }
+      // Someone about to step into another person waits a moment too (a.giving, from the last frame, below).
+      const still = hold || a.busy > 0 || !!a.giving;
+      hold = still;
+      // An avatar's feet show its ground speed, so crossing to the next sidewalk it closes the gap (a.blend,
+      // below) and walks on along it at about its pace between them; a built-in figure does both in full.
+      const paced = !!a.npc.moments && !!a.blend;
+      // a.brake: the share of their pace left after slowing for someone ahead (set below, last frame).
+      const go = a.brake ?? 1;
+      if (!hold) advance(a, a.v * dt * (paced ? 0.2 : 1) * go, a.accept);
       // Follow the City sidewalk where it swings toward or away from the kerb, at an easy walking angle.
       // Kept off a shop front: `pull` ft in from the sidewalk line where a wall stands too close.
       let lane = laneHere(a);
@@ -1406,15 +1542,27 @@ export function createLife(ctx) {
         a.off += Math.max(-most, Math.min(most, lane - a.off));
       }
       const p = place(a, {});
-      if (a.blend && !hold) {
-        // Close the gap to the new sidewalk at walking pace: across a crosswalk, round a corner.
-        const m = Math.hypot(...a.blend), k = m > 0 ? Math.max(0, m - a.v * 1.1 * dt) / m : 0;
+      if (a.blend) {
+        // Close the gap to the new sidewalk at walking pace: across a crosswalk, round a corner. Someone
+        // waiting part way stays where they are (the gap is kept, not dropped, while they stand).
+        const m = Math.hypot(...a.blend), k = hold ? 1 : m > 0 ? Math.max(0, m - a.v * (paced ? 0.85 : 1.1) * go * dt) / m : 0;
         a.blend[0] *= k;
         a.blend[1] *= k;
         p.x += a.blend[0];
         p.y += a.blend[1];
-        if (m * k < 0.05) a.blend = null;
+        // Crossing, the way they are going is toward the new sidewalk, not along it, so a step aside for
+        // someone (a.dodge) is taken across that way instead; it eases back to the sidewalk's own line
+        // over the last few feet.
+        const left = m * k, tx = Math.sin(p.heading), ty = Math.cos(p.heading);
+        a.cross = left > 3 ? [-a.blend[0] / left, -a.blend[1] / left] : null;
+        if (a.cross && a.dodge) {
+          const fade = Math.min(1, (left - 3) / 5) * a.dodge;
+          p.x += (a.cross[1] - ty) * fade;
+          p.y += (-a.cross[0] + tx) * fade;
+        }
+        if (left < 0.05) a.blend = null;
       }
+      if (!a.blend) a.cross = null;
       a.check = (a.check || 0) - dt;
       if (a.check <= 0) {
         a.check = 0.6;
@@ -1436,6 +1584,17 @@ export function createLife(ctx) {
         const inLane = !a.blend && lane(p.x, p.y);
         if ((movement && movement.inside && movement.inside(p.x + Math.sin(p.heading) * 2, p.y + Math.cos(p.heading) * 2)) ||
             (!a.blend && !inLane && lane(fx, fy))) {
+          // Turned back twice within two seconds: caught between a wall and the kerb, where turning again
+          // every check would have them twitch on the spot. Far from the walker they go; near, they stand
+          // a while (an avatar looks about) before trying again.
+          if (a.t - (a.turned ?? -9) < 2) {
+            if (Math.hypot(p.x - x, p.y - y) > 100) {
+              drop(people, i);
+              continue;
+            }
+            a.busy = (a.npc.moments && a.npc.begin("look", 6)) || 6;
+          }
+          a.turned = a.t;
           a.dir = -a.dir;
           a.side = -a.side;
           a.s = a.e.len - a.s;
@@ -1457,40 +1616,109 @@ export function createLife(ctx) {
           }
         } else a.backed = false;
       }
-      // People keep out of each other: someone closing on a slower walker ahead steps aside to pass, and
-      // two meeting head-on each keep right.
-      let want = 0, slow = Infinity;
-      const hx = Math.sin(p.heading), hy = Math.cos(p.heading);
+      // People keep out of each other. Each looks a few seconds ahead along their way: two meeting head on
+      // each keep to their right, someone standing in the way is walked round on the side with more room,
+      // and a slower walker ahead is passed on the building side or followed. Nobody steps into anybody:
+      // whoever would, waits. The step aside is taken at an easy angle and the body turns into it (below),
+      // so going round someone is walked, not slid.
+      let want = 0, slow = Infinity, blocked = false;
+      // Ahead is along the sidewalk, or toward the next one while they cross to it.
+      const [hx, hy] = a.cross || [Math.sin(p.heading), Math.cos(p.heading)];
+      const wall = Math.sign(a.off) || 1;
+      const aside = need => { if (Math.abs(need) > Math.abs(want)) want = need; };
       for (const b of people) {
         if (b === a || !b.at) continue;
         const dx = b.at.x - p.x, dy = b.at.y - p.y;
-        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) continue;
+        if (Math.abs(dx) > PASS.ahead || Math.abs(dy) > PASS.ahead) continue;
         const fwd = dx * hx + dy * hy, lat = dx * hy - dy * hx; // b to a's right: lat > 0
-        if (fwd < -1 || fwd > 6 || Math.abs(lat) > 3.2) continue;
-        const same = Math.cos(b.at.heading - p.heading) > 0;
-        // Passing is on the building side (away from the kerb), or not at all: then follow.
-        const wall = Math.sign(a.off) || 1;
-        if (same) {
-          if (lat * wall <= 0.3) want = wall * 2.4;
-          else if (fwd < 3.5) slow = Math.min(slow, b.v * 0.9);
-        } else want = 1.2;
+        if (fwd < -1 || fwd > PASS.ahead || Math.abs(lat) > PASS.room + 1) continue;
+        const same = b.move ? b.move[0] * hx + b.move[1] * hy > 0 : Math.cos(b.at.heading - p.heading) > 0, side = Math.abs(lat);
+        // Standing: waiting for a car, busy, giving way, or simply not moving (held up by someone else).
+        const standing = b.waiting || b.busy > 0 || !!b.giving || (b.pace ?? b.v) < 0.6;
+        // Two avatars meeting face to face sometimes stop for a chat, turned to each other.
+        if (!same && fwd > 2 && fwd < 6 && side < 3.2 && a.npc.moments && b.npc.moments && a.kind === "walk" && b.kind === "walk" && !still && !standing
+            && !a.blend && !b.blend && !a.inRoad && !b.inRoad && a.met !== b && b.met !== a) {
+          a.met = b;
+          b.met = a;
+          if (Math.random() < 0.3) {
+            const t = 5 + Math.random() * 6;
+            a.busy = a.npc.begin("chat", t);
+            b.busy = b.npc.begin("chat", t);
+            a.face = b;
+            b.face = a;
+          }
+        }
+        if (a.face === b) continue; // the one they are talking with
+        // Whatever way either faces (a corner, a crossing, a turn back): nobody walks into a body in front
+        // of them. Of two walking into each other, the one with the higher number gives way.
+        const gap = Math.hypot(dx, dy);
+        if (gap < PASS.body && fwd > 0 && (standing || a.pid > b.pid || fwd > 0.8 && same)) {
+          blocked = true;
+          aside((lat > 0 ? -1 : 1) * (PASS.room - side));
+        }
+        const close = fwd < PASS.body + 0.8 && side < PASS.body;
+        if (standing) {
+          // Round someone standing, on the side they are not: far enough over to clear their shoulder.
+          if (fwd < PASS.ahead * 0.7 && side < PASS.room) aside((lat > 0 ? -1 : 1) * (PASS.room - side));
+          if (close && fwd > 0) slow = 0;
+        } else if (same) {
+          if (fwd < 0.3 || fwd > 7) continue;
+          // Passing is on the building side (away from the kerb), or not at all: then follow.
+          if (a.v > b.v + 0.15) {
+            if (lat * wall <= 0.3) aside(wall * (PASS.room - Math.min(side, 0.4)));
+            else if (fwd < 3.5 && side < PASS.room) slow = Math.min(slow, b.v * 0.9);
+          }
+          if (close) slow = Math.min(slow, b.v * 0.8);
+        } else {
+          // Head on. Each keeps right; if they are already past each other's left, each keeps left instead
+          // (the other sees the same, so they part the same way).
+          if (side < PASS.room) aside((lat > 0.5 ? -1 : 1) * ((PASS.room - (lat > 0.5 ? lat : -lat)) / 2 + 0.3));
+          // Nose to nose with no room made yet: the one further from the kerb gives way a moment.
+          if (close && fwd > 0 && Math.abs(a.off) >= Math.abs(b.off)) slow = 0;
+        }
       }
-      a.dodge = (a.dodge || 0) + (want - (a.dodge || 0)) * Math.min(1, dt * 2.5);
-      if (slow < Infinity) a.s -= Math.max(0, a.v - slow) * dt;
+      want = Math.max(-PASS.most, Math.min(PASS.most, want));
+      // Aside at a walking angle (PASS.angle of the pace), back in line a little more slowly.
+      const rate = a.v * (want === 0 ? PASS.angle * 0.6 : PASS.angle) * dt, was = a.dodge || 0;
+      a.dodge = a.waiting || a.busy > 0 ? was : was + Math.max(-rate, Math.min(rate, want - was));
+      // Giving way lasts until there is room, or a few seconds at most: then they go, rather than stand
+      // facing each other for good.
+      a.free = Math.max(0, (a.free || 0) - dt);
+      if (blocked && !a.free) {
+        a.jam = (a.jam || 0) + dt;
+        a.giving = a.jam < 3;
+        if (!a.giving) a.free = 2.5;
+      } else a.jam = a.giving = 0;
+      a.brake = slow < a.v ? Math.max(0, slow) / a.v : 1;
+      let way = still ? a.shown ?? p.heading : p.heading;
       if (a.at) {
         const mx = p.x - a.at.x, my = p.y - a.at.y, ml = Math.hypot(mx, my);
         if (ml > 0.01) a.move = [mx / ml, my / ml];
+        // A step too long to be walking (a turn back to the other end of a sidewalk) is not counted.
+        const walked = dt > 0 && ml < Math.max(1.5, a.v * dt * 4);
+        // The body faces the way it is going: into a step aside, across a corner. Along the sidewalk that
+        // is within a small angle of the sidewalk's own line.
+        if (walked && ml / dt > 0.8) {
+          const turn = wrap(Math.atan2(mx, my) - p.heading);
+          way = p.heading + (a.blend ? turn : Math.max(-PASS.turn, Math.min(PASS.turn, turn)));
+        }
+        // The pace over the ground, which is what an avatar's stride follows: it differs from a.v while
+        // following someone slower, stepping aside or closing a corner.
+        if (walked) a.pace = (a.pace ?? a.v) + (ml / dt - (a.pace ?? a.v)) * Math.min(1, dt * 8);
       }
       // Out in the carriageway, crossing: traffic stops for this person (driveCars).
       a.inRoad = !!a.blend && onRoad(plan.g, p.x, p.y, 0.5);
       a.at = p;
-      a.shown = a.shown === undefined ? p.heading : a.shown + wrap(p.heading - a.shown) * Math.min(1, dt * 4);
+      // Chatting, a person turns to whoever they stopped for (if that person is still on the street).
+      const toward = a.face && a.face.at && a.busy > 0 ? Math.atan2(a.face.at.x - p.x, a.face.at.y - p.y) : way;
+      a.shown = a.shown === undefined ? p.heading : a.shown + wrap(toward - a.shown) * Math.min(1, dt * 5);
       if (!hold) a.phase += (a.v * dt) / 5.3;
       const d = Math.hypot(p.x - x, p.y - y);
       // The skeleton poses on the GPU; far people on a phone update at a lower rate.
       a.lag = (a.lag || 0) + dt;
       if (d < 160 || !ctx.phone() || a.lag > 0.12) {
-        a.npc.place(p.x, p.y, a.shown, ground(p.x, p.y) + WALK_Z).update(a.lag, {speed: a.v, look: ctx.camera.position});
+        // An avatar stands while it waits or is busy; the built-in figures keep their stride as before.
+        a.npc.place(p.x, p.y, a.shown, ground(p.x, p.y) + WALK_Z).update(a.lag, {speed: a.npc.moments ? Math.min(a.pace ?? a.v, a.v * 2.2) : a.busy > 0 ? 0 : a.v, look: ctx.camera.position});
         a.lag = 0;
       }
       if (d > (ctx.phone() ? 330 : 440)) drop(people, i);
@@ -2156,6 +2384,7 @@ export function createLife(ctx) {
     driveCars(dt);
     const t1 = performance.now();
     walkPeople(dt);
+    partDoubles(dt);
     const t2 = performance.now();
     moveBuses(dt);
     moveTrains(dt);
@@ -2199,6 +2428,8 @@ export function createLife(ctx) {
     tile,
     frame,
     setCarDetail,
+    setPeopleDetail,
+    peopleState,
     carState,
     parkedAround,
     mode() {
@@ -2220,7 +2451,7 @@ export function createLife(ctx) {
     stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, laneSeen, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
-      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0,
         sweeper: cars.some(c => c.sweeper && c.model), garbage: cars.some(c => c.garbage && c.model),
         trucks: fleet.trucks && {moving: cars.reduce((n, c) => n + (c.model && c.kind === "truck" ? 1 : 0), 0), parked: parkedMeshes ? parkedMeshes.filter(s => s.fine && s.truck).reduce((a, s) => a + s.meshes[0].count, 0) : 0}} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
@@ -2234,7 +2465,7 @@ export function createLife(ctx) {
       buses: [...buses, ...(liveOn ? [...liveNow.values()].filter(o => o.kind === "bus") : [])].filter(b => b.at && Math.hypot(b.at[0] - x, b.at[1] - y) < r)
         .map(b => ({x: Math.round(b.at[0]), y: Math.round(b.at[1]), heading: +b.at[2].toFixed(3), live: !!b.row})),
       people: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).length,
-      walkers: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).map(a => ({x: +a.at.x.toFixed(1), y: +a.at.y.toFixed(1), road: !!a.inRoad, wait: !!a.waiting, blend: !!a.blend, pull: a.pull || 0, off: +a.off.toFixed(1), e: a.e.id})),
+      walkers: people.filter(a => a.at && Math.hypot(a.at.x - x, a.at.y - y) < r).map(a => ({x: +a.at.x.toFixed(1), y: +a.at.y.toFixed(1), road: !!a.inRoad, wait: !!a.waiting, blend: !!a.blend, pull: a.pull || 0, off: +a.off.toFixed(1), e: a.e.id, dodge: +(a.dodge || 0).toFixed(2), giving: !!a.giving, busy: a.busy > 0, dir: a.dir, pid: a.pid, v: +a.v.toFixed(1)})),
       stalls: plan.parked.filter(p => p.stall && Math.hypot(p.x - x, p.y - y) < r).map(p => [Math.round(p.x), Math.round(p.y)]),
       edges: (() => {
         const list = [];

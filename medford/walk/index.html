@@ -18,7 +18,7 @@
 <meta name="twitter:image" content="https://openmedford.org/medford/home/og-walk.jpg">
 <link rel="icon" href="../home/mark.svg">
 <link rel="stylesheet" href="walk.css">
-<script defer src="app.js?v=8bcb676d2bd0"></script>
+<script defer src="app.js?v=f2329f560bdf"></script>
 </head>
 <body data-mode="illustrated">
 <canvas id="scene" tabindex="0" aria-label="Street-level 3D view of Medford. Drag to look. W A S D or the up and down arrows walk, the left and right arrows turn, Space starts and pauses Walk. Click a structure or the ground to read its record."></canvas>
@@ -63,6 +63,12 @@
             <option value="simple">Simple</option>
           </select></label>
         <p id="cars-note" class="small" role="status" hidden></p>
+        <label id="people-label" title="Simple figures are light and the right choice for a slower computer. Rocketbox avatars are textured, fully rigged figures that walk, jog, stop, chat and dance: about 6 MB more to fetch and much more memory and drawing work. Both are illustration.">People
+          <select id="peopleDetail">
+            <option value="simple">Simple</option>
+            <option value="avatars">Rocketbox avatars</option>
+          </select></label>
+        <p id="people-note" class="small" role="status" hidden></p>
         <h3>Transit</h3>
         <button id="departures" type="button" class="pine" disabled aria-expanded="false" aria-controls="board" title="Live MBTA departures near where you stand. Opening it asks api-v3.mbta.com from your browser.">Departures →</button>
         <label id="live-label"><input id="live" type="checkbox" disabled> Live MBTA vehicles</label>

@@ -1,0 +1,280 @@
+{
+ "note": "Written by build.py: SHA-256 of every fetched input and built file.",
+ "commit": "0943055db6ec570bcef9f2c8b41c9e5467c808f9",
+ "avatars": {
+  "female_adult_01": {
+   "inputs": {
+    "Assets/Avatars/Adults/Female_Adult_01/Export/Female_Adult_01.fbx": "8cbaf86576004b96469bc80df123b97fef788f4a7bb3f3eaa616fcfaf55698a3",
+    "Assets/Avatars/Adults/Female_Adult_01/Textures/f001_body_color.tga": "c038b01c5d05831c3f4e8c6daa18394e8a4851372acd3fcbdf30e7ee53c56cae",
+    "Assets/Avatars/Adults/Female_Adult_01/Textures/f001_head_color.tga": "0d3153c59c54908d5f5194ffe3a7d882351f0dd74f9ef44ab3a2f164a3bf9d8e",
+    "Assets/Avatars/Adults/Female_Adult_01/Textures/f001_opacity_color.tga": "12c9c366814e665687fe64056421213686b50a972a5ad47295f247d6a8ff7369"
+   },
+   "output": {
+    "file": "female_adult_01.glb",
+    "bytes": 282900,
+    "sha256": "e087421144892f8a5bbe6c333ffeca93f580999cfed30c9baeb688643d704b5a"
+   }
+  },
+  "female_adult_06": {
+   "inputs": {
+    "Assets/Avatars/Adults/Female_Adult_06/Export/Female_Adult_06.fbx": "ba3d6050d57d806b1461af48af446de5841a16d181d24f9c893f78949c193b20",
+    "Assets/Avatars/Adults/Female_Adult_06/Textures/f202_body_color.tga": "df4f7dfa0dd1b7fea8ec723be18d00cbb511698a933a05add9d219860e71e51f",
+    "Assets/Avatars/Adults/Female_Adult_06/Textures/f202_head_color.tga": "1b625b6c5a3861c72284fe03707a27bca50ded1c33d0b563b867aad9aaf5d828",
+    "Assets/Avatars/Adults/Female_Adult_06/Textures/f202_opacity_color.tga": "8c7268f2057365ebd3b318e9e2802871185ee7e44b5ff401d4ce8a14f0cebf70"
+   },
+   "output": {
+    "file": "female_adult_06.glb",
+    "bytes": 249272,
+    "sha256": "11cc59eabc4035c88beec9c0b464e9e2eace9d32c1a903ffd3fc9ddac49e64b4"
+   }
+  },
+  "female_adult_08": {
+   "inputs": {
+    "Assets/Avatars/Adults/Female_Adult_08/Export/Female_Adult_08.fbx": "cf857fe04595edee9174caaf3f0d18dd5d5cc4d0702c8851f2cc413dd8cfea9e",
+    "Assets/Avatars/Adults/Female_Adult_08/Textures/f008_body_color.tga": "13fad57cdcfaee92264172ef076539d928bbc1ba86309f493cd7dae06137d4fa",
+    "Assets/Avatars/Adults/Female_Adult_08/Textures/f008_head_color.tga": "17e73fd0e0fb4e769b2a29c85922bad356a55d1fa0d4628c906ead0403793d35",
+    "Assets/Avatars/Adults/Female_Adult_08/Textures/f008_opacity_color.tga": "9d2fdbbf9df2ecbb34082541c82bf1d464fbddc3b5f8683d0ea060a667cdeb8e"
+   },
+   "output": {
+    "file": "female_adult_08.glb",
+    "bytes": 282400,
+    "sha256": "74c34b890f9c3e5de2701067de7a258636341d87a3fd83aa41b887b53fda92c9"
+   }
+  },
+  "female_adult_12": {
+   "inputs": {
+    "Assets/Avatars/Adults/Female_Adult_12/Export/Female_Adult_12.fbx": "e7f1d9af57cfbac0be76c2c31c9c695aec2204e09e6616abda61df71bf4a7f67",
+    "Assets/Avatars/Adults/Female_Adult_12/Textures/f012_body_color.tga": "7f517e4c12738bda2638786f8d6557920e3481a80a9b34d7af4f1c2f30e20dca",
+    "Assets/Avatars/Adults/Female_Adult_12/Textures/f012_head_color.tga": "1ae65738cd3660055236357a525c3dc8edda56e64a5275f5a083e8c7c356d941",
+    "Assets/Avatars/Adults/Female_Adult_12/Textures/f012_opacity_color.tga": "6a8ef2b5554b504a298a17856de12bdee7fee5a87265726ee0b373f0752a95c7"
+   },
+   "output": {
+    "file": "female_adult_12.glb",
+    "bytes": 250148,
+    "sha256": "9b84765aa301c7329d36aefaa61048632b8f90010fda89d40c7a5a2e0b9763c1"
+   }
+  },
+  "female_adult_14": {
+   "inputs": {
+    "Assets/Avatars/Adults/Female_Adult_14/Export/Female_Adult_14.fbx": "63d32ecd1fd6427050616fe3e2277011ea7442d019bb0b61dfdd5299587467f4",
+    "Assets/Avatars/Adults/Female_Adult_14/Textures/f017_body_color.tga": "feed2c59b6c4eb2f673cd37d92392686867b4507adf4862c2c3e579f0df51b94",
+    "Assets/Avatars/Adults/Female_Adult_14/Textures/f017_head_color.tga": "c5805bb8b3a1c1ddae011696ee742747c9efefa4be5db4a059251c452031023a",
+    "Assets/Avatars/Adults/Female_Adult_14/Textures/f017_opacity_color.tga": "2d72503c645408d279d691e2545eddb446b82db57a7519f537bb8fe33fde26aa"
+   },
+   "output": {
+    "file": "female_adult_14.glb",
+    "bytes": 397672,
+    "sha256": "2d3fb6ae03906aaab276ae272ce0aded2af08147dd7725692d37cf1d78263a2c"
+   }
+  },
+  "male_adult_01": {
+   "inputs": {
+    "Assets/Avatars/Adults/Male_Adult_01/Export/Male_Adult_01.fbx": "8d1edb51b4dc3427ae2456f4407fc105532c145dd019e53cd42bab31cc948a29",
+    "Assets/Avatars/Adults/Male_Adult_01/Textures/m002_body_color.tga": "6a048a6b2140a1f5293798ca286be64fd0de6d79572e1273ff5765bd578f463f",
+    "Assets/Avatars/Adults/Male_Adult_01/Textures/m002_head_color.tga": "f5b64e4894930d438f7c419c3c9d0bba1f95fa4de9af078b762ea55bfca1ab85",
+    "Assets/Avatars/Adults/Male_Adult_01/Textures/m002_opacity_color.tga": "53818d3f45519451edd2bc60d6e59cd4057ecd381827463c5503da0439d0a5cf"
+   },
+   "output": {
+    "file": "male_adult_01.glb",
+    "bytes": 285412,
+    "sha256": "646f8fc5df16155f6c76a5ca416c7f761d908be08416a74ba13edbd00ebd439a"
+   }
+  },
+  "male_adult_03": {
+   "inputs": {
+    "Assets/Avatars/Adults/Male_Adult_03/Export/Male_Adult_03.fbx": "7064a9f50c95975c6d64ab0c5f5504364bad4ac987750728d0b5f1788fd59dcf",
+    "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_body_color.tga": "13686c52f5a8552a7263545f22d79aeef7269112f8b48fc1e7864a13de0b045b",
+    "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_head_color.tga": "96130ef4c94702d8ee6004ce7d1c48f4b5fb6383ad70410f7316ff4031b031e4",
+    "Assets/Avatars/Adults/Male_Adult_03/Textures/m004_opacity_color.tga": "7b7255ae4042577edbf3dff253b2a32231db6fe281cd8781306d9e26fcf9d03a"
+   },
+   "output": {
+    "file": "male_adult_03.glb",
+    "bytes": 405188,
+    "sha256": "143db5c678556e98e80daa5155e91f88b45038cf491866cc19b1c85547b9a7fb"
+   }
+  },
+  "male_adult_04": {
+   "inputs": {
+    "Assets/Avatars/Adults/Male_Adult_04/Export/Male_Adult_04.fbx": "fe0d026bc59e7d7ea8f4049edf77ee8040e050224b44a10fb4727b9b3d6efba0",
+    "Assets/Avatars/Adults/Male_Adult_04/Textures/m006_body_color.tga": "8dd7a0a1de383bd295f9f6f42b4ab484b2afa4ab920521a161bd18b18c3aae0f",
+    "Assets/Avatars/Adults/Male_Adult_04/Textures/m006_head_color.tga": "e889edd96192a396efec0bf0baed370fdff4a8d3b2efdc3809722eb19cd21941",
+    "Assets/Avatars/Adults/Male_Adult_04/Textures/m006_opacity_color.tga": "3c5656dbad4872676c9469f6da09690c0e891148394165dda11b265cb2b014c0"
+   },
+   "output": {
+    "file": "male_adult_04.glb",
+    "bytes": 279672,
+    "sha256": "1af5526e836e8835b789cc423c6653ad3c535034d74069038562943b1bb822a5"
+   }
+  },
+  "male_adult_12": {
+   "inputs": {
+    "Assets/Avatars/Adults/Male_Adult_12/Export/Male_Adult_12.fbx": "b44fa6011b934abd69954fd6c5025c1e2011e05c7892acb6bbc2e9cf70a84014",
+    "Assets/Avatars/Adults/Male_Adult_12/Textures/m007_body_color.tga": "9e5951e67e90ade61f33c51c9673aa1b974358dac12dc0a9abdd4b281cda6b61",
+    "Assets/Avatars/Adults/Male_Adult_12/Textures/m007_head_color.tga": "164007a5ca94b3f84b04ab77a3a7bc49f65f12af4153781dcbf429589750f7c1"
+   },
+   "output": {
+    "file": "male_adult_12.glb",
+    "bytes": 260056,
+    "sha256": "4ad8e7bfc71b11d91add49931dcd1a82b75fe6546fae787d835038f2394d6cb7"
+   }
+  },
+  "male_adult_13": {
+   "inputs": {
+    "Assets/Avatars/Adults/Male_Adult_13/Export/Male_Adult_13.fbx": "2898a6ff32144aed2fa57f383dfb9401580ad8b6f2c2857d06a7efdfe94b3f9a",
+    "Assets/Avatars/Adults/Male_Adult_13/Textures/m010_body_color.tga": "af8d799127f243c9db2134de1fe1b93d99eacee4affadf27d5af77bb57b1db89",
+    "Assets/Avatars/Adults/Male_Adult_13/Textures/m010_head_color.tga": "101064ec2886fc74a20e1c6e2b81b0c2596f25614fb5d9aa2d01cab7337e2b09"
+   },
+   "output": {
+    "file": "male_adult_13.glb",
+    "bytes": 217668,
+    "sha256": "915ff632be8ea04d6afbe0b54ad9b08c0784c4a0cf98891b2c66a729b105802e"
+   }
+  },
+  "male_adult_17": {
+   "inputs": {
+    "Assets/Avatars/Adults/Male_Adult_17/Export/Male_Adult_17.fbx": "c1f5f218684baae3fb505f9b100af97953ac868f03e6a9b6b2c7365c353c05bb",
+    "Assets/Avatars/Adults/Male_Adult_17/Textures/m022_body_color.tga": "7efb4d7c5214b936f2db46285d33bb6b3f47d84faf1a3f8737957d631a270215",
+    "Assets/Avatars/Adults/Male_Adult_17/Textures/m022_head_color.tga": "47ceae79a6d3760bbecf4302d5b9c647429943d48cc7ea25ac4696b363e5ea9c"
+   },
+   "output": {
+    "file": "male_adult_17.glb",
+    "bytes": 194936,
+    "sha256": "30aa4703201e9057656e7021b3d5899334c91e0790df827f2e88702e4e15f9e1"
+   }
+  },
+  "female_child_01": {
+   "inputs": {
+    "Assets/Avatars/Children/Female_Child_01/Export/Female_Child_01.fbx": "d75e13afa7302117d60a2513b1f7de81f48fcb609f7a807b49434333c6ea0949",
+    "Assets/Avatars/Children/Female_Child_01/Textures/cf001_body_color.tga": "73f5ac2b47c1dd09a60f87bf52fce297ae82476965ee1dd56a24ebc0e5be9349",
+    "Assets/Avatars/Children/Female_Child_01/Textures/cf001_head_color.tga": "288227a3af5195b36e54af293787534b4f70cfb0a24589430b3376c12f93e377"
+   },
+   "output": {
+    "file": "female_child_01.glb",
+    "bytes": 149624,
+    "sha256": "edf0f305c72ec5d387b0aac23342cb8b27824a1a37409cd1c07cf4fd8bde9438"
+   }
+  },
+  "female_child_02": {
+   "inputs": {
+    "Assets/Avatars/Children/Female_Child_02/Export/Female_Child_02.fbx": "3983f3059878018dbb566d50934d3ab692ea811268a9164c44345411e546c358",
+    "Assets/Avatars/Children/Female_Child_02/Textures/cf011_body_color.tga": "0982ad0db8b00ea18a075017c7554617d77f860c56f4b591236c6fde38d1346e",
+    "Assets/Avatars/Children/Female_Child_02/Textures/cf011_head_color.tga": "217720e98e08ec83881fcc5b4ed9c45110c512d922bd85590236269629de8943"
+   },
+   "output": {
+    "file": "female_child_02.glb",
+    "bytes": 136780,
+    "sha256": "f31898cac4399bdab2195f43aab22acbd2da34636f858580f01da41c28698418"
+   }
+  },
+  "male_child_01": {
+   "inputs": {
+    "Assets/Avatars/Children/Male_Child_01/Export/Male_Child_01.fbx": "ec3b257289dbd4ddeccc1921c25350ad31ed2489a1cb6e88f61c3ccf88d64359",
+    "Assets/Avatars/Children/Male_Child_01/Textures/cm001_body_color.tga": "30af27bae0b425b2ab06f41fffd5c8aef0beca45e94ebb5c6f0c6e73ca808041",
+    "Assets/Avatars/Children/Male_Child_01/Textures/cm001_head_color.tga": "8bba0067268dd0b6e17a46a5b2c8090fc149e06776ac29caa89a22f497180580"
+   },
+   "output": {
+    "file": "male_child_01.glb",
+    "bytes": 172008,
+    "sha256": "4e5588e20dd5b095c7a16772ab24ed55a4e1a554f2b5c8d4ba4787963533c6e5"
+   }
+  },
+  "male_child_02": {
+   "inputs": {
+    "Assets/Avatars/Children/Male_Child_02/Export/Male_Child_02.fbx": "5a1a573a37e7ae0824ab8dadda0026df74fc382428d9a9690818c01f852e7e07",
+    "Assets/Avatars/Children/Male_Child_02/Textures/cm012_body_color.tga": "a8afceb587a4ad75feb36ae6e96a3b0277c9b2d3dde4ccbba4b234c53dfec54a",
+    "Assets/Avatars/Children/Male_Child_02/Textures/cm012_head_color.tga": "4ddbd91b84838360cfc75324b2b34b910c0a939fe470801e94585392e3fbd6a5"
+   },
+   "output": {
+    "file": "male_child_02.glb",
+    "bytes": 149288,
+    "sha256": "10500621c02ece112bd65ade30f7040d72f3b86cfcd0a34fe74f806edc8e268f"
+   }
+  },
+  "business_female_01": {
+   "inputs": {
+    "Assets/Avatars/Professions/Business_Female_01/Export/Business_Female_01.fbx": "7a13fa1e633d7718fe53bc5a26d96552fd271db7dd48a4fe3ab93f520df23fc2",
+    "Assets/Avatars/Professions/Business_Female_01/Textures/f014_body_color.tga": "168c58454bf7c28171c6f4bf2e7be2106bd0285aea576ff4076a2168d8d97aec",
+    "Assets/Avatars/Professions/Business_Female_01/Textures/f014_head_color.tga": "8a4f4762f69b67a4f40e80436b66e359d319606874895e0e02e51aba15a9ffd2",
+    "Assets/Avatars/Professions/Business_Female_01/Textures/f014_opacity_color.tga": "2bbcf46ac04f0e913e06e36c90a7d53198c7db99d614c70dca80f0d1a95d8390"
+   },
+   "output": {
+    "file": "business_female_01.glb",
+    "bytes": 233788,
+    "sha256": "90f9335e30bcf9aeb43bfaaba01e15cb03da3d3b74cd44dd54ac71eb9456f1bd"
+   }
+  },
+  "business_female_02": {
+   "inputs": {
+    "Assets/Avatars/Professions/Business_Female_02/Export/Business_Female_02.fbx": "0819b017327f4293d522fea3f2dba94d1d8b2d408ec9253fb89f530523e24671",
+    "Assets/Avatars/Professions/Business_Female_02/Textures/f015_body_color.tga": "60b84f3ba5315a76d324569e4ebee6d6bd7a461344158e5b0ef782d667db8285",
+    "Assets/Avatars/Professions/Business_Female_02/Textures/f015_glasses_opacity_color.tga": "f9ece0a65d4771eaf9b6db864bb5898519f84fc23345ad0fa05b9dadb47d3555",
+    "Assets/Avatars/Professions/Business_Female_02/Textures/f015_head_color.tga": "0df4e3f107cb1b06576894617121e53642e5b2d480b88c2a321ba2c4632a1014",
+    "Assets/Avatars/Professions/Business_Female_02/Textures/f015_opacity_color.tga": "15cff3cd49521da8679ee0087c8aa2b8414c2b3a0cc9ec775c5225ef1dec6b81"
+   },
+   "output": {
+    "file": "business_female_02.glb",
+    "bytes": 393692,
+    "sha256": "714ad6420739cdc5329988c6bedb538eaeca8181ce330340655c1ab27cd5d8fd"
+   }
+  },
+  "construction_female_01": {
+   "inputs": {
+    "Assets/Avatars/Professions/Construction_Female_01/Export/Construction_Female_01.fbx": "17d236c4e880bc10742a48dba643dc4cc13cd408bc10a18608de7a6cdb8b1e3b",
+    "Assets/Avatars/Professions/Construction_Female_01/Textures/f101_body_color.tga": "1d7cc8b2e04c1664de8243642ffdbb21b97ddc8d004819b13a2bba0123f53145",
+    "Assets/Avatars/Professions/Construction_Female_01/Textures/f101_head_color.tga": "2c97fa8deac807f40ddb43b628f5ac6ec6866dc9429d17ade1a54a4323ab2e4a",
+    "Assets/Avatars/Professions/Construction_Female_01/Textures/f101_helmet_color.tga": "5b9f70e2cefb06ad4fdc76a5e3e84b35f9c72f07f397100c2ecc7eeccc3ea5b2"
+   },
+   "output": {
+    "file": "construction_female_01.glb",
+    "bytes": 187868,
+    "sha256": "276ebc7d986dab41304f76e188d7316b9a4b5cbedb45d50e52db717bb34f68ce"
+   }
+  },
+  "medical_female_01": {
+   "inputs": {
+    "Assets/Avatars/Professions/Medical_Female_01/Export/Medical_Female_01.fbx": "e5aeed027bfc6da910fcc4fc5c3eaabc8881541c60673b9466e908f9513e9618",
+    "Assets/Avatars/Professions/Medical_Female_01/Textures/f152_body_color.tga": "4a77f4d66a566c535da9c6d10e79057e1a8dab30ff27c88f8613328ef6c323d8",
+    "Assets/Avatars/Professions/Medical_Female_01/Textures/f152_head_color.tga": "8dd641084b5d856eb38d801c97ebd69d601efdc9a9720ba7f6bd556ddd03d0cc",
+    "Assets/Avatars/Professions/Medical_Female_01/Textures/f152_opacity_color.tga": "07d5e246c49b95a15c336e4135d1d9a5cebfe2e3cb68b6041346ddf8c61b12f0"
+   },
+   "output": {
+    "file": "medical_female_01.glb",
+    "bytes": 221576,
+    "sha256": "e77bf8a3927b37dfcb98b8de92e87d850c97b9b9cf3fcbda504d13d602167bb1"
+   }
+  },
+  "sports_female_02": {
+   "inputs": {
+    "Assets/Avatars/Professions/Sports_Female_02/Export/Sports_Female_02.fbx": "b96d9952e6e5d232ddd12e0ec844e371623d9922d03c73814299fd4dbc0a9710",
+    "Assets/Avatars/Professions/Sports_Female_02/Textures/f013_body_color.tga": "d1d1dc4329a9cde21dc3692cc5865f7875f29acf70bf242dbe8c949e9be512c9",
+    "Assets/Avatars/Professions/Sports_Female_02/Textures/f013_head_color.tga": "192d496753a7e6de81aea9fa804b140d64e5d8276e296ea39978632d7aa0dd3e",
+    "Assets/Avatars/Professions/Sports_Female_02/Textures/f013_opacity_color.tga": "c193db582c2fd9fd7bb4a402c87adaa7cfaa3ebd74d586cba785faa0ea350bd2"
+   },
+   "output": {
+    "file": "sports_female_02.glb",
+    "bytes": 243280,
+    "sha256": "ac614aa7f8a7eeb46e74fdcc15a6de8de7f06f7d2d329d4ce0ad1902ec5f8ab0"
+   }
+  },
+  "sports_male_04": {
+   "inputs": {
+    "Assets/Avatars/Professions/Sports_Male_04/Export/Sports_Male_04.fbx": "55489f2b44880684c304be589667d12ebf86d35ee513f2e09ff3fbd9783f9f4c",
+    "Assets/Avatars/Professions/Sports_Male_04/Textures/m026_body_color.tga": "18450cf17ca22c11dcadac16bb27a546a264b8d17a70721b58e311cd23e7d04c",
+    "Assets/Avatars/Professions/Sports_Male_04/Textures/m026_head_color.tga": "2c46317dbf7c1f746b3d13ed51bef2c1e04241896ab6ce44390d17b3c8199d4f"
+   },
+   "output": {
+    "file": "sports_male_04.glb",
+    "bytes": 164584,
+    "sha256": "d228fa8c08d007069e7e9de8de095b24680d6771e85080d244d9cca2ed413451"
+   }
+  }
+ },
+ "moves": {
+  "member_sha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+  "output": {
+   "file": "street-moves.glb",
+   "bytes": 240824,
+   "sha256": "6427a3a8263e0ae6b007b654e61736c8de3d065d607eece0fd227f7e3d2b5765"
+  }
+ }
+}
