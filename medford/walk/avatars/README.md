@@ -38,10 +38,12 @@ Medford's extract has one, at Wright's Pond) and nobody else is cast there. The 
 water's edge, looking out over the pond; where they stand is illustration.
 
 The nine dressed for a building site (`Construction_*`) carry `"at": "workzone"`. They are never cast
-on a street either. They are kept for work zones: places where the City of Medford's permit records
-show construction. Those records are not in the project (the City publishes no permit data set, and
-its website and permit portal refuse automated readers), so for now the Walk draws no work zone and
-these nine do not appear.
+on a street either. They are kept for work zones: addresses where the City of Medford's permit search
+shows a permit for street work (`data/medford/permits/`, 30 permits the project owner read from the
+City's portal on 2026-12-30; 15 addresses are placed). For 60 days from a permit's issue date three of
+them stand at the sidewalk's edge in front of the address: one faces the road and kneels to the work now
+and then, two stand by. That a permit was issued there is the record; the crew, its size and what it
+does are illustration, and no trench, cones or machines are drawn.
 
 Left out: the eight military avatars and two police avatars in riot gear (`Police_Female_01`,
 `Police_Male_02`), which carry rifles, a knife or a shotgun. Some police avatars that are kept wear a

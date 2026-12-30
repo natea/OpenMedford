@@ -296,20 +296,70 @@ export function createLife(ctx) {
     beachSpots = {of: beaches, list};
     return list;
   }
+  // ---------- work zones ----------
+  // The cast's `at: "workzone"` avatars (dressed for a building site) stand only where the City's permit
+  // records show street work: data/medford/permits/workzones.json, one zone a permitted address, built by
+  // medford_walk/workzones.py. A permit counts from its issue date for the file's active_days (the record
+  // has no end date). Three stand on the sidewalk's edge in front of the address, on the nearest street:
+  // one faces the road and kneels to the work now and then, two stand by. How many, where exactly and
+  // what they do is illustration; that a permit was issued there is the record.
+  const ZONE = {reach: 300, crew: 3, gap: 5.5, kerb: 2.5};
+  let zoneDoc = null, zonesAsked = false, zonePosts = null;
+  function workPosts() {
+    if (!zonesAsked && typeof fetch === "function") {
+      zonesAsked = true;
+      fetch("../../data/medford/permits/workzones.json", {cache: "no-cache"}).then(r => (r.ok ? r.json() : null)).then(d => {
+        zoneDoc = d;
+        zonePosts = null;
+      }).catch(() => {});
+    }
+    if (!zoneDoc || !plan) return [];
+    const day = today();
+    if (zonePosts && zonePosts.plan === plan && zonePosts.day === day) return zonePosts.list;
+    const list = [];
+    (zoneDoc.zones || []).forEach((z, i) => {
+      const open = z.permits.filter(q => {
+        const from = dayNumber(q.issued);
+        return from !== null && day !== null && day >= from && day < from + (zoneDoc.active_days || 60);
+      });
+      if (!open.length) return;
+      const at = nearestEdge(plan.g, z.x, z.y, ZONE.reach, e => walkable(e));
+      if (!at || at.d < 1) return;
+      // Toward the address from the street's centre line: the crew stands just behind that kerb.
+      const nx = (z.x - at.x) / at.d, ny = (z.y - at.y) / at.d, off = at.e.width / 2 + ZONE.kerb;
+      const mx = at.x + nx * off, my = at.y + ny * off, post = {x: mx, y: my, reach: ZONE.gap * 2, spots: [], permits: open.map(q => q.permit), address: z.address};
+      for (let k = 0; k < ZONE.crew; k++) {
+        const along = (k - 1) * ZONE.gap, back = k === 1 ? 0 : 1.5 + hash(i, k) * 1.5;
+        const x = mx - ny * along + nx * back, y = my + nx * along + ny * back;
+        // The one in the middle faces the road; the two beside them face that one.
+        const heading = k === 1 ? Math.atan2(-nx, -ny) : Math.atan2(mx - x, my - y);
+        post.spots.push({x, y, heading, pid: 5000 + i * 10 + k, at: "workzone", z: WALK_Z, acts: k === 1 ? ["lace", "lace", "look"] : ["look", "call", "chat"], wait: 2 + hash(i, k, 7) * 8});
+      }
+      list.push(post);
+    });
+    zonePosts = {plan, day, list};
+    return list;
+  }
+
   function clearBeach() {
     for (const a of bathers) if (a.npc) a.npc.dispose();
     bathers.length = 0;
   }
   function tendBeach(dt, x, y) {
-    for (const a of bathers) if (a.npc) a.npc.update(dt, {speed: 0});
+    for (const a of bathers) {
+      if (!a.npc) continue;
+      // Someone at work does one of their spot's things now and then (a kneel to the job, a look, a call).
+      if (a.spot.acts && (a.rest = (a.rest ?? a.spot.wait) - dt) <= 0) a.rest = a.npc.begin(a.spot.acts[Math.floor(Math.random() * a.spot.acts.length)]) + 4 + Math.random() * 9;
+      a.npc.update(dt, {speed: 0});
+    }
     beachIn -= dt;
     if (beachIn > 0) return;
     beachIn = 0.5;
     if (!avatarsOn()) return clearBeach();
-    const beaches = spotsOn((data.streets && data.streets.beaches) || [], (data.streets && data.streets.water) || []);
+    const beaches = [...spotsOn((data.streets && data.streets.beaches) || [], (data.streets && data.streets.water) || []), ...workPosts()];
     for (let i = bathers.length - 1; i >= 0; i--) {
       const a = bathers[i];
-      if (Math.hypot(a.beach.x - x, a.beach.y - y) < BEACH.leave + a.beach.reach) continue;
+      if (beaches.includes(a.beach) && Math.hypot(a.beach.x - x, a.beach.y - y) < BEACH.leave + a.beach.reach) continue;
       if (a.npc) a.npc.dispose();
       bathers.splice(i, 1);
     }
@@ -321,7 +371,7 @@ export function createLife(ctx) {
     for (const a of bathers) {
       if (a.npc) continue;
       const apart = who => bathers.reduce((d, o) => (o !== a && o.who === who ? Math.min(d, Math.hypot(o.spot.x - a.spot.x, o.spot.y - a.spot.y)) : d), Infinity);
-      if (!a.who || !cast.coming(a.who)) a.who = cast.want("stand", a.spot.pid, apart, "beach");
+      if (!a.who || !cast.coming(a.who)) a.who = cast.want("stand", a.spot.pid, apart, a.spot.at || "beach");
       const made = a.who && cast.create("stand", a.spot.pid, a.who);
       if (!made) continue;
       a.npc = made;
@@ -331,7 +381,7 @@ export function createLife(ctx) {
         o.raycast = () => {};
       });
       near.add(made.object);
-      made.place(a.spot.x, a.spot.y, a.spot.heading, ground(a.spot.x, a.spot.y) + 0.355).update(0, {speed: 0});
+      made.place(a.spot.x, a.spot.y, a.spot.heading, ground(a.spot.x, a.spot.y) + (a.spot.z ?? 0.355)).update(0, {speed: 0});
     }
   }
 
@@ -2600,7 +2650,7 @@ export function createLife(ctx) {
     stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, laneSeen, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
-      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, bathers: bathers.map(a => ({x: a.spot.x, y: a.spot.y, heading: a.spot.heading, who: a.who, shown: !!a.npc})), peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, bathers: bathers.map(a => ({x: a.spot.x, y: a.spot.y, heading: a.spot.heading, who: a.who, shown: !!a.npc, at: a.spot.at || "beach", address: a.beach.address})), peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0,
         sweeper: cars.some(c => c.sweeper && c.model), garbage: cars.some(c => c.garbage && c.model),
         trucks: fleet.trucks && {moving: cars.reduce((n, c) => n + (c.model && c.kind === "truck" ? 1 : 0), 0), parked: parkedMeshes ? parkedMeshes.filter(s => s.fine && s.truck).reduce((a, s) => a + s.meshes[0].count, 0) : 0}} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),
