@@ -14,6 +14,12 @@
   // The contact form's email. Where it goes is the secret CONTACT_TO (wrangler secret put CONTACT_TO), not written here.
   // Needs Email Routing on openmedford.org with CONTACT_TO as a verified destination address.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["contact@openmedford.org"] }],
+  // RentCast listings for the Walk (deploy/listings.js). The cron is Mondays 09:17 UTC: one pull, two
+  // RentCast requests, about 8 to 10 of the plan's 50 a month. The key is the secret RENTCAST_API_KEY
+  // (wrangler secret put RENTCAST_API_KEY). The KV namespace holds the saved copy and the request ledger.
+  // It has no id here: the first `wrangler deploy` creates it and writes the id back into this file.
+  "triggers": { "crons": ["17 9 * * 1"] },
+  "kv_namespaces": [{ "binding": "LISTINGS" }],
   "routes": [
     { "pattern": "openmedford.org", "custom_domain": true },
     { "pattern": "www.openmedford.org", "custom_domain": true }
