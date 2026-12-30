@@ -13,6 +13,7 @@ MassGIS publishes no building heights for Medford, so Stage 3 draws every Medfor
 - A comparison report against the City `HEIGHT` field, kept with the City layer set so the City switch removes it.
 - Stop rules that halt the citywide run and keep previous outputs.
 - Medford buildings gain LiDAR heights in the atlas, labelled with basis and date. Shadow and envelope tools stay off until a separate decision.
+- Trees from the same lidar: where a crown with no City tree record stands close to a structure, the Walk's guessed trunk is moved along the wall, off the illustrated front door and stoop, and the tree is left out when there is no room. The crown data and City-recorded trees are not changed.
 
 Out of scope: roof meshes, per-roof-part heights, heights for City-only outlines (sheds, decks), leaf-on or newer lidar, and any push or publish.
 
@@ -21,6 +22,7 @@ Out of scope: roof meshes, per-roof-part heights, heights for City-only outlines
 ### New Capabilities
 
 - `building-heights`: heights and roof shape classes for a city's mapped structures, derived from a dated lidar point cloud, labelled by what they measure, kept apart from heights from other publishers, and produced by a run that stops when its inputs or results fail stated checks.
+- `lidar-tree-placement`: where the Walk draws the guessed trunk of a tree known only from a lidar crown, so that it keeps clear of the illustrated front door and stoop, says when it was moved or left out, and never alters the crown record or a City-recorded tree.
 
 ### Modified Capabilities
 
@@ -33,4 +35,5 @@ None. The project has no archived specs yet. The `building-footprints` capabilit
 - **Raw files.** About 3.0 GB of LAZ under `sources/medford/lidar/`, git-ignored.
 - **Dependencies.** laspy 2.7.0 with lazrs 0.8.2, already used by the spike from a virtual environment outside the repository. Whether they join `requirements.txt` is a decision in design.md.
 - **Viewer.** Medford building height and its basis shown in the atlas.
+- **Walk.** Tree placement in `medford/walk/src/green-plan.mjs` and `green.mjs`, a door and stoop footprint read from `fronts.mjs`, tests in `medford/walk/walk.test.mjs`, and a rebuilt `medford/walk/app.js`. `data/medford/walk/green/canopy.json.gz` stays byte-identical.
 - **Cambridge.** Untouched. Cambridge outputs stay byte-identical.

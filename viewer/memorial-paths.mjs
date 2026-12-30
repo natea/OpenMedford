@@ -1,6 +1,7 @@
 // Cambridge's shared path, pedestrian track and sidewalks. Measurements,
 // illustration choices and source dates are in walk/memorial-paths.md.
 import * as T from "three";
+import { finishNow } from "./slices.mjs";
 import { lawnShader } from "./memorial-lawn.mjs";
 import { pavingGLSL, pavingGrain } from "./paving-grain.mjs";
 import { slabAxis, stoneGLSL } from "./paving-stone.mjs";
@@ -179,7 +180,11 @@ function gravel(batch, points, holes, edges, vertex, height) {
   }
 }
 
-export function addPaths(scene, route, grain = noise(), flat = false) {
+export function addPaths(...args) {
+  return finishNow(addPathsSteps(...args));
+}
+
+export function* addPathsSteps(scene, route, grain = noise(), flat = false, decks = []) {
   if (!route?.length) return;
   const layer = new T.Group();
   layer.name = "Dr. Paul Dudley White Path and Cambridge walks";
@@ -197,6 +202,7 @@ export function addPaths(scene, route, grain = noise(), flat = false) {
     batch.c.push(color.r, color.g, color.b);
     batch.uv.push(u, d);
   }
+  yield;
   const edges = gravelBoundary();
   for (const [concrete, holes, points] of paths.paving) {
     const batch = cell(points[0] / 10, points[1] / 10);
@@ -215,6 +221,7 @@ export function addPaths(scene, route, grain = noise(), flat = false) {
     for (const idx of earcut(points, holes, 3)) batch.ix.push(first + idx);
   }
   // Preserve the survey stripes where the path crosses a side street.
+  yield;
   for (const [yellow, xy] of paths.paint) {
     const batch = cell(xy[0] / 100, xy[1] / 100),
       start = batch.p.length / 3;
@@ -223,9 +230,10 @@ export function addPaths(scene, route, grain = noise(), flat = false) {
     }
     for (const i of earcut(xy)) batch.ix.push(start + i);
   }
-  // Walk uses flat bridges. Keep its adjoining sidewalks. In the race
+  // Walk keeps these sidewalks, except on the bridges it raises. In the race
   // those same sidewalks rise with the individually drawn bridge decks.
-  if (!flat) for (const batch of cells.values()) clipFlatDecks({ ...batch, kind: 0 });
+  for (const batch of cells.values())
+    if (!flat || decks.length) clipFlatDecks({ ...batch, kind: 0 }, flat ? decks : undefined);
   // The waterfront side is positive. Average the tangent at each station
   // so every pair of five-foot sections shares an edge, also across cells.
   // Continue the deck behind the starting gate so the following camera
@@ -240,6 +248,7 @@ export function addPaths(scene, route, grain = noise(), flat = false) {
     prev;
   const last = samples.length - 1;
   for (let i = 0; i <= last; i++) {
+    if (!(i % 128)) yield;
     const [x, y, h] = samples[i],
       r = widths[Math.max(0, i - runIn)] / 2;
     const p = samples[Math.max(0, i - 1)],
@@ -327,6 +336,7 @@ export function addPaths(scene, route, grain = noise(), flat = false) {
     prev = { at, r };
   }
   for (const { p, c, uv, ix } of cells.values()) {
+    yield;
     if (!ix.length) continue;
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.Float32BufferAttribute(p, 3));

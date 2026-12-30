@@ -1,6 +1,7 @@
 // An illustrative entry occupies one repeated window bay. Input faces and the
 // City's geometry stay untouched. East and north are local US survey feet.
 import * as T from "three";
+import { finishNow } from "./slices.mjs";
 import { pointIndex } from "./point-index.mjs";
 import { shadeArchitecture } from "./architecture.js";
 
@@ -42,7 +43,13 @@ function candidates(paths, x, y) {
   }
   return pathIndexes.get(paths)?.at(x, y) ?? paths;
 }
-function frontage(streets, x, y, address) {
+// District drawings, the source terrain seat and earlier authored places
+// share the original directional hint. New residential details can opt
+// into projecting onto the actual street segment without moving those.
+export function nearestStreet(streets,x,y,address) {
+  return frontage(streets,x,y,address,true);
+}
+function frontage(streets, x, y, address, segment=false) {
   const name = norm(address?.replace(/^\d+[A-Za-z]?(?:-\d+[A-Za-z]?)?\s+/, ""));
   let best = Infinity,
     road;
@@ -55,7 +62,7 @@ function frontage(streets, x, y, address) {
       const u = a[i - 2] / 10 - x,
         v = a[i - 1] / 10 - y,
         dx = a[i] / 10 - x - u,
-        dy = a[i + 1] / 10 - y;
+        dy = a[i + 1] / 10 - y - (segment ? v : 0);
       const len = dx * dx + dy * dy;
       if (!len) continue;
       const t = Math.max(0, Math.min(1, -(u * dx + v * dy) / len));
@@ -73,33 +80,41 @@ function frontage(streets, x, y, address) {
 // Clip the projected triangles against the whole surround. A bounding box
 // alone can span a gap between two wings, a raised floor or a roof slope.
 function backed(triangles, center, width, top, bottom = 0.46) {
-  const target = width * (top - bottom);
-  let area = 0;
+  const half = width / 2, target = width * (top - bottom);
+  // Clip in the original edge order. Reuse two flat lists for the whole
+  // surround instead of allocating a polygon and a point per cut per face.
+  let poly = [], out = [], area = 0;
   for (const [pts, s] of triangles) {
-    let poly = pts.map((p, i) => [s[i] - center, p[2]]);
-    for (const [axis, sign, edge] of [
-      [0, 1, width / 2],
-      [0, -1, width / 2],
-      [1, 1, top],
-      [1, -1, -bottom],
-    ]) {
-      const out = [];
-      for (let i = 0; i < poly.length; i++) {
-        const a = poly[i],
-          b = poly[(i + 1) % poly.length];
-        const u = sign * a[axis] - edge,
-          v = sign * b[axis] - edge;
-        if (u <= 0) out.push(a);
-        if (u <= 0 !== v <= 0) out.push(a.map((q, j) => q + ((b[j] - q) * u) / (u - v)));
+    let n = 2 * pts.length;
+    for (let i = 0; i < pts.length; i++) {
+      poly[2 * i] = s[i] - center;
+      poly[2 * i + 1] = pts[i][2];
+    }
+    for (let side = 0; side < 4 && n; side++) {
+      const axis = side >> 1, sign = side % 2 ? -1 : 1;
+      const edge = side < 2 ? half : side === 2 ? top : -bottom;
+      let m = 0;
+      for (let i = 0; i < n; i += 2) {
+        const j = i + 2 === n ? 0 : i + 2;
+        const u = sign * poly[i + axis] - edge, v = sign * poly[j + axis] - edge;
+        if (u <= 0) {
+          out[m++] = poly[i];
+          out[m++] = poly[i + 1];
+        }
+        if (u <= 0 !== v <= 0) {
+          out[m++] = poly[i] + ((poly[j] - poly[i]) * u) / (u - v);
+          out[m++] = poly[i + 1] + ((poly[j + 1] - poly[i + 1]) * u) / (u - v);
+        }
       }
+      const old = poly;
       poly = out;
-      if (!poly.length) break;
+      out = old;
+      n = m;
     }
     let twice = 0;
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i],
-        b = poly[(i + 1) % poly.length];
-      twice += a[0] * b[1] - a[1] * b[0];
+    for (let i = 0; i < n; i += 2) {
+      const j = i + 2 === n ? 0 : i + 2;
+      twice += poly[i] * poly[j + 1] - poly[i + 1] * poly[j];
     }
     area += Math.abs(twice) / 2;
   }
@@ -298,15 +313,17 @@ function bayEdges(opt, regs) {
   return edges;
 }
 
-function layout(opt, faces, b, streets, hint) {
+function layout(opt, faces, b, streets, hint, guard, fit) {
   const { reg, center, width, band, porch, step } = opt;
-  const clear = clearance(opt, faces, streets);
+  const free = clearance(opt, faces, streets);
+  const clear = guard ? guard(opt, free) : free;
   const left = Math.min(...[reg.min, reg.max].map((s) => opt.sign * (center - s)));
   const right = Math.max(...[reg.min, reg.max].map((s) => opt.sign * (center - s)));
   if (clear(-width / 2 - 0.15, width / 2 + 0.15) < 0.6) return;
   const old = /VICTORIAN|COLONIAL|OLD STYLE|DECKER|CAPE|CONVENTIONAL|DUPLEX/.test(b[7]?.[1]);
-  let l = Math.max(left + 0.18, -Math.max(width * 0.5, 2.36)),
-    r = Math.min(right - 0.18, Math.max(width * 0.5, 2.36));
+  const span = opt.compact ? width * 0.5 : Math.max(width * 0.5, 2.36);
+  let l = Math.max(left + 0.18, -span),
+    r = Math.min(right - 0.18, span);
   let landing = 1.55,
     canopy = false,
     posts = false;
@@ -373,7 +390,7 @@ function layout(opt, faces, b, streets, hint) {
     (posts || b[4] % 3 === 1 || hint.roof === "gable");
   const cap = Math.min(2.18, maxTop - top - 0.32);
   const leaves = hint.leaves === 2 && width > 5.6 ? 2 : 1;
-  return {
+  const site = {
     ...opt,
     l,
     r,
@@ -394,16 +411,25 @@ function layout(opt, faces, b, streets, hint) {
     doorTop: top,
     opening: [center - width / 2 - 0.21, center + width / 2 + 0.21, top],
   };
+  if (!fit || fit(site,gap)) return site;
 }
 
 // The result uses the same wall coordinate as houses.js. Omit windows on
 // site.reg within site.center ± site.radius up to site.top. Detailed walls
 // are blank, so a surveyed stair can place the opening between paint bays.
-export function planEntry({
+export function planEntry(params) {
+  return finishNow(planEntrySteps(params));
+}
+
+export function* planEntrySteps({
   row,
   faces,
   b,
   streets,
+  direction = frontage,
+  guard,
+  fit,
+  compact = false,
   hint = b.entryHint || {},
   features = b.entryFeatures,
 }) {
@@ -437,7 +463,7 @@ export function planEntry({
   const sqft = Math.abs(area) / 200;
   if (sqft > (larger ? 14000 : features ? 4400 : 3100) || sqft < 250) return;
   const requireGuide = height > 60 || Math.max(e-w,n-s) > limit || sqft > 4400;
-  const road = frontage(streets, x, y, b.address);
+  const road = direction(streets, x, y, b.address);
   if (!road) return;
   const regs = new Map();
   for (const face of faces) {
@@ -478,10 +504,11 @@ export function planEntry({
     const wall = { X: midX, Y: midY, u, v, reg, tris, band, sign };
     const edges = b.detailed && Math.abs(facing) > 0.72 && W < 10.6 ? bayEdges(wall, regs) : null;
     if (edges && (midX - x) * road.dx + (midY - y) * road.dy > 4) bays.push({ ...wall, edges });
-    if (W < 4.7 || (!features && Math.abs(facing) < 0.73)) continue;
+    if (W < (compact ? 4.12 : 4.7) || (!features && Math.abs(facing) < 0.73)) continue;
     let width = b.detailed
       ? Math.min(W - 0.52, hint.leaves === 2 ? 6.49 : W > 8.3 ? 5.05 : 4.31)
       : Math.max(4.28, (shutters ? 0.78 : 0.535) * bay + 0.12);
+    if (compact) width = 3.6;
     if (width > 7.55 || (!b.detailed && (band < 7.2 || bay < width + 0.55))) continue;
     const top = b.detailed ? 8.5 : Math.max(8.75, 0.52 + 0.83 * band);
     const centers = [];
@@ -495,8 +522,26 @@ export function planEntry({
         push((target - (midY - y) * road.dx + (midX - x) * road.dy) / Math.abs(facing));
       for (const p of [...step, ...porch]) push(p.mid);
       push(0);
+      // A narrow gate or the end of a retaining wall can be close
+      // to a mapped stair. Try small shifts along the same solid face.
+      if (compact) {
+        push(W/2);
+        push(-W/2);
+        for (const p of [0, ...step.map((p) => p.mid)])
+          for (const dx of [0.45, 1, 1.65, 2.2]) {
+            push(p + dx);
+            push(p - dx);
+          }
+      }
     }
-    for (let i = 0; i < count; i++) centers.push(min + bay * (i + 0.5));
+    for (let i = 0; i < count; i++) {
+      const c = min + bay * (i + 0.5);
+      centers.push(c);
+      if (compact && b.detailed) {
+        push(sign * (mid-c) + 1.15);
+        push(sign * (mid-c) - 1.15);
+      }
+    }
     for (const center of centers) {
       const X = d * nx + center * ny,
         Y = d * ny - center * nx;
@@ -504,6 +549,7 @@ export function planEntry({
       const side = (Y - y) * road.dx - (X - x) * road.dy;
       if (front < -4 || road.d - front < 5.5) continue;
       const opt = { ...wall, X, Y, center, width, top };
+      if (compact) opt.compact = true;
       const evidence = matchEvidence(opt, features);
       if (requireGuide && !opt.step && opt.porch?.kind !== "porches") continue;
       if (evidence === 0 && (Math.abs(facing) < 0.73 || front < 3)) continue;
@@ -520,11 +566,15 @@ export function planEntry({
     }
   }
   opts.sort((a, b) => b.score - a.score);
+  // A long wall can have dozens of candidate bays. Keep trying them in
+  // score order, but leave time to paint and handle input between groups.
+  let tried = 0;
   for (const opt of opts) {
     const { X, Y, u, v } = opt;
     const inHouse = (d) => inside(ring, 10 * (X + u * d), 10 * (Y + v * d));
     if (!inHouse(-2.5) || inHouse(2.5) || inHouse(6)) continue;
-    const site = layout(opt, faces, b, streets, hint);
+    if (tried++ % 4 === 0) yield;
+    const site = layout(opt, faces, b, streets, hint, guard, fit);
     if (site) {
       site.bays = bays.filter((t) => t.reg !== site.reg && t.edges.every((e) => e.reg !== site.reg));
       return site;
@@ -763,14 +813,14 @@ function numberPlate({ box, face }, value, h) {
   }
 }
 
-function doorway(g, site, b, row, palette) {
+function doorway(g, site, b, row, palette, glazing) {
   const { box, panel } = g,
     { base, top, width, leaves } = site;
   const { trim, shadow, wood, woodLo, woodHi, iron, stone } = palette;
   const head = Math.min(top - 0.34, base + 7.12),
-    doorWidth = leaves === 2 ? Math.min(5.87, width - 0.76) : 3.22;
+    doorWidth = leaves === 2 ? Math.min(5.87, width - 0.76) : site.compact ? 2.96 : 3.22;
   const half = width / 2;
-  box(0, width, -0.28, top, -0.07, 0.135, trim);
+  box(0, width, site.foot ?? -0.28, top, -0.07, 0.135, trim);
   box(0, doorWidth + 0.21, base, head, 0.13, 0.191, shadow);
   for (let j = 0; j < leaves; j++) {
     const w = doorWidth / leaves - 0.045,
@@ -784,8 +834,11 @@ function doorway(g, site, b, row, palette) {
     }
     const low = base + 3.26;
     panel(x, w * 0.76, low - 0.1, head - 0.48, 0.246, woodLo);
-    panel(x, w * 0.7, low, head - 0.59, 0.253, 0x324451);
-    panel(x, w * 0.7, head - 1.69, head - 0.59, 0.257, 0x536978);
+    if (glazing) glazing.pane(x, w * 0.7, low, head - 0.59, 0.255);
+    else {
+      panel(x, w * 0.7, low, head - 0.59, 0.253, 0x324451);
+      panel(x, w * 0.7, head - 1.69, head - 0.59, 0.257, 0x536978);
+    }
     if (row % 3 !== 1)
       for (const f of [-0.12, 0.12]) panel(x + f * w, 0.056, low, head - 0.59, 0.268, trim);
     panel(x, w * 0.7, head - 1.72, head - 1.66, 0.272, trim);
@@ -795,7 +848,8 @@ function doorway(g, site, b, row, palette) {
     if (row % 3 === 0) box(x, 0.83, base + 2.93, base + 3.075, 0.241, 0.305, 0xc99859);
   }
   if (top - head > 1.04) {
-    panel(0, doorWidth, head + 0.1, top - 0.32, 0.15, 0x3f515d);
+    if (glazing) glazing.pane(0, doorWidth, head + 0.1, top - 0.32, 0.15);
+    else panel(0, doorWidth, head + 0.1, top - 0.32, 0.15, 0x3f515d);
     for (const x of [-0.25, 0, 0.25]) panel(x * doorWidth, 0.05, head + 0.1, top - 0.32, 0.162, trim);
     if (top - head > 2.46)
       panel(0, doorWidth, (head + top) / 2 - 0.14, (head + top) / 2 - 0.08, 0.165, trim);
@@ -808,7 +862,8 @@ function doorway(g, site, b, row, palette) {
     box(x, 0.36, head - 0.15, head + 0.1, 0.115, 0.34, trim);
     if (gap > 1.04) {
       const mid = (side * (half + doorWidth / 2 - 0.18)) / 2;
-      panel(mid, gap - 0.57, base + 2.91, head - 0.36, 0.143, 0x364959);
+      if (glazing) glazing.pane(mid, gap - 0.57, base + 2.91, head - 0.36, 0.143);
+      else panel(mid, gap - 0.57, base + 2.91, head - 0.36, 0.143, 0x364959);
       for (const y of [base + 4.28, head - 1.54]) panel(mid, gap - 0.57, y, y + 0.055, 0.154, trim);
     }
   }
@@ -826,7 +881,8 @@ function doorway(g, site, b, row, palette) {
     for (const side of [-1, 1]) {
       const x = side * (half - 0.165);
       box(x, 0.29, base + 5.1, base + 6.12, 0.275, 0.42, iron);
-      box(x, 0.36, base + 5.29, base + 5.92, 0.38, 0.65, 0xf6dca3);
+      if (glazing) glazing.lamp(x, base + 5.29, 0.515, 0.36, 0.63, 0.27);
+      else box(x, 0.36, base + 5.29, base + 5.92, 0.38, 0.65, 0xf6dca3);
       box(x, 0.44, base + 5.88, base + 6.02, 0.32, 0.71, iron);
       box(x, 0.42, base + 5.22, base + 5.31, 0.34, 0.69, iron);
       for (const d of [-0.15, 0.15]) panel(x + d, 0.044, base + 5.27, base + 5.94, 0.656, iron);
@@ -836,11 +892,11 @@ function doorway(g, site, b, row, palette) {
 
 function stoop(g, site, row, p) {
   const { box } = g,
-    { l, r, landing, half, offset, count, run, base, depth, posts } = site;
+    { l, r, landing, half, offset, count, run, base, depth, posts, rise=0.528, foot=-0.28 } = site;
   const { trim, stone, iron, shadow, deck } = p;
   const width = r - l,
     mid = (r + l) / 2;
-  box(mid, width - 0.11, -0.28, base - 0.25, -0.06, landing - 0.07, posts ? 0x786555 : 0x8d867d);
+  box(mid, width - 0.11, foot, base - 0.25, -0.06, landing - 0.07, posts ? 0x786555 : 0x8d867d);
   box(mid, width + 0.07, base - 0.27, base - 0.095, -0.055, landing + 0.03, deck);
   box(mid, width + 0.1, base - 0.1, base, -0.05, landing + 0.054, posts ? 0xa6927c : stone);
   if (posts)
@@ -851,8 +907,8 @@ function stoop(g, site, row, p) {
   for (let i = 0; i < count; i++) {
     const low = landing + i * run,
       t = low + run,
-      h = base - (i + 1) * 0.528;
-    box(offset, 2 * half, -0.28, h - 0.1, low - 0.07, t, posts ? deck : 0x88837c);
+      h = base - (i + 1) * rise;
+    box(offset, 2 * half, foot, h - 0.1, low - 0.07, t, posts ? deck : 0x88837c);
     box(offset, 2 * half + 0.08, h - 0.11, h, low - 0.015, t + 0.051, posts ? 0xb8a28b : stone);
     box(offset, 2 * half - 0.03, h - 0.18, h - 0.108, t, t + 0.012, shadow);
   }
@@ -865,14 +921,14 @@ function stoop(g, site, row, p) {
       const end = depth - 0.086,
         start = landing - 0.086;
       for (let j = 0; j <= count; j++) {
-        const h = base - j * 0.528,
+        const h = base - j * rise,
           d = start + j * run;
         const w = j === 0 || j === count ? weight * 1.42 : weight;
         box(a, w, h - 0.02, h + 2.91, d - w * 0.5, d + w * 0.5, color);
         if (j === 0 || j === count)
           box(a, w + 0.067, h + 2.84, h + 3.02, d - w * 0.5 - 0.038, d + w * 0.5 + 0.038, color);
       }
-      box(a, weight + 0.057, base + 2.85, base + 2.99, start, end + 0.06, color, -0.528 / run);
+      box(a, weight + 0.057, base + 2.85, base + 2.99, start, end + 0.06, color, -rise / run);
       if (width < 2 * half + 0.9) box(a, weight + 0.057, base + 2.85, base + 2.99, 0.12, start, color);
     }
   // Guard the landing, leaving the entire stair opening clear.
@@ -1026,6 +1082,7 @@ export function addEntry({
   hint = b.entryHint || {},
   features = b.entryFeatures,
   site,
+  glazing,
 }) {
   site = site || planEntry({ row, faces, b, streets, hint, features });
   if (!site) return;
@@ -1043,11 +1100,13 @@ export function addEntry({
     woodLo: g.color(wood).clone().multiplyScalar(0.45),
   };
   g.at(site);
-  doorway(g, site, b, row, p);
+  doorway(g, site, b, row, p, glazing);
   stoop(g, site, row, p);
   canopy(g, site, b, row, p);
   bayTrim(g, site, p);
-  return g.build(group, row);
+  const mesh = g.build(group, row);
+  if (site.foot != null) mesh.userData.entryFoot = site.foot;
+  return mesh;
 }
 
 // Storefronts can abut a sidewalk. Keep awnings clear of the road surface
@@ -1057,4 +1116,4 @@ export function shopClearance(streets, faces, site, half) {
   if (!roadOnly.has(streets)) roadOnly.set(streets, { roads: streets.roads, islands: streets.islands });
   return clearance(site, faces, roadOnly.get(streets))(-half, half);
 }
-export { frontage as streetDirection, backed as wallSupports };
+export { frontage as streetDirection, backed as wallSupports, clearance as entryClearance, obstacles as entryObstacles, inside as insideRing };

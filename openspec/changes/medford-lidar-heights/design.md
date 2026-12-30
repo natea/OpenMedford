@@ -113,6 +113,22 @@ The citywide run measures every MassGIS Medford structure under the rules frozen
 - The comparison with City `HEIGHT` is written to `docs/medford/lidar-heights.md`: n compared, absolute median and 90th percentile overall, **by roof class** (flat, pitched, unknown) and by tile, the count of structures stopped by each reason and of usable structures with no City reference, and the 20 largest differences by outline id. It is a report, not a claimed accuracy (decision 7). The stated accuracy stays the second gate's.
 - The run writes `data/medford/lidar-heights.csv` and nothing else in `data/`. Joining heights into the building table, the atlas or the walk is a later step after the owner has read the report.
 
+**16. A lidar-only trunk is moved off the illustrated door, or the tree is left out.**
+The lidar gives a crown, not a trunk. For a crown with no City record the Walk guesses the trunk under the crown top (`joinCanopy` in `medford/walk/src/green-plan.mjs`). The front door and stoop are also illustration, placed by `fronts.mjs` from the outline and the street, so the two guesses can collide. Seen at 29 Medford St: crown row 51807 (25.6 ft tall, 12.8 ft wide, 5.8 ft from the structure outline) is drawn in front of the door. Of 90,430 crowns with no City record, 2,969 are within 6 ft of a structure outline. How many of those meet a door is not known until task 9.5 counts it.
+
+The rule is the page's own illustration rule, not a measurement:
+
+- Kept-clear footprint: the door bay and stoop that `fronts.mjs` already draws for the structure, grown by the trunk radius. No new dimension is introduced for it.
+- Move: along the wall line, to the nearest point outside the footprint. The trunk goes no further from the crown top than half the recorded crown width, so it stays under the crown the lidar saw.
+- No room: if no point in that reach is clear of the footprint, of every structure outline and of the roadway, the tree is not drawn and `dropReason` names the door.
+- Only trees with `lidarOnly` are touched. A City-recorded tree keeps its recorded position even in front of a door, because that position is a record.
+- The crown file is not rewritten. The move happens when the Walk places trees, so `canopy.json.gz` stays byte-identical and the City switch behaves as before.
+- The tree card of a moved tree says the trunk position is a guess moved off an illustrated door.
+
+Alternatives considered: moving the door instead (the door bay repeats by a fixed rule in `doorBay`, and one tree should not change a house front); dropping every lidar-only crown within a set distance of a wall (loses most yard trees beside houses, which the crown narrowing in `fit` already handles).
+
+This rule does not depend on the heights table and can ship before groups 4 to 8.
+
 ## Risks / Trade-offs
 
 - [The spike block is mostly houses, so commercial and large flat roofs are untested] → The gate blocks must include them, and the stop rule on the gate applies before any citywide run.
@@ -123,6 +139,8 @@ The citywide run measures every MassGIS Medford structure under the rules frozen
 - [Slow downloads] → Fetch is resumable per tile and checked by size and checksum; the run can work tile by tile.
 - [The City `HEIGHT` comparison depends on layers whose reuse is unconfirmed] → It lives in the City layer set and goes when the switch removes them. The LiDAR table does not depend on it.
 - [A datum shift between NAD83 (MassGIS) and NAD83(2011) (lidar)] → The registration stop rule catches a shift over 1 m.
+- [A moved trunk is no more correct than the first guess] → Both are illustration. The card says so, and the recorded crown height and width are unchanged.
+- [The door check runs for every near tree] → It runs only for `lidarOnly` trees whose clearance to a structure is under the stoop depth plus half the crown width, and frame time is compared before and after in task 9.6.
 
 ## Migration Plan
 

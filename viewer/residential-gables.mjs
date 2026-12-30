@@ -2,6 +2,7 @@
 // wall triangles above the ordinary window grid. Do not grow the silhouette.
 import * as T from "three";
 import { shadeArchitecture } from "./architecture.js";
+import { projectedTrim } from "./window-mask.mjs";
 import { wallSupports } from "./entry.js";
 
 const finish = shadeArchitecture(new T.MeshLambertMaterial());
@@ -9,7 +10,7 @@ finish.userData.shared = true;
 
 // A wall floating above grade can also be a chimney or a utility box.
 // Require a pitched roof just below it, sloping down toward the viewer.
-function onSlope(slopes, x, y, u, v, sill) {
+export function onSlope(slopes, x, y, u, v, sill, out=.2) {
   for (const [a,b,c] of slopes) {
     const dx=b[0]-a[0], dy=b[1]-a[1], dz=b[2]-a[2];
     const ex=c[0]-a[0], ey=c[1]-a[1], ez=c[2]-a[2];
@@ -17,7 +18,7 @@ function onSlope(slopes, x, y, u, v, sill) {
     if (Math.abs(det)<1e-6) continue;
     const gx=(dz*ey-dy*ez)/det, gy=(dx*ez-dz*ex)/det;
     if (gx*u+gy*v>-.22 || Math.abs(gx*v-gy*u)>.22) continue;
-    const X=x+.2*u-a[0], Y=y+.2*v-a[1];
+    const X=x+out*u-a[0], Y=y+out*v-a[1];
     const p=(X*ey-Y*ex)/det, q=(Y*dx-X*dy)/det;
     if (p>=0 && q>=0 && p+q<=1 && Math.abs(a[2]+gx*X+gy*Y-sill)<.92) return true;
   }
@@ -68,7 +69,10 @@ export function atticOpenings(b, faces, height, slopes=[]) {
   return result;
 }
 
-export function gableBatch(group) {
+export function gableBatch(group, blend = false) {
+  // Apartment piers have painted walls behind them. Attic openings
+  // share this batch, but must remain visible as the camera pulls away.
+  const frames = blend && new Set();
   const boxes=[], tint=new T.Color();
   // Larger apartment blocks keep their continuous facade texture. Align a
   // lightweight grid of projecting piers and slab edges with its own UVs.
@@ -107,6 +111,7 @@ export function gableBatch(group) {
         add(m,z-.24,width,.095,.36,"#50575a");
       }
     }
+    if (frames && count) frames.add(b[4]);
     return count;
   }
   function add(b, features, style, near) {
@@ -126,7 +131,7 @@ export function gableBatch(group) {
       } else {
         const count=Math.max(3,Math.round((size-.32)/.23));
         for(let i=0;i<count;i++)
-          box(0,low+.2+(i+.5)*(size-.4)/count,.197,w-.33,.11,.108,near ? shadow : trim);
+          box(0,low+.2+(i+.5)*(size-.4)/count,.197,w-.33,.11,.108,shadow);
       }
       if (near) {
         box(0,high+.128,.193,w+.38,.095,.363,trim);
@@ -147,6 +152,7 @@ export function gableBatch(group) {
     });
     mesh.name="Residential wall trim";
     mesh.userData.instances=ids;
+    if (frames?.size) projectedTrim(group, mesh, ids, frames);
     mesh.castShadow=mesh.receiveShadow=true;
     group.add(mesh);
   }
