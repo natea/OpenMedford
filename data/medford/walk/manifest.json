@@ -133,8 +133,8 @@
   "copyright_url": "https://www.openstreetmap.org/copyright",
   "manifest": {
    "path": "data/medford/osm/manifest.json",
-   "sha256": "a2b4ccd74352e6c7aaba44fceffcb2823c080400d293bf5eef9c71e44ceea928",
-   "bytes": 5193
+   "sha256": "c2cf0b63ccdc4e468de8a330640abea3a3523f9fc7ff925cbc727e9622741933",
+   "bytes": 5516
   },
   "places": {
    "path": "data/medford/osm/places.json",
@@ -213,6 +213,14 @@
     "key": "sand",
     "count": 4,
     "label": "Sand areas, such as ball-field infields"
+   },
+   {
+    "path": "data/medford/osm/beaches.json.gz",
+    "sha256": "3c90dc0d3190742a285c02788ceb0003fe50172389d641064bfc3d9ded884290",
+    "bytes": 733,
+    "key": "beaches",
+    "count": 1,
+    "label": "Beaches"
    },
    {
     "path": "data/medford/osm/boundary.json.gz",

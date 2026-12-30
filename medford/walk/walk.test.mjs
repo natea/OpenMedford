@@ -2059,6 +2059,14 @@ test("avatars: every cast member's file is the one the build recorded, with its 
   for (const who of castDoc.people) assert.ok(who.share === undefined || (who.share > 0 && who.share <= 1), who.id + " share");
   assert.ok(!castDoc.people.some(p => /^military_/.test(p.id)), "nobody carrying a rifle is in the cast");
   assert.ok(castDoc.people.filter(p => p.runs).length >= 3, "there are people dressed to run");
+  // Swimwear is worn at a beach only: those two are dealt to a beach and nobody else is, and none runs.
+  const beach = castDoc.people.filter(p => p.at === "beach").map(p => p.id).sort();
+  assert.deepEqual(beach, ["sports_female_01", "sports_male_01"]);
+  assert.ok(castDoc.people.every(p => p.at === undefined || (p.at === "beach" && !p.runs)), "a place is a beach, and nobody jogs in swimwear");
+  const avatarsSrc = readFileSync(resolve(root, "medford/walk/src/avatars.mjs"), "utf8"), lifeSrc = readFileSync(resolve(root, "medford/walk/src/life.mjs"), "utf8");
+  assert.match(avatarsSrc, /\(e\.at \?\? null\) === at/, "the cast is dealt by place");
+  assert.equal((lifeSrc.match(/cast\.want\([^)]*"beach"\)/g) || []).length, 1, "only the beach asks for beach wear");
+  assert.match(lifeSrc, /cast\.want\(a\.kind, a\.pid, doubles\(x, y, a\)\) \?\? cast\.want\(a\.kind, a\.pid, null\)/, "the street never does");
   const licence = readFileSync(resolve(root, "medford/walk/avatars/LICENSE-ROCKETBOX.md"), "utf8");
   assert.match(licence, /MIT License/);
   assert.match(licence, /Copyright \(c\) 2020 Microsoft/);

@@ -254,8 +254,71 @@ export function createLife(ctx) {
     });
     near.add(a.actor);
   }
+  // ---------- the beach ----------
+  // With avatars on, a mapped beach (OpenStreetMap natural=beach) has a few people standing on the sand in
+  // swimwear: the cast's `at: "beach"` avatars, who are never dealt to a sidewalk. Nobody stands there in
+  // the Simple setting, whose figures have no swimwear. Where they stand is illustration.
+  const bathers = [], BEACH = {see: 700, leave: 900, most: 4, edge: 8, apart: 14};
+  let beachIn = 0, beachSpots = null;
+  function spotsOn(beaches) {
+    if (beachSpots && beachSpots.of === beaches) return beachSpots.list;
+    const list = beaches.map((poly, b) => {
+      const o = poly[0], xs = o.filter((v, i) => i % 2 === 0), ys = o.filter((v, i) => i % 2 === 1);
+      const x0 = Math.min(...xs) / 10, x1 = Math.max(...xs) / 10, y0 = Math.min(...ys) / 10, y1 = Math.max(...ys) / 10;
+      const on = (x, y) => inRings(x * 10, y * 10, poly), spots = [];
+      for (let k = 0; k < 200 && spots.length < BEACH.most; k++) {
+        const x = x0 + hash(b * 7919 + k * 3 + 1) * (x1 - x0), y = y0 + hash(b * 7919 + k * 3 + 2) * (y1 - y0);
+        if (![[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([u, v]) => on(x + u * BEACH.edge, y + v * BEACH.edge))) continue;
+        if (spots.some(s => Math.hypot(s.x - x, s.y - y) < BEACH.apart)) continue;
+        spots.push({x, y, heading: hash(b * 7919 + k * 3 + 3) * Math.PI * 2, pid: b * 1000 + k});
+      }
+      return {x: (x0 + x1) / 2, y: (y0 + y1) / 2, reach: Math.hypot(x1 - x0, y1 - y0) / 2, spots};
+    });
+    beachSpots = {of: beaches, list};
+    return list;
+  }
+  function clearBeach() {
+    for (const a of bathers) if (a.npc) a.npc.dispose();
+    bathers.length = 0;
+  }
+  function tendBeach(dt, x, y) {
+    for (const a of bathers) if (a.npc) a.npc.update(dt, {speed: 0, look: ctx.camera.position});
+    beachIn -= dt;
+    if (beachIn > 0) return;
+    beachIn = 0.5;
+    if (!avatarsOn()) return clearBeach();
+    const beaches = spotsOn((data.streets && data.streets.beaches) || []);
+    for (let i = bathers.length - 1; i >= 0; i--) {
+      const a = bathers[i];
+      if (Math.hypot(a.beach.x - x, a.beach.y - y) < BEACH.leave + a.beach.reach) continue;
+      if (a.npc) a.npc.dispose();
+      bathers.splice(i, 1);
+    }
+    for (const beach of beaches) {
+      if (Math.hypot(beach.x - x, beach.y - y) > BEACH.see + beach.reach) continue;
+      for (const spot of beach.spots) if (!bathers.some(a => a.spot === spot)) bathers.push({beach, spot, who: null, npc: null});
+    }
+    // Each takes a swimwear avatar nobody near them is drawn as, and appears once it has arrived.
+    for (const a of bathers) {
+      if (a.npc) continue;
+      const apart = who => bathers.reduce((d, o) => (o !== a && o.who === who ? Math.min(d, Math.hypot(o.spot.x - a.spot.x, o.spot.y - a.spot.y)) : d), Infinity);
+      if (!a.who || !cast.coming(a.who)) a.who = cast.want("stand", a.spot.pid, apart, "beach");
+      const made = a.who && cast.create("stand", a.spot.pid, a.who);
+      if (!made) continue;
+      a.npc = made;
+      made.object.traverse(o => {
+        o.castShadow = !ctx.phone();
+        o.userData.illustration = LIFE_ILLUSTRATIONS.people;
+        o.raycast = () => {};
+      });
+      near.add(made.object);
+      made.place(a.spot.x, a.spot.y, a.spot.heading, ground(a.spot.x, a.spot.y) + 0.355).update(0, {speed: 0});
+    }
+  }
+
   // Everyone on the street changes to the chosen kind where they stand.
   function recast() {
+    if (!avatarsOn()) clearBeach();
     for (let i = people.length - 1; i >= 0; i--) {
       const a = people[i];
       if (avatarsOn() && a.kind === "wheelchair") drop(people, i);
@@ -2445,6 +2508,7 @@ export function createLife(ctx) {
     const t1 = performance.now();
     walkPeople(dt);
     partDoubles(dt);
+    tendBeach(dt, x, y);
     const t2 = performance.now();
     moveBuses(dt);
     moveTrains(dt);
@@ -2463,6 +2527,7 @@ export function createLife(ctx) {
   function clearDynamic() {
     while (cars.length) drop(cars, 0);
     while (people.length) drop(people, 0);
+    clearBeach();
     while (buses.length) drop(buses, 0);
     while (trains.length) drop(trains, 0);
     if (parkedMeshes) for (const set of parkedMeshes) set.count(0);
@@ -2511,7 +2576,7 @@ export function createLife(ctx) {
     stats:() => ({fg: [fgTries, fgMade], hidden: hiddenNow, laneSeen, ms: timing.length ? [0, 1, 2].map(k => +(timing.reduce((a, t) => a + t[k], 0) / timing.length).toFixed(2)) : null,
       live: {on: liveOn, buses: [...liveNow.values()].filter(o => o.kind === "bus").length, trains: [...liveNow.values()].filter(o => o.kind === "rail").length,
         ids: [...liveNow.keys()]},
-      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
+      plan: plan && plan.counts, cars: cars.length, refuse: cars.filter(c => c.garbage).length, collectionDay: today(), people: people.length, bathers: bathers.map(a => ({x: a.spot.x, y: a.spot.y, who: a.who, shown: !!a.npc})), peopleDetail: peopleState(), avatars: people.filter(a => a.npc.moments).length, builtIn: people.filter(a => !a.npc.moments && !a.hidden).length, buses: buses.length, busRoutes: buses.map(b => b.line.route), trains: trains.length,
       parked: parkedMeshes ? parkedMeshes.reduce((a, set) => a + set.meshes[0].count, 0) : 0, carDetail: carState(), detailedCars: fleet ? {moving: detailed, parked: parkedMeshes ? parkedMeshes.filter(s => s.fine).reduce((a, s) => a + s.meshes[0].count, 0) : 0,
         sweeper: cars.some(c => c.sweeper && c.model), garbage: cars.some(c => c.garbage && c.model),
         trucks: fleet.trucks && {moving: cars.reduce((n, c) => n + (c.model && c.kind === "truck" ? 1 : 0), 0), parked: parkedMeshes ? parkedMeshes.filter(s => s.fine && s.truck).reduce((a, s) => a + s.meshes[0].count, 0) : 0}} : false, worstBuild: +worstBuild.toFixed(1), worstFrame: +worstFrame.toFixed(1), lastFrame: +lastFrame.toFixed(1)}),

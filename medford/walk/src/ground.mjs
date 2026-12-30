@@ -357,8 +357,8 @@ export function createGround(ctx) {
     yield* lay(s.gravel || [], walk, 0.335, white, null, KIND.loose);
     yield* lay(s.plazas || [], walk, 0.36, white, null, KIND.concrete);
     yield* lay(decks, walk, 0.37, white, null, KIND.concrete);
-    // Infields and other mapped sand as tan earth; hard courts as asphalt (illustration of mapped outlines).
-    yield* lay(s.sand || [], walk, 0.355, white, null, KIND.infield);
+    // Infields, beaches and other mapped sand as tan earth; hard courts as asphalt (illustration of mapped outlines).
+    yield* lay([...(s.sand || []), ...(s.beaches || [])], walk, 0.355, white, null, KIND.infield);
     yield* lay(s.courts || [], walk, 0.365, white, null, KIND.asphalt);
     yield* lay(s.footpaths, walk, 0.365, white, s.pathKinds);
     yield* lay(s.walks, walk, 0.39, white, s.walkKinds);
