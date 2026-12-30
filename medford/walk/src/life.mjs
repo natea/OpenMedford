@@ -1378,7 +1378,27 @@ export function createLife(ctx) {
         const dx = at[0] - pos[i].x, dy = at[1] - pos[i].y;
         const fwd = dx * Math.sin(pos[i].heading) + dy * Math.cos(pos[i].heading);
         const side = Math.abs(dx * Math.cos(pos[i].heading) - dy * Math.sin(pos[i].heading));
-        if (fwd > 0 && side < (c.bike ? 6.5 : 7) && Math.cos(at[2] - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + BUS_LEN) / 2 - 4);
+        // Their bodies would touch when their middles are closer side to side than both half widths.
+        if (fwd > 0 && side < BUS_HALF_W + (c.halfW || 3.6) + 0.8 && Math.cos(at[2] - pos[i].heading) > 0.5) gap = Math.min(gap, fwd - (c.len + BUS_LEN) / 2 - 4);
+        // Crossing a bus's street, or pulling out beside one: a car does not drive into the bus's body.
+        // It stops short of where its next second or so of road meets the bus. A car already in front
+        // of the bus drives on out of its way (if it is going the bus's way the bus waits for it, moveBuses), and one meeting a bus
+        // head on in a narrow street is left to squeeze by.
+        const reach = Math.hypot(dx, dy);
+        if (reach < 90 && Math.cos(at[2] - pos[i].heading) > -0.5) {
+          const bx = Math.sin(at[2]), by = Math.cos(at[2]), wide = BUS_HALF_W + (c.halfW || 3.6) + 0.5;
+          const inBus = (px, py, pad) => Math.abs((px - at[0]) * bx + (py - at[1]) * by) < BUS_LEN / 2 + pad && Math.abs((px - at[0]) * by - (py - at[1]) * bx) < wide;
+          const ahead = -(dx * bx + dy * by), across = Math.abs(dx * by - dy * bx); // the car in the bus's frame
+          const inPath = ahead > 0 && ahead < BUS_LEN / 2 + 70 && across < wide;
+          if (!inPath && !inBus(pos[i].x, pos[i].y, c.len / 2)) {
+            const cx = Math.sin(pos[i].heading), cy = Math.cos(pos[i].heading), far = c.len / 2 + 6 + c.v * 1.3;
+            for (let d = c.len / 2; d <= far; d += 2.5)
+              if (inBus(pos[i].x + cx * d, pos[i].y + cy * d, 1)) {
+                gap = Math.min(gap, d - c.len / 2 - 3);
+                break;
+              }
+          }
+        }
       }
       // The walker is an obstacle too. A driver eases over to pass the walker at a distance where the
       // street is wide enough, and otherwise stops well short, so no car pulls up into the walker's view.
@@ -1903,7 +1923,7 @@ export function createLife(ctx) {
           if (!c.at) continue;
           const ex = c.at.x - b.at[0], ey = c.at.y - b.at[1];
           const ahead = ex * Math.sin(b.at[2]) + ey * Math.cos(b.at[2]), off = Math.abs(ex * Math.cos(b.at[2]) - ey * Math.sin(b.at[2]));
-          if (ahead > 0 && off < (c.bike ? 5.5 : 7) && Math.cos(c.at.heading - b.at[2]) > 0.5) b.block = Math.min(b.block, ahead - (BUS_LEN + c.len) / 2 - 4);
+          if (ahead > 0 && off < BUS_HALF_W + (c.halfW || 3.6) + 0.8 && Math.cos(c.at.heading - b.at[2]) > 0.5) b.block = Math.min(b.block, ahead - (BUS_LEN + c.len) / 2 - 4);
         }
       }
       runLiner(b, dt, 40, 0, 4);
