@@ -16,7 +16,7 @@ import {streetSection} from "./streets.mjs";
 
 const ROOT = "../../";
 
-async function getJSON(path) {
+export async function getJSON(path) {
   const res = await fetch(ROOT + path);
   if (!res.ok) throw new Error(path + " " + res.status);
   if (!path.endsWith(".gz")) return res.json();

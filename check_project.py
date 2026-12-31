@@ -45,6 +45,7 @@ def main():
     # Medford Walk ground (gauntlet ground builder): the paved-lot list matches the assessor table.
     run(python, "-m", "medford_walk.ground", "--check")
     run(python, "-m", "medford_walk.skyline", "--check")  # light builder: the distant skyline file
+    run(python, "-m", "medford_walk.outlines", "--check")  # the full map's structure outlines
     run(python, "-m", "medford_walk.canopy", "--check")  # green builder: the lidar tree crowns file
     run(python, "-m", "medford_walk.workzones", "--check")  # People: work zones match the permit list and parcels
     run(python, "medford/walk/avatars/build.py", "--check")  # People: the Rocketbox avatars match sources.json
