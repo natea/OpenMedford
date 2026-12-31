@@ -39,4 +39,6 @@ Each file was then simplified to about 70,000 triangles and compressed with gltf
 
 ### Liveries
 
+The Walk takes its cars from [medford/walk/cars](../../medford/walk/cars/README.md). It still uses the vans and trucks of this folder.
+
 The Walk paints some box trucks and vans in liveries drawn in the browser (`LIVERIES` in [cars.mjs](../../medford/walk/src/cars.mjs)): a colour scheme and a generic word such as FREIGHT LINES, PARCEL SERVICE, EXPRESS or DELIVERY. They suggest kinds of carrier. None is a real company's name, logo or trade dress, and no truck, van or delivery was surveyed.
