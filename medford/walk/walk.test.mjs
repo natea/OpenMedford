@@ -1386,20 +1386,31 @@ test("live vehicles: the inverse projection, the phone cap and the status words"
     "Live positions delayed: the MBTA is limiting requests. Waiting before asking again. Last checked 9:14a ET.");
 });
 
-test("detailed cars: the three CC0 models are in the repository, credited, and every seed picks one",
+test("detailed cars: the fourteen CC0 models are in the repository, credited, sized as stated, and every seed picks one",
   {skip: !THREE && "three is not installed"}, async () => {
-    const {SOURCES, PAINT, pick} = await import("./src/cars.mjs");
-    const page = resolve(root, "medford/walk/index.html");
-    for (const url of SOURCES) assert.ok(existsSync(fileURLToPath(new URL(url, pathToFileURL(page)))), url);
-    assert.match(readFileSync(resolve(root, "tour/traffic/README.md"), "utf8"), /CC0 1\.0/);
+    const {CARS, FT_PER_M, PAINT, fileOf, lengthFt, pick} = await import("./src/open-cars.mjs");
+    const {gunzipSync} = await import("node:zlib");
+    const readme = readFileSync(resolve(root, "medford/walk/cars/README.md"), "utf8");
+    assert.match(readme, /CC0 1\.0/);
+    assert.equal(CARS.length, 14);
+    CARS.forEach((car, type) => {
+      assert.ok(readme.includes("`" + car.name + "`"), car.name);
+      for (const far of [false, true]) {
+        const glb = gunzipSync(readFileSync(resolve(root, "medford/walk", fileOf(type, far))));
+        const g = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8"));
+        assert.equal(g.nodes.filter(n => /wheel\.?(front|rear)\.?(left|right)$/.test(n.name || "")).length, 4, fileOf(type, far) + " has four wheels");
+        for (const part of ["paint", "glass", "rubber", "whitewall"]) assert.ok(g.materials.some(m => m.name === part), fileOf(type, far) + ": " + part);
+      }
+    });
     const types = new Set();
     for (let seed = 0; seed < 300; seed++) {
       const p = pick(seed);
       types.add(p.type);
-      assert.ok(PAINT.includes(p.paint));
+      assert.ok(CARS[p.type].name === "van19" || PAINT.includes(p.paint));
       assert.deepEqual(pick(seed), p, "a seed always draws the same car");
+      assert.ok(Math.abs(lengthFt(seed) - CARS[p.type].m * FT_PER_M) < 1e-9);
     }
-    assert.deepEqual([...types].sort(), [0, 1, 2]);
+    assert.equal(types.size, 14);
   });
 
 test("collection days: the City booklet's calendar, its holiday delays and the street lists", async () => {

@@ -1,13 +1,17 @@
-// Detailed cars, vans and trucks for the Medford Walk street life: the three CC0 vehicle meshes of the
-// Central Square study, a cargo van from the same source, and a box truck and a flatbed built on that van's
-// cab, with a street sweeper and a refuse truck on the same chassis (tour/traffic/README.md has their source, licence and measurements), finished the way
-// tour/traffic.mjs and the Memorial Drive ride finish them. Illustration only: no vehicle, colour, plate
-// or lettering is a record of a real vehicle, and the liveries are of no real company.
+// Detailed cars, vans and trucks for the Medford Walk street life: the fourteen cars of Open Cars (open-cars.mjs), a
+// cargo van, and a box truck and a flatbed built on that van's cab, with a street sweeper and a refuse truck on the same
+// chassis (tour/traffic/README.md has their source, licence and measurements), finished the way tour/traffic.mjs and the
+// Memorial Drive ride finish them. Illustration only: no vehicle, colour, plate or lettering is a record of a real
+// vehicle, and the liveries are of no real company.
 //
 // loadCars(THREE) resolves to a fleet or rejects; life.mjs keeps its simple vehicles.js cars if it rejects.
-//   fleet.moving(seed, truck, works)  one moving vehicle, or null when no detailed truck loaded; works is "sweeper" or "garbage"
-//   fleet.parked({car, van, truck})  instanced sets [{key, truck, cap, meshes, set(i, matrix, paint), count(n)}]
-//   fleet.choose(seed, truck)    {key, paint}: the parked set and paint a seed draws, or null
+//   fleet.moving(seed, truck, works, far)  one moving vehicle, or null when it has no such model (yet); works is "sweeper"
+//                                or "garbage"; far asks for the lighter model, which only the cars have
+//   fleet.choose(seed, truck)    {key, paint, car}: the parked set and paint a seed draws, or null; car is its kind of Open Car
+//   fleet.parked({van, truck})   instanced sets [{key, truck, cap, meshes, set(i, matrix, paint), count(n)}] of vans and trucks
+//   fleet.parkedCar(car, cap, far)  one such set of a kind of car, or null while its near model is not here
+//   fleet.load(car)              fetch a kind's near model, once
+//   fleet.lengthFt(seed)         the length of the car or van that a seed draws
 //   fleet.trucks                 whether any detailed truck loaded (else the simple box truck stays)
 //   fleet.sweeper, fleet.garbage whether the street sweeper and the refuse truck loaded; they only ever move, never park
 // The van and each truck load on their own: one that fails is left out and the rest still draw.
@@ -15,16 +19,11 @@
 import {GLTFLoader} from "../../../viewer/node_modules/three/examples/jsm/loaders/GLTFLoader.js";
 import {MeshoptDecoder} from "../../../viewer/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js";
 import {mergeGeometries} from "../../../viewer/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js";
-import {driver, probe, tread, tireUV, sill, fascia} from "../../../tour/traffic/details.mjs";
+import {driver, probe, tread, tireUV} from "../../../tour/traffic/details.mjs";
 import {finish, roadLight, registration} from "../../../tour/traffic.mjs";
+import {CARS, LIFT_FT, PAINT_REFLECTION, lengthFt, loadOpenCars, pick} from "./open-cars.mjs";
 
 export const FT_PER_M = 3937 / 1200;
-/**
- * Type order follows tour/traffic.mjs: 0 electric sedan, 1 utility, 2 fastback. The files are fetched,
- * not bundled (about 1.3 MB together), from the repository copy beside the Central Square study.
- */
-export const SOURCES = ["evsedan24", "suv90", "fastback24"].map(n => "../../tour/traffic/" + n + ".glb");
-const TIRE_M = [0.40449, 0.36975, 0.40449];
 /**
  * The box truck: the cab of a 1970s full-size van with a cargo box, 25 ft long like the simple truck.
  * Its origin is the van's middle, `centreM` ahead of the truck's own; `seat` is the driver's place;
@@ -68,20 +67,6 @@ export const LIVERIES = {
 // Which livery a box truck or van draws, by seed; null is plain.
 const BOX_ROTA = [null, "freight", null, "parcel", "moving", null, "express", "rental", "parcel"];
 const VAN_ROTA = [null, "vanDelivery", "vanParcel", null, "vanDelivery", "vanExpress"];
-/** Paint chosen to read as ordinary street traffic; repeated by seed. */
-export const PAINT = [0x697f90, 0x113843, 0x354e41, 0x2a3644, 0xa52221, 0x656a72, 0xd8dbd7, 0x1b1d21,
-  0x832e31, 0xeeeae1, 0x305877, 0x8a999d, 0xb6a486];
-/** Paint reflection strength (tour/traffic.mjs uses 1.84). */
-export const PAINT_REFLECTION = 0.65;
-/** Tread sits this far above the road surface, as on the Memorial Drive ride. */
-export const LIFT_FT = 0.127;
-
-/** Which model and paint a seed draws (pure, for tests). */
-export function pick(seed) {
-  const n = Math.abs(Math.floor(seed));
-  return {type: n % 3, paint: PAINT[Math.floor(n / 3) % PAINT.length], plate: 100 + (n * 37) % 900};
-}
-
 /**
  * The truck a seed draws (pure, for tests): one in four a flatbed, the rest box trucks, some in a livery.
  * `key` names its parked set. `paint` is the cab's.
@@ -222,7 +207,6 @@ export async function loadCars(THREE) {
   // at the body's foot would sit across the bottom of the tyres and read as a car floating over its shadow.
   const carContact = new THREE.PlaneGeometry(3.4, 6.2).rotateX(-Math.PI / 2).translate(0, (0.02 - LIFT_FT) / FT_PER_M, 0);
   const truckContact = new THREE.PlaneGeometry(3.6, 9).rotateX(-Math.PI / 2).translate(0, (0.02 - LIFT_FT) / FT_PER_M, 0);
-  const NAMES = [["electric sedan", "electric sedans"], ["utility", "utilities"], ["fastback", "fastbacks"]];
   const solid = (name, color, roughness) => {
     const m = new THREE.MeshStandardMaterial({color, roughness});
     m.name = name;
@@ -276,18 +260,9 @@ export async function loadCars(THREE) {
     hauler(TRUCK, ["box truck", "box trucks"], "box", true), hauler(FLATBED, ["flatbed truck", "flatbed trucks"], null, true),
     hauler(SWEEPER, ["street sweeper", "street sweepers"], null, true),
     hauler(GARBAGE, ["refuse truck", "refuse trucks"], null, true)]);
-  const cars = await Promise.all(SOURCES.map(async (url, type) => {
-    const {scene: model} = await load(url);
-    if (type !== 1) {
-      sill(THREE, model);
-      fascia(THREE, model, type === 2, env);
-    }
-    finish(THREE, model, type === 1, env, tires);
-    dim(model);
-    return {model, shadow: roadLight(THREE, type === 1), radiusFt: TIRE_M[type] * FT_PER_M, names: NAMES[type], contact: carContact, crew: type};
-  }));
+  const cars = await loadOpenCars(THREE);
   const [van, box, flatbed, sweeper, garbage] = await extras;
-  const types = {car0: cars[0], car1: cars[1], car2: cars[2], van, box, flatbed, sweeper, garbage};
+  const types = {van, box, flatbed, sweeper, garbage};
 
   /** What a seed draws: {type, livery, paint, plate, key} with `key` its parked set, or null (no detailed truck). */
   function select(seed, truck) {
@@ -301,7 +276,7 @@ export async function loadCars(THREE) {
     const v = van && pickVan(seed);
     if (v) return {type: "van", livery: v.livery, paint: v.paint, plate: v.plate, key: v.key};
     const c = pick(seed);
-    return {type: "car" + c.type, livery: null, paint: c.paint, plate: c.plate, key: "car" + c.type};
+    return {type: "car", car: c.type, livery: null, paint: c.paint, plate: c.plate, key: "car" + c.type};
   }
 
   const paints = new Map(), plates = new Map(), coats = new Map();
@@ -343,11 +318,13 @@ export async function loadCars(THREE) {
   };
 
   /** One moving vehicle: {object, pose(x, y, heading, elevation, travelledFt)}. Shared buffers carry userData.keep. */
-  function moving(seed, truck = false, works = null) {
+  function moving(seed, truck = false, works = null, far = false) {
     const works59 = 100 + (Math.abs(Math.floor(seed)) * 59) % 900;
     const sel = works === "sweeper" && sweeper ? {type: "sweeper", livery: null, paint: SWEEPER_PAINT, plate: works59}
       : works === "garbage" && garbage ? {type: "garbage", livery: null, paint: GARBAGE_PAINT, plate: works59} : select(seed, truck);
     if (!sel) return null;
+    if (sel.type === "car") return cars.moving(seed, far);
+    if (far) return null;
     const {type, livery, paint, plate} = sel, t = types[type];
     const object = t.model.clone(), wheels = [];
     object.traverse(o => {
@@ -360,8 +337,8 @@ export async function loadCars(THREE) {
       else if (name === "paint") o.material = paintFor(type, paint);
       else if (name === "whitewall") o.material = plateFor(plate);
     });
-    const crew = driver(THREE, t.seat ? 1 : t.crew, seed % 4);
-    if (t.seat) crew.position.set(...t.seat);
+    const crew = driver(THREE, 1, seed % 4);
+    crew.position.set(...t.seat);
     object.add(crew);
     const shade = new THREE.Mesh(t.contact, t.shadow);
     shade.userData.keep = true;
@@ -396,14 +373,7 @@ export async function loadCars(THREE) {
       const m = o.material;
       if (!groups.has(m)) groups.set(m, []);
       const at = new THREE.Matrix4().multiplyMatrices(scale, o.matrixWorld);
-      // The fascia trim (details.mjs) is itself instanced: each piece at its own place, not one at the origin.
-      if (o.isInstancedMesh) {
-        const piece = new THREE.Matrix4();
-        for (let i = 0; i < o.count; i++) {
-          o.getMatrixAt(i, piece);
-          groups.get(m).push(plain(THREE, o.geometry, piece.premultiply(at)));
-        }
-      } else groups.get(m).push(plain(THREE, o.geometry, at));
+      groups.get(m).push(plain(THREE, o.geometry, at));
     });
     groups.set(t.shadow, [t.contact.clone().applyMatrix4(scale)]);
     const parts = [];
@@ -456,9 +426,9 @@ export async function loadCars(THREE) {
     };
   }
 
-  /** Every parked set, with room for `caps.car` of each car model, `caps.van` of each van and `caps.truck` of each truck. */
+  /** Every parked set of vans and trucks, with room for `caps.van` of each van and `caps.truck` of each truck. */
   function parked(caps) {
-    const sets = cars.map((_, k) => parkedSet("car" + k, null, caps.car, 200 + k));
+    const sets = [];
     const liveries = on => Object.keys(LIVERIES).filter(k => LIVERIES[k].on === on);
     if (van) for (const [k, l] of [null, ...liveries("van")].entries()) sets.push(parkedSet("van", l, caps.van, 210 + k));
     if (box) for (const [k, l] of [null, ...liveries("box")].entries()) sets.push(parkedSet("box", l, caps.truck, 220 + k));
@@ -466,9 +436,15 @@ export async function loadCars(THREE) {
     return sets;
   }
 
-  return {moving, parked, liftFt: LIFT_FT, trucks: !!(box || flatbed), sweeper: !!sweeper, garbage: !!garbage,
+  function parkedCar(car, cap, far) {
+    const set = cars.parked(car, cap, far);
+    return set && {...set, key: "car" + car, truck: false, cap};
+  }
+
+  return {moving, parked, parkedCar, load: cars.load, liftFt: LIFT_FT, trucks: !!(box || flatbed), sweeper: !!sweeper, garbage: !!garbage,
     choose(seed, truck) {
       const sel = select(seed, truck);
-      return sel && {key: sel.key, paint: sel.paint};
-    }};
+      return sel && {key: sel.key, paint: sel.paint, car: sel.car};
+    },
+    lengthFt: seed => van && pickVan(seed) ? VAN.lengthM * FT_PER_M : lengthFt(seed)};
 }
