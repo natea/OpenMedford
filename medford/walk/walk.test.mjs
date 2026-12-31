@@ -18,6 +18,7 @@ import {edgeGrid, fitRoad, kerbLines, paintMarkings, pairedLines, polygonsOf, st
 import {viewerTerrain} from "./src/data.mjs";
 import {STYLES, roadWidth} from "./src/style.mjs";
 import {paintTile} from "./src/paint.mjs";
+import {nearestStreet, outlineRings} from "./src/fullmap.mjs";
 import {boxOf, buildingMeshes, groundMesh, illustrationsIn, skyDome, stationMarkers, treeMarkers} from "./src/meshes.mjs";
 import {MAX_STOPS, NEAR_FT, STATION_FT, badge, boardKey, catalog, clock, countdown, delayStyle, departures, describe, near,
   predictionUrl, stationBoard} from "./src/departures.mjs";
@@ -2171,4 +2172,38 @@ test("the status line says where a reading came from", () => {
   assert.match(sourceNote("Open-Meteo"), /estimate for Cambridge/);
   assert.match(sourceNote(undefined), /Sun position only/);
   for (const s of ["NWS KBOS", "Open-Meteo"]) assert.match(sourceNote(s), /illustration/);
+});
+
+// ---------- the full map (fullmap.mjs) ----------
+
+test("the full map chooses the nearest street, and a named one over a nearer driveway within a finger", () => {
+  const paths = [["High Street", [0, 0, 1000, 0]], [null, [0, 200, 1000, 200]]]; // tenths of a foot
+  assert.deepEqual(nearestStreet(paths, 50, 3), {name: "High Street", x: 50, y: 0, d: 3});
+  assert.equal(nearestStreet(paths, 50, 18).name, null);
+  assert.equal(nearestStreet(paths, 50, 18, 20).name, "High Street");
+  assert.deepEqual([nearestStreet(paths, 140, 0).x, nearestStreet(paths, 140, 0).d], [100, 40]); // held at the street's end
+  assert.equal(nearestStreet([], 0, 0), null);
+});
+
+test("the full map's outline file has every structure of the walk tiles, each corner within a foot", () => {
+  const doc = gz("data/medford/walk/map/outlines.json.gz"), rings = outlineRings(doc);
+  assert.equal(doc.structures + doc.left_out_small, manifest.massgis.footprints.count);
+  assert.ok(rings.every(r => r.length >= 6 && r.length % 2 === 0));
+  // The tiles are written in the manifest's order, so the first tile's outlines come first.
+  const first = gz("data/medford/walk/" + manifest.tiles[0].file).b.flatMap(b => b[5].flat());
+  first.forEach((ring, n) => {
+    for (let k = 0; k < rings[n].length; k += 2) {
+      let d = Infinity;
+      for (let j = 0; j < ring.length; j += 2) d = Math.min(d, Math.hypot(ring[j] / 10 - rings[n][k], ring[j + 1] / 10 - rings[n][k + 1]));
+      assert.ok(d < 1, `ring ${n}: ${d} ft`);
+    }
+  });
+});
+
+test("the round map is a button that opens the full map, and every control of it is on the page", () => {
+  const page = readFileSync(resolve(root, "medford/walk/index.html"), "utf8");
+  assert.match(page, /<button id="map" type="button" aria-haspopup="dialog"/);
+  assert.match(page, /<dialog id="fullMap" aria-labelledby="mapTitle">/);
+  const source = readFileSync(resolve(root, "medford/walk/src/fullmap.mjs"), "utf8");
+  for (const [, id] of source.matchAll(/\$\("#(\w+)"\)/g)) assert.ok(page.includes(`id="${id}"`), id);
 });
